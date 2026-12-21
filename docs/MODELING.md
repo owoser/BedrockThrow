@@ -2,6 +2,13 @@
 
 [项目首页](../README.md) · [验收用例](TESTING.md)
 
+## 0.2.2 燃烧瓶工作流
+
+- [燃烧瓶](../assets/blockbench/molotov/molotov.bbmodel) 的 `ignite` 负责点火，`burn_hold` 是两秒循环预览。预览玩家时同时播放对应视角的 `person_player_burn` 和 `person_item_burn`。预览使用采样关键帧，游戏用连续的 `q.life_time`，两个时钟均独立于蓄力进度。
+- [打火机](../assets/blockbench/lighter/lighter.bbmodel) 单独保留源工程，运行时在主手附件内按左手轨迹配准。副手物品只在动作期间隐藏。飞行几何排除全部 `lighter_` 骨骼。两个视角分别核对翻盖方向、左掌贴合和布条接触。
+- [生成器](../scripts/bottle.py) 管理材质、液面运动、火焰和两套手部轨迹。只给玻璃和烟分配透明混合，燃料与火焰使用透明度测试。液体底部固定，表层接收转向、加减速、俯仰与垂直速度变化。运动受限时测试正负极值和急停回正。
+- 新增音效通过 `python -B scripts/build_effects.py` 合成。短音按翻盖、滚轮、火星、引燃、合盖触发。持续燃烧用间歇短音，打断后不再续播。重新导出动作使用 `python -B scripts/build_poses.py`，检查两个工程与运行包。
+
 ## 1. 参考素材与运行资源
 
 以现有四张建模参考图统一轮廓、配色和材质。四张物品图标原图均为 2048 × 2048 RGBA PNG，保留原始分辨率。另制适合实际槽位显示的像素图，检查深浅背景、物品数量覆盖和小尺寸辨识度。M84 图标的线条密度与其他三张需要统一。
@@ -14,6 +21,12 @@
 | `molotov` | 燃烧瓶.jpg | 燃烧瓶.png | 琥珀色瓶身、布条、余烬和液面 |
 
 维护者已确认四张参考图和四张图标可公开。清理元数据后的副本分别位于 `assets/references` 和 `assets/icons`。公开源工程只含原创道具，不含玩家皮肤。
+
+### 四件道具的生成顺序
+
+先备份手工编辑的工程。执行 `python -B scripts/build_poses.py` 会先导出 M67 姿势，再调用 `build_items.py` 重建 M18、M84、燃烧瓶的工程和共享动画轨道。后三件的持久修改要同步到生成器。修改粒子或耳鸣音源时单独执行 `python -B scripts/build_effects.py`，需要 Pillow、NumPy 与 imageio-ffmpeg。
+
+运行小图统一为 64 × 64。M18、M84、燃烧瓶按透明度裁剪，缩小到最长边 56 像素，保留上下左右相接的最大主体。透明邻边取相邻实色的 RGB，避免缩放采样白底。拉环孔、细握片和布条要检查深浅背景与游戏快捷栏。新道具有独立装饰时先评估连通规则。执行 `python -B tests/check_items.py` 同时校验小图、配方和飞行模型。
 
 ### M67 动画维护
 

@@ -35,15 +35,14 @@ foreach ($target in $targets) {
     foreach ($name in 'manifest.json','BedrockThrow.dll') {
         $files["$prefix$name"] = "$repo/build/$target/BedrockThrow/$name"
     }
-    if (!$client) {
-        foreach ($kind in 'behavior','resource') {
-            $src = Join-Path $repo "${kind}_pack"
+    $packRoot = if ($client) { "" } else { "world/" }
+    foreach ($kind in 'behavior','resource') {
+        $src = Join-Path $repo "${kind}_pack"
             foreach ($file in Get-ChildItem -LiteralPath $src -File -Recurse) {
                 if ($file.Extension -notin '.json','.lang','.png','.ogg') { throw "Unrecognized pack file $file" }
                 $relative = [IO.Path]::GetRelativePath($src,$file.FullName).Replace('\','/')
-                $files["world/${kind}_packs/BedrockThrow/$relative"] = $file.FullName
+                $files["$packRoot${kind}_packs/BedrockThrow/$relative"] = $file.FullName
             }
-        }
     }
     try {
         $zip = [IO.Compression.ZipFile]::Open($tmp,'Create')

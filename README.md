@@ -2,37 +2,65 @@
 
 面向 Minecraft 基岩版 Windows x64 的双端投掷物模组。目标是让玩家在独立生存服和竞技服使用同一套投掷操作，让服主和附属作者通过公开接口扩展玩法。
 
-> **M67 开发原型 · 2026-12-21**
-> 双端 0.1.0，行为包和资源包 0.1.20。当前可在隔离测试服使用 M67。其他三种道具、扩展 SDK 和完整伤害规则仍在开发计划中。
+> **开发版 0.2.2 · 2026-12-21**
+> 客户端与独立服使用相同版本，行为包与资源包修订为 0.2.2。支持本地存档和独立服两种运行方式。当前实测范围见[验收记录](docs/TESTING.md)。
 
-![M67 三视图](docs/m67.png)
+## 怎么玩
 
-## 本地构建和试投
+本地游戏只需安装客户端包，进入存档后按 **Alt+B** 打开游戏内设置。房主的内置服务端负责规则和结算。加入独立服后，伤害、库存、计时、碰撞及配置均由对方服务器控制。普通访客可以查看规则和调整本机表现。
 
-使用 Windows x64、Visual Studio 2022 C++ 工具、clang-cl、xmake 和 PowerShell 7。双端依赖 LeviLamina 26.60.14，本轮验证客户端 1.26.60.05、BDS 1.26.60.6。首次构建需要联网获取依赖。
+![游戏内投掷物设置](docs/control-panel.png)
+
+左键短按快投，长按蓄力，松开投出。前三种道具在准备完成后可按 R 启动引信，燃烧瓶撞击方块后生效。默认创造免消耗，生存每次消耗一件。燃烧瓶自动使用左手打火机，快投约 0.65 秒，完整点火约 0.85 秒。打火机只参与动画，不占副手物品栏。
+
+| 物品 | 测试命令 | 工作台无序配方 |
+| --- | --- | --- |
+| M67 破片手榴弹 | `/give @s bedrock_throw:m67_frag 8` | 铁锭、火药、燧石 |
+| M18 烟雾弹 | `/give @s bedrock_throw:m18_smoke 8` | 铁锭、营火、白色染料 |
+| M84 闪光震撼弹 | `/give @s bedrock_throw:m84_flash 8` | 铁锭、荧石粉、红石粉 |
+| 燃烧瓶 | `/give @s bedrock_throw:molotov 8` | 玻璃瓶、煤炭、线 |
+
+## 投掷和免伤设置
+
+只有游戏窗口有焦点、鼠标被游戏捕获且处于正常 HUD 时，投掷物才接管左键。整理背包、操作容器、聊天和菜单时可以照常点击。蓄力途中切入界面或失焦会取消未启动引信的动作。已经按 R 启动引信的道具会原地脱手，保持倒计时和消耗。返回游戏后重新按下左键开始下一次投掷。
+
+- **默认影响创造玩家和投掷者本人**，包含 M67 伤害、闪光与耳鸣、燃烧瓶撞击和灼烧。M67 默认不击退，可在 Alt+B 的 M67 页调高击退倍率。燃烧瓶不附加击退。创造免消耗独立设置。旁观玩家始终排除。
+- Alt+B → 通用设置，分别切换“影响创造模式玩家”和“影响投掷者本人”。M67、M84 和燃烧瓶页面下方有同名开关。M18 只生成场景烟雾，进入烟雾时不再叠加灰屏。总开关和单项开关同时开启才生效。创造玩家投掷给自己时两类条件都要满足。关闭本人效果不会隐藏世界中的烟雾粒子或熄灭真实方块火焰。
+- Alt+B → 创造测试 → 测试免伤，默认关闭。只有有编辑权限的创造玩家能启用。保护仅限自己当前连接中的本模组爆炸和燃烧效果，保留闪光、耳鸣和烟雾。不会写入预设和存档，重新连接后清除。
+- 升级前请备份配置。旧版 schema 1、2 中的击退倍率 1 会按旧默认值迁移为 0，其他倍率保留。若原来特意设为 1，请升级后调回并保存。保存后写成 schema 3。两端需一起更新到 0.2.2。
+
+## 安装和配置
+
+1. 安装匹配的 LeviLamina 26.60.14。先退出游戏或停服，备份已有模组配置和世界。客户端将 `client/BedrockThrow-client-v0.2.2.mcmod` 的内容解压到 `mods/BedrockThrow/`，保留根目录 DLL、清单和两个包目录。进入本地存档时自动加载。
+2. 独立服另解压 `server/BedrockThrow-server-v0.2.2.zip`，将 `BedrockThrow/` 放入服务端 `mods/`。将 `world/` 下的行为包和资源包目录合并进目标世界。按两个 `*.example.json` 在 `world_behavior_packs.json` 和 `world_resource_packs.json` 中追加或更新相同 UUID 的记录，保留其他模组的条目。启用资源包分发，使用同版本客户端加入。
+3. 按 Alt+B，滚轮翻页，拖动滑块或点击数字输入，右键重置单项。点击“应用并保存”写入当前世界。预设有默认平衡、战术竞技、硬核模式和娱乐模式。导入会直接应用，导入、导出或设置新存档模板均需再次点击确认。Esc 退出编辑或关闭面板。
+4. 配置相对 `mods/BedrockThrow/config/` 存放。本地存档分别使用 `worlds/<世界 ID 的十六进制编码>.json`，新存档首次加载可继承 `default.json`。独立服使用 `server.json`，默认允许 OP 编辑。服主可创建空文件 `disable-remote-edit` 后重启以禁止远程编辑。预设文件 `preset.json` 位于**负责结算的一端**。快捷键、圆环摆动和蓄力提示存放在本机 `controls.txt`。
+5. 默认保护地形。M67 和燃烧瓶破坏方块需要同时开启通用与对应道具的破坏选项。点燃方块还需开启“允许真实火焰”，真实火焰受世界规则影响，可能继续蔓延。实体点燃与区域伤害分别调节。创造测试项仅对有权限的创造玩家生效。
+
+## 本地构建
+
+使用 Windows x64、Visual Studio 2022 C++ 工具、clang-cl、xmake、PowerShell 7。首次构建需要联网获取依赖。图标测试需要 Python 和 Pillow。
 
 ```powershell
 pwsh -NoProfile -File scripts/build.ps1
-clang++ -std=c++20 -Isrc-common tests/unit/action.cpp -o build/action.exe
-.\build\action.exe
-python tests/check_assets.py
-python tests/check_shell.py
+foreach ($test in 'action','rules') {
+    clang++ -std=c++20 -Isrc-common "tests/unit/$test.cpp" -o "build/$test.exe"
+    & "./build/$test.exe"
+}
+python -B tests/check_assets.py
+python -B tests/check_items.py
+python -B tests/check_shell.py
 ```
 
-构建后自动打包到仓库旁的 `../Artifacts/BedrockThrow/`。可用 `-OutputRoot` 改目录。编译中间文件留在 `build/`。仅重新打包已有 DLL 和资源时可运行 `pwsh -NoProfile -File scripts/package.ps1`。同版本重建会更新对应文件。
-
-1. 双端从同一提交构建。客户端包位于 `client/BedrockThrow-client-v0.1.0.mcmod`，根目录是客户端 DLL 与清单。手动安装可将包内文件解压到客户端 `mods/BedrockThrow/`。服务端解压 `server/BedrockThrow-server-v0.1.0.zip`，把其中的 `BedrockThrow/` 放入服务端 `mods/`。
-2. 将服务端压缩包 `world/` 下的两个包目录合并进测试世界。参考同目录的 `*.example.json`，避免覆盖其他包。在世界的 `world_behavior_packs.json`、`world_resource_packs.json` 数组中分别追加对应清单的 `header.uuid` 和 `header.version`，字段名为 `pack_id`、`version`。保留原有条目，启用服务端资源包分发。
-3. 客户端加入后接受资源包。在允许命令的测试世界运行 `/give @s bedrock_throw:m67_frag 8`。左键快投或长按蓄力，准备完成后可按 R。创造模式免消耗。
-4. 若其他资源包也修改原版第一人称手臂渲染或持物动画，先独立加载本项目排查冲突。当前只验证本地玩家动作，未验证其他玩家视角的完整动画同步。
+构建脚本按顺序编译两端，校验清单和归档文件哈希，输出到仓库旁的 `../Artifacts/BedrockThrow/`。可用 `-OutputRoot` 指定其他目录。仅重打包已有 DLL 和资源时运行 `pwsh -NoProfile -File scripts/package.ps1`。同版本重建会替换对应归档。
 
 ## 项目目标
 
 - **完全开源，单一仓库**。在 `owoser/BedrockThrow` 维护客户端、服务端、共享代码、可分发资源及源工程、C SDK、示例和测试。SDK 随同一标签打包，不设第二个仓库。
-- **独立运行**。正式玩法要求安装同版本的双端模组。生存模式不依赖 TaCZ、BedrockOps、账号服务或授权服务器。
-- **四种道具**。M67 破片手榴弹、M18 烟雾弹、M84 闪光弹和燃烧瓶。先用 M67 验证从输入到结算的完整流程。
+- **独立运行**。连接独立服时安装同版本的双端模组。生存模式不依赖 TaCZ、BedrockOps、账号服务或授权服务器。
+- **四种道具**。M67 破片手榴弹、M18 烟雾弹、M84 闪光弹和燃烧瓶。四种道具共用操作和物理模拟。
 - **统一操作**。短按左键快投，长按蓄力，松开投出。有保险的道具可在准备完成后按 R 提前开始倒计时。燃烧瓶忽略 R。
-- **统一扩展接口**。内置和附属道具共用注册表。宿主通过 C 接口接管规则和 HUD，投掷物仍由服务端模拟。
+- **扩展接口规划**。计划让内置和附属道具共用注册表。宿主通过 C 接口接管规则和 HUD，投掷物仍由服务端模拟。
 
 ## 阅读顺序
 

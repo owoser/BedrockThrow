@@ -1,0 +1,42 @@
+{
+  "format_version": "1.10.0",
+  "minecraft:attachable": {
+    "description": {
+      "identifier": "bedrock_throw:m18_smoke",
+      "materials": {
+        "default": "entity_alphatest"
+      },
+      "textures": {
+        "default": "textures/entity/bedrock_throw/m18_smoke_default"
+      },
+      "geometry": {
+        "default": "geometry.bedrock_throw.m18_smoke"
+      },
+      "animations": {
+        "first": "animation.bedrock_throw.hold_first.m18_smoke",
+        "third": "animation.bedrock_throw.hold_third.m18_smoke",
+        "lever": "animation.bedrock_throw.lever"
+      },
+      "scripts": {
+        "animate": [
+          {
+            "first": "c.is_first_person"
+          },
+          {
+            "third": "!c.is_first_person"
+          },
+          "lever"
+        ],
+        "pre_animation": [
+          "v.bt_pose = c.owning_entity->v.bt_clock ?? 0.0;",
+          "v.bt_ring_angle = c.owning_entity->v.bt_ring ?? 0.0;",
+          "v.bt_armed = v.bt_pose < 0.7 ? 0 : (v.bt_pose < 1.0 ? 1 : (v.bt_armed ?? 0));",
+          "v.bt_lever = !v.bt_armed && v.bt_pose >= 1.0 && v.bt_pose < 1.12 ? 0.7 + (v.bt_pose - 1.0) * 1.65 : v.bt_pose;"
+        ]
+      },
+      "render_controllers": [
+        "controller.render.bedrock_throw"
+      ]
+    }
+  }
+}

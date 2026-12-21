@@ -1,0 +1,44 @@
+{
+  "format_version": "1.10.0",
+  "minecraft:attachable": {
+    "description": {
+      "identifier": "bedrock_throw:molotov",
+      "materials": {
+        "default": "entity_alphatest",
+        "glass": "entity_alphablend",
+        "light": "entity_alphatest"
+      },
+      "textures": {
+        "default": "textures/entity/bedrock_throw/molotov_default"
+      },
+      "geometry": {
+        "default": "geometry.bedrock_throw.molotov"
+      },
+      "animations": {
+        "first": "animation.bedrock_throw.hold_first.molotov",
+        "third": "animation.bedrock_throw.hold_third.molotov",
+        "flicker": "animation.bedrock_throw.molotov.movement"
+      },
+      "scripts": {
+        "animate": [
+          {
+            "first": "c.is_first_person"
+          },
+          {
+            "third": "!c.is_first_person"
+          },
+          "flicker"
+        ],
+        "pre_animation": [
+          "v.bt_pose = c.owning_entity->v.bt_clock ?? 0.0;",
+          "v.bt_side = c.owning_entity->v.bt_wave_x ?? 0.0;",
+          "v.bt_forward = c.owning_entity->v.bt_wave_z ?? 0.0;",
+          "v.bt_extinguish = c.owning_entity->v.bt_cancel ?? 0.0;"
+        ]
+      },
+      "render_controllers": [
+        "controller.render.bedrock_throw.molotov"
+      ]
+    }
+  }
+}

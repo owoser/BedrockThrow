@@ -27,8 +27,10 @@ target("BedrockThrow")
         "-Wno-pragma-system-header-outside-header")
     add_packages("levilamina")
     add_rules("@levibuildscript/linkrule")
-    add_includedirs("src-common")
-    add_files("src-common/**.cpp", "src-" .. side .. "/**.cpp")
+    add_includedirs("src-common", "src-runtime")
+    if side == "client" then add_syslinks("user32") end
+    add_files("src-common/**.cpp", "src-runtime/**.cpp", "src-server/**.cpp")
+    if side == "client" then add_files("src-client/**.cpp") end
     on_load(function(target)
         target:add("defines", 'BT_VERSION="' .. target:version() .. '"')
     end)

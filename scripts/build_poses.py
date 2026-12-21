@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Build player pose overrides from the paired Blockbench export."""
 import json
+import build_items
+import bottle
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
@@ -13,8 +15,20 @@ def write(path, data):
 
 clips = read(root / "assets/blockbench/m67_frag/player.animation.json")["animations"]
 prefix = "animation.bedrock_throw."
-match = "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag')"
+match = "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov')"
 clock = "(v.bt_clock ?? 0.0)"
+is_bottle = "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov')"
+def blend(original, alternate):
+    # Include the union of breakpoints so the other three props keep their exact trajectories.
+    def sample(track,t):
+        pairs=sorted((float(k),v) for k,v in track.items())
+        if t<=pairs[0][0]:return pairs[0][1]
+        for (a,x),(b,y) in zip(pairs,pairs[1:]):
+            if t<=b:return [round(i+(j-i)*(t-a)/(b-a),4) for i,j in zip(x,y)]
+        return pairs[-1][1]
+    return {str(t):[f"{is_bottle} ? {a} : {b}" for a,b in zip(sample(alternate,t),sample(original,t))]
+            for t in sorted(set(map(float,original))|set(map(float,alternate)))}
+
 right = f"{match} || q.get_equipped_item_name(0,1) == '' || v.mainhand_map_or_photo"
 left = (f"({match} && {clock} > 0 && {clock} < 0.65) || v.two_handed_map || "
         "(!q.item_is_charged && (v.offhand_map_or_photo || (v.item_use_normalized > 0 && v.item_use_normalized < 1)))")
@@ -38,15 +52,16 @@ arms["rightArm"]["rotation"]=offset(arms["rightArm"]["rotation"],[95,-45,115])
 for values in arms["rightArm"]["rotation"].values():
     for axis,delta in enumerate([7.5,7.5,-2.5]):
         values[axis]=f"{values[axis]} + v.is_using_vr * {delta}"
+arms["leftArm"]["position"]=blend(arms["leftArm"]["position"],dict(bottle.first_hand()))
 for frames in arms["leftArm"].values():
     for time,vec in frames.items():
-        frames[time]=[f"{match} ? {v} : 0" for v in vec]
+        frames[time]=[f"{match} ? ({v}) : 0" for v in vec]
 arms["rightItem"]=dict(position=[0,f"{match} ? -7 : q.get_default_bone_pivot('rightarm',1) - q.get_default_bone_pivot('rightitem',1) - 7",f"{match} ? 0 : -q.get_default_bone_pivot('rightitem',2)"])
 first=clips[prefix+"first_person_item"]["bones"]
 third=clips[prefix+"third_person_item"]["bones"]
 animations={"animation.player.first_person.empty_hand":timeline(arms,f"{match} ? {clock} : 0.0")}
 # The vanilla idle bob translates rightItem independently of the arm.
-# Route it to the parent for M67. Never add the displacement twice.
+# Route it to the parent for all four items. Never add the displacement twice.
 bob = "v.bob_animation * math.sin(q.life_time * 45.0) * 0.5"
 animations["animation.player.first_person.breathing_bob"] = dict(loop=True,bones={
     "rightArm": {"position": [0, f"{match} ? {bob} : 0", 0]},
@@ -64,13 +79,21 @@ write(rp/"animations/item.animation.json",dict(format_version="1.8.0",animations
 hide=f"({match} && {clock} >= 1.12 && {clock} < 1.41) ? 0 : 1"
 arms["rightItem"]["scale"]=[hide]*3
 tp=clips[prefix+"third_person_player"]["bones"]
-for side,bone in tp.items():
-    held="v.is_holding_"+("right" if side=="rightArm" else "left")
-    for time,values in bone["rotation"].items():
-        values[0]=f"({held} ? -0.5 * this - 18 : 0) + ({match} ? {values[0]} : 0)"
-        for i in (1,2):
-            values[i]=f"{match} ? {values[i]} : 0"
+# Preserve vanilla offhand storage. Hide its attachment only during ignition.
+off=f"({is_bottle} && {clock} > 0.0 && {clock} < 0.65) ? 0 : 1"
+arms["leftItem"]={"scale":[off]*3}
+tp["leftItem"]={"scale":[off]*3}
 tp["rightItem"]={"scale":[hide]*3}
+original=read(root / "assets/blockbench/m67_frag/player.animation.json")["animations"][prefix+"third_person_player"]["bones"]
+for side in ('leftArm','rightArm'):
+    track=original[side]['rotation']
+    alternate=dict([(t,v) for t,v,_ in bottle.THIRD_HAND]+[(1.25,[18,0,0]),(1.52,[-2,0,0])]) if side=='leftArm' else track
+    channel=blend(track,alternate)
+    held="v.is_holding_"+("right" if side=="rightArm" else "left")
+    for vec in channel.values():
+        vec[0]=f"({held} && !{is_bottle} ? -0.5 * this - 18 : 0) + ({match} ? ({vec[0]}) : 0)"
+        for i in (1,2): vec[i]=f"{match} ? ({vec[i]}) : 0"
+    tp[side]['rotation']=channel
 animations["animation.player.holding"]=timeline(tp,f"{match} ? {clock} : 0")
 write(rp/"animations/hold.animation.json",dict(format_version="1.8.0",animations=animations))
 attach=rp/"attachables/bedrock_throw_m67_frag.json"
@@ -96,3 +119,6 @@ model["bones"][0].pop("binding",None)
 model["bones"][1]["rotation"] = [0,0,55]
 target = rp/"models/entity/bedrock_throw_m67_flight.geo.json"
 target.write_text(json.dumps(geo,separators=(",",":"))+"\n",encoding="utf8",newline="\n")
+
+# The item timeline is shared. Restore the additional tracks from the new base poses.
+build_items.main()

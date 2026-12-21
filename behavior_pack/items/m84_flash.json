@@ -1,0 +1,23 @@
+{
+  "format_version": "1.21.100",
+  "minecraft:item": {
+    "description": {
+      "identifier": "bedrock_throw:m84_flash",
+      "menu_category": {
+        "category": "equipment"
+      }
+    },
+    "components": {
+      "minecraft:display_name": {
+        "value": "item.bedrock_throw:m84_flash.name"
+      },
+      "minecraft:icon": {
+        "textures": {
+          "default": "bedrock_throw_m84_flash"
+        }
+      },
+      "minecraft:max_stack_size": 8,
+      "minecraft:hand_equipped": true
+    }
+  }
+}

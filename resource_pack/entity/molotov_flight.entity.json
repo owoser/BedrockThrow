@@ -1,0 +1,31 @@
+{
+  "format_version": "1.10.0",
+  "minecraft:client_entity": {
+    "description": {
+      "identifier": "bedrock_throw:molotov_flight",
+      "materials": {
+        "default": "entity_alphatest",
+        "glass": "entity_alphablend",
+        "light": "entity_alphatest"
+      },
+      "textures": {
+        "default": "textures/entity/bedrock_throw/molotov_default"
+      },
+      "geometry": {
+        "default": "geometry.bedrock_throw.molotov_flight"
+      },
+      "scripts": {
+        "scale": "0.395",
+        "animate": [
+          "flicker"
+        ]
+      },
+      "render_controllers": [
+        "controller.render.bedrock_throw.molotov"
+      ],
+      "animations": {
+        "flicker": "animation.bedrock_throw.molotov.air"
+      }
+    }
+  }
+}

@@ -2,12 +2,12 @@
   "format_version": 2,
   "header": {
     "name": "BedrockThrow Resources",
-    "description": "M67 - BedrockThrow contributors",
+    "description": "BedrockThrow | M67, M18, M84 & Molotov",
     "uuid": "8c0de811-fb8a-4da0-825f-783def990bcc",
     "version": [
       0,
-      1,
-      20
+      2,
+      2
     ],
     "min_engine_version": [
       1,
@@ -21,8 +21,8 @@
       "uuid": "98033e7b-efca-47d1-b476-49fbbcf828f8",
       "version": [
         0,
-        1,
-        20
+        2,
+        2
       ]
     }
   ]

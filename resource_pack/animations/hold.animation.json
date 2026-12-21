@@ -4,7 +4,7 @@
     "animation.player.first_person.empty_hand": {
       "loop": true,
       "animation_length": 1.6,
-      "anim_time_update": "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? (v.bt_clock ?? 0.0) : 0.0",
+      "anim_time_update": "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (v.bt_clock ?? 0.0) : 0.0",
       "bones": {
         "rightArm": {
           "rotation": {
@@ -185,99 +185,196 @@
         "leftArm": {
           "rotation": {
             "0.0": [
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 20 : 0",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 0 : 0",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -125 : 0"
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (20) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (0) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (-125) : 0"
             ],
             "0.1": [
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 25 : 0",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 0 : 0",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -125 : 0"
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (25) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (0) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (-125) : 0"
             ],
             "0.22": [
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 30 : 0",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 0 : 0",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -133 : 0"
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (30) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (0) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (-133) : 0"
             ],
             "0.3": [
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 30 : 0",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 0 : 0",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -133 : 0"
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (30) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (0) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (-133) : 0"
             ],
             "0.42": [
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 30 : 0",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 0 : 0",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -133 : 0"
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (30) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (0) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (-133) : 0"
             ],
             "0.5": [
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 29 : 0",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -4 : 0",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -129 : 0"
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (29) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (-4) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (-129) : 0"
             ],
             "0.54": [
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 28 : 0",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -8 : 0",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -120 : 0"
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (28) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (-8) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (-120) : 0"
             ],
             "0.65": [
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 28 : 0",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -8 : 0",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -120 : 0"
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (28) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (-8) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (-120) : 0"
             ]
           },
           "position": {
             "0.0": [
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -24 : 0",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -17 : 0",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 10 : 0"
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -14.6 : -24) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -21.58 : -17) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 10 : 10) : 0"
+            ],
+            "0.025": [
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -6.519 : -22.75) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -16.484 : -15.75) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 11.465 : 10.25) : 0"
+            ],
+            "0.06": [
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -6.779 : -21.0) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -14.316 : -14.0) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 11.656 : 10.6) : 0"
+            ],
+            "0.08": [
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -6.924 : -20.0) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -13.075 : -13.0) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 11.768 : 10.8) : 0"
             ],
             "0.1": [
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -19 : 0",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -12 : 0",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 11 : 0"
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -7.186 : -19.0) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -12.326 : -12.0) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 11.938 : 11.0) : 0"
+            ],
+            "0.12": [
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -7.55 : -17.1833) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -11.554 : -10.7167) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 12.082 : 10.95) : 0"
+            ],
+            "0.15": [
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -8.088 : -14.4583) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -10.381 : -8.7917) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 12.301 : 10.875) : 0"
+            ],
+            "0.17": [
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -8.472 : -12.6417) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -9.914 : -7.5083) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 12.398 : 10.825) : 0"
             ],
             "0.22": [
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -8.1 : 0",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -4.3 : 0",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 10.7 : 0"
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -9.419 : -8.1) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -8.712 : -4.3) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 12.645 : 10.7) : 0"
+            ],
+            "0.23": [
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -9.625 : -8.1) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -8.433 : -4.3) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 12.762 : 10.7) : 0"
+            ],
+            "0.27": [
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -9.018 : -8.1) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -7.774 : -4.3) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 13.226 : 10.7) : 0"
             ],
             "0.3": [
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -8.1 : 0",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -4.3 : 0",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 10.7 : 0"
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -8.463 : -8.1) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -7.381 : -4.3) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 13.663 : 10.7) : 0"
+            ],
+            "0.31": [
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -8.277 : -8.1833) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -7.249 : -4.3083) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 13.808 : 10.6) : 0"
+            ],
+            "0.32": [
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -8.001 : -8.2667) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -7.182 : -4.3167) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 13.972 : 10.5) : 0"
+            ],
+            "0.39": [
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -7.365 : -8.85) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -7.628 : -4.375) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 14.099 : 9.8) : 0"
             ],
             "0.42": [
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -9.1 : 0",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -4.4 : 0",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 9.5 : 0"
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -7.561 : -9.1) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -8.36 : -4.4) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 13.691 : 9.5) : 0"
+            ],
+            "0.44": [
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -7.413 : -9.925) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -8.656 : -5.05) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 13.124 : 9.375) : 0"
+            ],
+            "0.45": [
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -7.338 : -10.3375) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -8.802 : -5.375) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 12.842 : 9.3125) : 0"
+            ],
+            "0.46": [
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -7.261 : -10.75) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -8.947 : -5.7) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 12.559 : 9.25) : 0"
             ],
             "0.5": [
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -12.4 : 0",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -7 : 0",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 9 : 0"
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -6.859 : -12.4) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -10.089 : -7.0) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 11.431 : 9.0) : 0"
             ],
             "0.54": [
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -17 : 0",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -9.5 : 0",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 9.3 : 0"
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -7.261 : -17.0) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -10.133 : -9.5) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 10.38 : 9.3) : 0"
+            ],
+            "0.56": [
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -7.097 : -18.6364) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -11.313 : -11.7727) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 9.99 : 9.2455) : 0"
+            ],
+            "0.58": [
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -6.933 : -20.2727) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -12.493 : -14.0455) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 9.601 : 9.1909) : 0"
+            ],
+            "0.61": [
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -6.687 : -22.7273) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -14.263 : -17.4545) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 9.016 : 9.1091) : 0"
+            ],
+            "0.635": [
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -6.147 : -24.7727) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -15.763 : -20.2955) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 8.494 : 9.0409) : 0"
             ],
             "0.65": [
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -26 : 0",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -22 : 0",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 9 : 0"
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -17.6 : -26.0) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -21.58 : -22.0) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 10.0 : 9.0) : 0"
             ]
           }
         },
         "rightItem": {
           "position": [
             0,
-            "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -7 : q.get_default_bone_pivot('rightarm',1) - q.get_default_bone_pivot('rightitem',1) - 7",
-            "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 0 : -q.get_default_bone_pivot('rightitem',2)"
+            "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? -7 : q.get_default_bone_pivot('rightarm',1) - q.get_default_bone_pivot('rightitem',1) - 7",
+            "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? 0 : -q.get_default_bone_pivot('rightitem',2)"
           ],
           "scale": [
-            "(q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') && (v.bt_clock ?? 0.0) >= 1.12 && (v.bt_clock ?? 0.0) < 1.41) ? 0 : 1",
-            "(q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') && (v.bt_clock ?? 0.0) >= 1.12 && (v.bt_clock ?? 0.0) < 1.41) ? 0 : 1",
-            "(q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') && (v.bt_clock ?? 0.0) >= 1.12 && (v.bt_clock ?? 0.0) < 1.41) ? 0 : 1"
+            "(q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') && (v.bt_clock ?? 0.0) >= 1.12 && (v.bt_clock ?? 0.0) < 1.41) ? 0 : 1",
+            "(q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') && (v.bt_clock ?? 0.0) >= 1.12 && (v.bt_clock ?? 0.0) < 1.41) ? 0 : 1",
+            "(q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') && (v.bt_clock ?? 0.0) >= 1.12 && (v.bt_clock ?? 0.0) < 1.41) ? 0 : 1"
+          ]
+        },
+        "leftItem": {
+          "scale": [
+            "(q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') && (v.bt_clock ?? 0.0) > 0.0 && (v.bt_clock ?? 0.0) < 0.65) ? 0 : 1",
+            "(q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') && (v.bt_clock ?? 0.0) > 0.0 && (v.bt_clock ?? 0.0) < 0.65) ? 0 : 1",
+            "(q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') && (v.bt_clock ?? 0.0) > 0.0 && (v.bt_clock ?? 0.0) < 0.65) ? 0 : 1"
           ]
         }
       }
@@ -288,14 +385,14 @@
         "rightArm": {
           "position": [
             0,
-            "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? v.bob_animation * math.sin(q.life_time * 45.0) * 0.5 : 0",
+            "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? v.bob_animation * math.sin(q.life_time * 45.0) * 0.5 : 0",
             0
           ]
         },
         "rightItem": {
           "position": [
             0,
-            "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 0 : v.bob_animation * math.sin(q.life_time * 45.0) * 0.5",
+            "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? 0 : v.bob_animation * math.sin(q.life_time * 45.0) * 0.5",
             0
           ]
         }
@@ -304,121 +401,228 @@
     "animation.player.holding": {
       "loop": true,
       "animation_length": 1.6,
-      "anim_time_update": "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? (v.bt_clock ?? 0.0) : 0",
+      "anim_time_update": "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (v.bt_clock ?? 0.0) : 0",
       "bones": {
         "rightArm": {
           "rotation": {
             "0.0": [
-              "(v.is_holding_right ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -32 : 0)",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -14 : 0",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 0 : 0"
+              "(v.is_holding_right && !q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -32 : -32) : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -14 : -14) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 0 : 0) : 0"
             ],
             "0.12": [
-              "(v.is_holding_right ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -34 : 0)",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -15 : 0",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 0 : 0"
+              "(v.is_holding_right && !q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -34.0 : -34.0) : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -15.0 : -15.0) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 0.0 : 0.0) : 0"
             ],
             "0.22": [
-              "(v.is_holding_right ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -40 : 0)",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -18 : 0",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 0 : 0"
+              "(v.is_holding_right && !q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -40.0 : -40.0) : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -18.0 : -18.0) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 0.0 : 0.0) : 0"
             ],
             "0.31": [
-              "(v.is_holding_right ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -40 : 0)",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -18 : 0",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 0 : 0"
+              "(v.is_holding_right && !q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -40.0 : -40.0) : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -18.0 : -18.0) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 0.0 : 0.0) : 0"
             ],
             "0.45": [
-              "(v.is_holding_right ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -38 : 0)",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -14 : 0",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 0 : 0"
+              "(v.is_holding_right && !q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -38.0 : -38.0) : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -14.0 : -14.0) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 0.0 : 0.0) : 0"
             ],
             "0.65": [
-              "(v.is_holding_right ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -54 : 0)",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 14 : 0",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 2 : 0"
+              "(v.is_holding_right && !q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -54.0 : -54.0) : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 14.0 : 14.0) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 2.0 : 2.0) : 0"
             ],
             "0.95": [
-              "(v.is_holding_right ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -54 : 0)",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 14 : 0",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 2 : 0"
+              "(v.is_holding_right && !q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -54.0 : -54.0) : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 14.0 : 14.0) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 2.0 : 2.0) : 0"
             ],
             "1.06": [
-              "(v.is_holding_right ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -90 : 0)",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 28 : 0",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -6 : 0"
+              "(v.is_holding_right && !q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -90.0 : -90.0) : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 28.0 : 28.0) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -6.0 : -6.0) : 0"
             ],
             "1.16": [
-              "(v.is_holding_right ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -89 : 0)",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -10 : 0",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 3 : 0"
+              "(v.is_holding_right && !q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -89.0 : -89.0) : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -10.0 : -10.0) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 3.0 : 3.0) : 0"
             ],
             "1.32": [
-              "(v.is_holding_right ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -5 : 0)",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -10 : 0",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -5 : 0"
+              "(v.is_holding_right && !q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -5.0 : -5.0) : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -10.0 : -10.0) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -5.0 : -5.0) : 0"
             ],
             "1.52": [
-              "(v.is_holding_right ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -32 : 0)",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -14 : 0",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 0 : 0"
+              "(v.is_holding_right && !q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -32.0 : -32.0) : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -14.0 : -14.0) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 0.0 : 0.0) : 0"
             ]
           }
         },
         "leftArm": {
           "rotation": {
             "0.0": [
-              "(v.is_holding_left ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -2 : 0)",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 0 : 0",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 0 : 0"
+              "(v.is_holding_left && !q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -2.96 : -2) : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 0.24 : 0) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 0 : 0) : 0"
+            ],
+            "0.025": [
+              "(v.is_holding_left && !q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -4.08 : -10.3333) : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 2.91 : 2.5) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 0.0 : 0.2083) : 0"
+            ],
+            "0.06": [
+              "(v.is_holding_left && !q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -8.19 : -22.0) : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 10.28 : 6.0) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 0.0 : 0.5) : 0"
+            ],
+            "0.08": [
+              "(v.is_holding_left && !q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -11.97 : -28.6667) : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 15.29 : 8.0) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 0.0 : 0.6667) : 0"
+            ],
+            "0.1": [
+              "(v.is_holding_left && !q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -15.93 : -35.3333) : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 21.66 : 10.0) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 0.0 : 0.8333) : 0"
             ],
             "0.12": [
-              "(v.is_holding_left ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -42 : 0)",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 12 : 0",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 1 : 0"
+              "(v.is_holding_left && !q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -20.26 : -42.0) : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 28.11 : 12.0) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 0.0 : 1.0) : 0"
+            ],
+            "0.15": [
+              "(v.is_holding_left && !q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -27.4 : -54.6) : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 35.27 : 15.0) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 0.0 : 0.7) : 0"
+            ],
+            "0.17": [
+              "(v.is_holding_left && !q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -31.03 : -63.0) : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 39.27 : 17.0) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 0.0 : 0.5) : 0"
             ],
             "0.22": [
-              "(v.is_holding_left ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -84 : 0)",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 22 : 0",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 0 : 0"
+              "(v.is_holding_left && !q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -35.9 : -84.0) : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 42.03 : 22.0) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 0.0 : 0.0) : 0"
+            ],
+            "0.23": [
+              "(v.is_holding_left && !q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -36.87 : -84.0) : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 41.9 : 22.0) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 0.0 : 0.0) : 0"
+            ],
+            "0.27": [
+              "(v.is_holding_left && !q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -40.82 : -84.0) : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 41.43 : 22.0) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 0.0 : 0.0) : 0"
+            ],
+            "0.3": [
+              "(v.is_holding_left && !q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -44.0 : -84.0) : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 41.87 : 22.0) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 0.0 : 0.0) : 0"
             ],
             "0.31": [
-              "(v.is_holding_left ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -84 : 0)",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 22 : 0",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 0 : 0"
+              "(v.is_holding_left && !q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -45.05 : -84.0) : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 42.02 : 22.0) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 0.0 : 0.0) : 0"
+            ],
+            "0.32": [
+              "(v.is_holding_left && !q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -46.57 : -83.8462) : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 42.35 : 20.6154) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 0.0 : 0.0) : 0"
+            ],
+            "0.35": [
+              "(v.is_holding_left && !q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -47.94 : -83.3846) : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 43.03 : 16.4615) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 0.0 : 0.0) : 0"
+            ],
+            "0.39": [
+              "(v.is_holding_left && !q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -49.66 : -82.7692) : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 44.08 : 10.9231) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 0.0 : 0.0) : 0"
+            ],
+            "0.42": [
+              "(v.is_holding_left && !q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -47.78 : -82.3077) : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 43.87 : 6.7692) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 0.0 : 0.0) : 0"
             ],
             "0.44": [
-              "(v.is_holding_left ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -82 : 0)",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 4 : 0",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 0 : 0"
+              "(v.is_holding_left && !q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -46.37 : -82.0) : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 43.18 : 4.0) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 0.0 : 0.0) : 0"
+            ],
+            "0.45": [
+              "(v.is_holding_left && !q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -45.08 : -79.1667) : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 42.13 : 3.3333) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 0.0 : 0.0) : 0"
+            ],
+            "0.46": [
+              "(v.is_holding_left && !q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -44.61 : -76.3333) : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 40.43 : 2.6667) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 0.0 : 0.0) : 0"
+            ],
+            "0.5": [
+              "(v.is_holding_left && !q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -37.55 : -65.0) : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 31.28 : 0.0) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 0.0 : 0.0) : 0"
+            ],
+            "0.54": [
+              "(v.is_holding_left && !q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -26.2 : -53.6667) : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 19.54 : -2.6667) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 0.0 : 0.0) : 0"
             ],
             "0.56": [
-              "(v.is_holding_left ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -48 : 0)",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -4 : 0",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 0 : 0"
+              "(v.is_holding_left && !q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -19.43 : -48.0) : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 14.1 : -4.0) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 0.0 : 0.0) : 0"
+            ],
+            "0.58": [
+              "(v.is_holding_left && !q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -13.46 : -41.1111) : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 9.14 : -3.1111) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 0.0 : 0.0) : 0"
+            ],
+            "0.61": [
+              "(v.is_holding_left && !q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -6.61 : -30.7778) : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 3.28 : -1.7778) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 0.0 : 0.0) : 0"
+            ],
+            "0.635": [
+              "(v.is_holding_left && !q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -3.43 : -22.1667) : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 0.51 : -0.6667) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 0.0 : 0.0) : 0"
             ],
             "0.65": [
-              "(v.is_holding_left ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -17 : 0)",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 0 : 0",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 0 : 0"
+              "(v.is_holding_left && !q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -2.86 : -17.0) : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 0.0 : 0.0) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 0.0 : 0.0) : 0"
             ],
             "1.25": [
-              "(v.is_holding_left ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 18 : 0)",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 0 : 0",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 0 : 0"
+              "(v.is_holding_left && !q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 18.0 : 18.0) : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 0.0 : 0.0) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 0.0 : 0.0) : 0"
             ],
             "1.52": [
-              "(v.is_holding_left ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -2 : 0)",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 0 : 0",
-              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 0 : 0"
+              "(v.is_holding_left && !q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? -2.0 : -2.0) : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 0.0 : 0.0) : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') ? (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') ? 0.0 : 0.0) : 0"
             ]
           }
         },
+        "leftItem": {
+          "scale": [
+            "(q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') && (v.bt_clock ?? 0.0) > 0.0 && (v.bt_clock ?? 0.0) < 0.65) ? 0 : 1",
+            "(q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') && (v.bt_clock ?? 0.0) > 0.0 && (v.bt_clock ?? 0.0) < 0.65) ? 0 : 1",
+            "(q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov') && (v.bt_clock ?? 0.0) > 0.0 && (v.bt_clock ?? 0.0) < 0.65) ? 0 : 1"
+          ]
+        },
         "rightItem": {
           "scale": [
-            "(q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') && (v.bt_clock ?? 0.0) >= 1.12 && (v.bt_clock ?? 0.0) < 1.41) ? 0 : 1",
-            "(q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') && (v.bt_clock ?? 0.0) >= 1.12 && (v.bt_clock ?? 0.0) < 1.41) ? 0 : 1",
-            "(q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') && (v.bt_clock ?? 0.0) >= 1.12 && (v.bt_clock ?? 0.0) < 1.41) ? 0 : 1"
+            "(q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') && (v.bt_clock ?? 0.0) >= 1.12 && (v.bt_clock ?? 0.0) < 1.41) ? 0 : 1",
+            "(q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') && (v.bt_clock ?? 0.0) >= 1.12 && (v.bt_clock ?? 0.0) < 1.41) ? 0 : 1",
+            "(q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov') && (v.bt_clock ?? 0.0) >= 1.12 && (v.bt_clock ?? 0.0) < 1.41) ? 0 : 1"
           ]
         }
       }

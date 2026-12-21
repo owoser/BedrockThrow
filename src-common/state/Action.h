@@ -23,10 +23,10 @@ struct Action {
         auto actual = at < pressMs ? 0 : at - pressMs;
         return static_cast<unsigned>(std::min<std::uint64_t>(actual, reported));
     }
-    bool arm(Tick now, std::uint64_t at, unsigned reported) {
+    bool arm(Tick now, std::uint64_t at, unsigned reported, Tick fuse = fuseTicks) {
         auto ms = elapsed(at, reported);
         if (released || deadline || now < start + prepareTicks || ms < thresholdMs) return false;
-        deadline = now + fuseTicks;
+        deadline = now + fuse;
         armedMs = ms;
         return true;
     }

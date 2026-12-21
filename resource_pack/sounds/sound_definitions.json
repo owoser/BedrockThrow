@@ -1,0 +1,47 @@
+{
+  "format_version": "1.14.0",
+  "sound_definitions": {
+    "bedrock_throw.open": {
+      "category": "player",
+      "sounds": [
+        "sounds/bedrock_throw/open"
+      ]
+    },
+    "bedrock_throw.strike": {
+      "category": "player",
+      "sounds": [
+        "sounds/bedrock_throw/strike"
+      ]
+    },
+    "bedrock_throw.spark": {
+      "category": "player",
+      "sounds": [
+        "sounds/bedrock_throw/spark"
+      ]
+    },
+    "bedrock_throw.ignite": {
+      "category": "player",
+      "sounds": [
+        "sounds/bedrock_throw/ignite"
+      ]
+    },
+    "bedrock_throw.close": {
+      "category": "player",
+      "sounds": [
+        "sounds/bedrock_throw/close"
+      ]
+    },
+    "bedrock_throw.crackle": {
+      "category": "player",
+      "sounds": [
+        "sounds/bedrock_throw/crackle"
+      ]
+    },
+    "bedrock_throw.ring": {
+      "category": "player",
+      "sounds": [
+        "sounds/bedrock_throw/ring"
+      ]
+    }
+  }
+}

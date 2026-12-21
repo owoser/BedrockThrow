@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#include "config/Rules.h"
+#include "state/Action.h"
+#include <cassert>
+#include <cstdio>
+#include <limits>
+
+int main() {
+    using namespace bt;
+    using namespace bt::rule;
+    static_assert(ids.size() == Unknown && actors.size() == ids.size());
+    for (int i = 0; i < Unknown; ++i) {
+        assert(identify(ids[i]) == i);
+        assert(!preset(i).error());
+    }
+    assert(identify("minecraft:stick") == Unknown);
+    constexpr std::array ownerKeys{selfFrag, selfSmoke, selfFlash, selfBottle};
+    constexpr std::array creativeKeys{creativeFrag, creativeSmoke, creativeFlash, creativeBottle};
+    for (int i = 0; i < 4; ++i) {
+        auto defaults = preset(i);
+        assert(!defaults[creative] && !defaults[testShield]);
+        for (auto kind : {Frag, Smoke, Flash, Bottle}) {
+            for (bool isOwner : {false, true})
+                for (bool creativeMode : {false, true}) {
+                    assert(defaults.affects(kind, isOwner, creativeMode, false));
+                    assert(!defaults.affects(kind, isOwner, creativeMode, true));
+                    for (auto key : {players, self, affectCreative, ownerKeys[kind], creativeKeys[kind]}) {
+                        auto changed = defaults;
+                        changed[key] = 0;
+                        bool suppressed = key == players || (isOwner && (key == self || key == ownerKeys[kind])) ||
+                                          (creativeMode && (key == affectCreative || key == creativeKeys[kind]));
+                        assert(changed.affects(kind, isOwner, creativeMode, false) == !suppressed);
+                        if (key == ownerKeys[kind] || key == creativeKeys[kind])
+                            assert(changed.affects(Kind((int(kind) + 1) % 4), isOwner, creativeMode, false));
+                    }
+                }
+        }
+    }
+    assert(!introducedInV2(selfFlash) && !introducedInV2(self) && introducedInV2(creativeFlash));
+    assert(!Rules{}.affects(Unknown, true, true, false));
+    std::puts("PASS: global and per-item eligibility, spectator, creative and owner defaults");
+    for (int i = 0; i < 4; ++i)
+        assert(preset(i)[push] == 0);
+    Rules r;
+    assert(r.value == preset(0).value && !r[blocks] && !r[fire]);
+    for (auto f : fields) {
+        assert(fields[f.key].key == f.key);
+        for (float bad : {f.lo - f.step, f.hi + f.step, f.lo + .5f * f.step,
+                          std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity()}) {
+            auto invalid = r;
+            invalid[f.key] = bad;
+            assert(invalid.error());
+        }
+    }
+    auto invalid = r;
+    invalid[minDamage] = 31;
+    assert(invalid.error());
+    invalid = r;
+    invalid[killRadius] = 9;
+    assert(invalid.error());
+    invalid[kill] = 0;
+    assert(!invalid.error());
+    invalid[smokeLife] = 4;
+    assert(invalid.error());
+    assert(r.damage(0) == 30 && r.damage(4) == 16 && r.damage(8) == 2 && r.damage(9) == 0);
+    r[curve] = 1;
+    assert(r.damage(4) == 9);
+    r[curve] = 2;
+    assert(r.damage(4) == 30);
+    assert(r.flashPower(8, 1) == .5f && r.flashPower(8, -1) == .125f && !r.flashPower(17, 1));
+    assert(!r.smokeScale(-1) && r.smokeScale(1) == .5f && r.smokeScale(15) == 1);
+    assert(r.smokeScale(18.5f) == .5f && !r.smokeScale(20));
+    assert(r.canCook(Frag) && r.canCook(Smoke) && r.canCook(Flash) && !r.canCook(Bottle));
+    r[smokeFuse] = 1.25f;
+    const auto held = r;
+    r[smokeFuse] = 3;
+    Action a{0, 0};
+    assert(a.arm(13, 650, 650, held.fuseFor(Smoke)) && a.deadline == 38);
+    assert(r.fuseFor(Smoke) == 60 && r.fuseFor(Frag) == 70 && r.fuseFor(Flash) == 30);
+    std::puts("PASS: rule fields, presets, validation, damage, smoke, flash and fuse snapshots");
+}

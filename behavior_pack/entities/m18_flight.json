@@ -1,0 +1,55 @@
+{
+  "format_version": "1.21.100",
+  "minecraft:entity": {
+    "description": {
+      "identifier": "bedrock_throw:m18_flight",
+      "is_spawnable": false,
+      "is_summonable": true,
+      "is_experimental": false
+    },
+    "component_groups": {
+      "bedrock_throw:expired": {
+        "minecraft:instant_despawn": {}
+      }
+    },
+    "components": {
+      "minecraft:physics": {
+        "has_collision": false,
+        "has_gravity": false
+      },
+      "minecraft:collision_box": {
+        "width": 0,
+        "height": 0
+      },
+      "minecraft:pushable": {
+        "is_pushable": false,
+        "is_pushable_by_piston": false
+      },
+      "minecraft:damage_sensor": {
+        "triggers": [
+          {
+            "cause": "all",
+            "deals_damage": "no"
+          }
+        ]
+      },
+      "minecraft:timer": {
+        "time": 12,
+        "looping": false,
+        "time_down_event": {
+          "event": "bedrock_throw:expire",
+          "target": "self"
+        }
+      }
+    },
+    "events": {
+      "bedrock_throw:expire": {
+        "add": {
+          "component_groups": [
+            "bedrock_throw:expired"
+          ]
+        }
+      }
+    }
+  }
+}

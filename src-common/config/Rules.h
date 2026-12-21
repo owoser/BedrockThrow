@@ -1,0 +1,188 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#pragma once
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <string_view>
+namespace bt {
+enum Kind : int { Frag, Smoke, Flash, Bottle, Unknown };
+inline constexpr std::array ids{"bedrock_throw:m67_frag", "bedrock_throw:m18_smoke", "bedrock_throw:m84_flash",
+                                "bedrock_throw:molotov"};
+inline constexpr std::array actors{"bedrock_throw:m67_flight", "bedrock_throw:m18_flight",
+                                   "bedrock_throw:m84_flight", "bedrock_throw:molotov_flight"};
+inline Kind identify(std::string_view id) { return Kind(std::find(ids.begin(), ids.end(), id) - ids.begin()); }
+namespace rule {
+// The editor, disk format and network snapshot use this single field table.
+// Seconds use 0.05 s units at the simulation boundary.
+enum Page { General, M67, M18, M84, Molotov, Debug };
+// clang-format off
+#define BT_FIELDS(X) \
+ X(enabled,General,"启用投掷物",1,0,1,1) \
+ X(survival,General,"生存消耗",1,0,1,1) \
+ X(creative,General,"创造消耗",0,0,1,1) \
+ X(self,General,"影响投掷者本人",1,0,1,1) \
+ X(affectCreative,General,"影响创造模式玩家",1,0,1,1) \
+ X(team,General,"友军伤害",1,0,1,1) \
+ X(players,General,"影响玩家",1,0,1,1) \
+ X(mobs,General,"影响生物",1,0,1,1) \
+ X(blocks,General,"允许破坏方块",0,0,1,1) \
+ X(fire,General,"允许真实火焰（可能蔓延）",0,0,1,1) \
+ X(cooldown,General,"冷却（秒）",.5,0,10,.05) \
+ X(limit,General,"同时存在上限",96,1,192,1) \
+ X(maxDamage,M67,"最大伤害",30,0,200,1) \
+ X(minDamage,M67,"边缘伤害",2,0,200,1) \
+ X(radius,M67,"爆炸半径（格）",8,1,32,.5) \
+ X(fuse,M67,"引信（秒）",3.5,.5,10,.05) \
+ X(cook,M67,"允许温雷",1,0,1,1) \
+ X(kill,M67,"启用近距离必杀",1,0,1,1) \
+ X(killRadius,M67,"必杀半径（格）",2,0,32,.5) \
+ X(pierce,M67,"必杀无视护甲",1,0,1,1) \
+ X(curve,M67,"距离衰减",0,0,2,1) \
+ X(armor,M67,"护甲减伤",1,0,1,1) \
+ X(cover,M67,"墙体遮挡",1,0,1,1) \
+ X(push,M67,"击退倍率",0,0,4,.1) \
+ X(breakBlocks,M67,"破坏方块",0,0,1,1) \
+ X(breakRadius,M67,"破坏强度（原版爆炸半径参数）",3,.5,8,.5) \
+ X(selfFrag,M67,"影响投掷者本人",1,0,1,1) \
+ X(creativeFrag,M67,"影响创造模式玩家",1,0,1,1) \
+ X(smokeFuse,M18,"引信（秒）",1.5,.5,10,.05) \
+ X(smokeCook,M18,"允许温雷",1,0,1,1) \
+ X(early,M18,"停稳提前启烟",0,0,1,1) \
+ X(smokeRadius,M18,"烟雾半径（格）",6,1,12,.5) \
+ X(smokeLife,M18,"总时长（秒）",20,1,60,.5) \
+ X(grow,M18,"扩散（秒）",2,0,10,.5) \
+ X(fade,M18,"消散（秒）",3,0,10,.5) \
+ X(density,M18,"浓度（%）",100,10,100,5) \
+ X(tint,M18,"烟雾颜色",0,0,3,1) \
+ X(aiCover,M18,"向宿主提供烟雾遮挡",1,0,1,1) \
+ X(selfSmoke,M18,"影响投掷者本人",1,0,1,1) \
+ X(creativeSmoke,M18,"影响创造模式玩家",1,0,1,1) \
+ X(flashFuse,M84,"引信（秒）",1.5,.5,10,.05) \
+ X(flashCook,M84,"允许温雷",1,0,1,1) \
+ X(flashRadius,M84,"生效半径（格）",16,1,40,.5) \
+ X(blind,M84,"致盲（秒）",4,0,10,.1) \
+ X(ringing,M84,"耳鸣（秒）",6,0,10,.1) \
+ X(back,M84,"背对强度（%）",25,0,100,5) \
+ X(distance,M84,"距离衰减",1,0,1,1) \
+ X(facing,M84,"朝向判定",1,0,1,1) \
+ X(walls,M84,"墙体遮挡",1,0,1,1) \
+ X(selfFlash,M84,"影响投掷者本人",1,0,1,1) \
+ X(creativeFlash,M84,"影响创造模式玩家",1,0,1,1) \
+ X(impact,Molotov,"撞击伤害",4,0,50,1) \
+ X(burnRadius,Molotov,"燃烧半径（格）",4,1,8,.5) \
+ X(burnLife,Molotov,"区域时间（秒）",10,1,45,.5) \
+ X(burnDamage,Molotov,"每次伤害",2,0,40,1) \
+ X(interval,Molotov,"伤害间隔（秒）",.5,.1,5,.05) \
+ X(ignitePlayer,Molotov,"点燃玩家",1,0,1,1) \
+ X(igniteMob,Molotov,"点燃生物",1,0,1,1) \
+ X(afterburn,Molotov,"离开后燃烧（秒）",3,0,15,1) \
+ X(igniteBlocks,Molotov,"点燃方块（遵循世界火焰蔓延规则）",0,0,1,1) \
+ X(destroy,Molotov,"破坏方块",0,0,1,1) \
+ X(water,Molotov,"遇水熄灭",1,0,1,1) \
+ X(selfBottle,Molotov,"影响投掷者本人",1,0,1,1) \
+ X(creativeBottle,Molotov,"影响创造模式玩家",1,0,1,1) \
+ X(unlimited,Debug,"无限投掷",0,0,1,1) \
+ X(noCooldown,Debug,"免冷却",0,0,1,1) \
+ X(trail,Debug,"轨迹标记",0,0,1,1) \
+ X(range,Debug,"范围标记",0,0,1,1) \
+ X(testShield,Debug,"测试免伤（仅自己，本次连接）",0,0,1,1) \
+ X(numbers,Debug,"实际扣血提示",0,0,1,1)
+
+// clang-format on
+#define BT_ENUM(key, ...) key,
+enum Key { BT_FIELDS(BT_ENUM) count };
+#undef BT_ENUM
+struct Field {
+    Key key;
+    char const* name;
+    Page page;
+    char const* title;
+    float initial, lo, hi, step;
+    bool toggle() const { return hi == 1 && lo == 0 && step == 1; }
+};
+#define BT_DESC(k, p, t, d, a, b, s) Field{k, #k, p, t, float(d), float(a), float(b), float(s)},
+inline constexpr std::array fields{BT_FIELDS(BT_DESC)};
+#undef BT_DESC
+#undef BT_FIELDS
+inline constexpr bool introducedInV2(Key k) {
+    return k == affectCreative || k == selfFrag || k == creativeFrag || k == selfSmoke || k == creativeSmoke ||
+           k == creativeFlash || k == selfBottle || k == creativeBottle || k == testShield;
+}
+struct Rules {
+    std::array<float, count> value{};
+    Rules() {
+        for (auto f : fields)
+            value[f.key] = f.initial;
+    }
+    float& operator[](Key k) { return value[k]; }
+    float operator[](Key k) const { return value[k]; }
+    unsigned ticks(Key k) const { return unsigned(std::lround(value[k] * 20)); }
+    unsigned fuseFor(Kind k) const {
+        return k == Bottle ? 100 : ticks(k == Smoke ? smokeFuse : k == Flash ? flashFuse : fuse);
+    }
+    bool canCook(Kind k) const {
+        return k != Bottle && value[k == Flash ? flashCook : k == Smoke ? smokeCook : cook];
+    }
+    bool affects(Kind k, bool owner, bool isCreative, bool spectator) const {
+        constexpr std::array own{selfFrag, selfSmoke, selfFlash, selfBottle};
+        constexpr std::array creativeTargets{creativeFrag, creativeSmoke, creativeFlash, creativeBottle};
+        if (k < Frag || k >= Unknown || spectator || !value[players]) return false;
+        if (owner && (!value[self] || !value[own[k]])) return false;
+        return !isCreative || (value[affectCreative] && value[creativeTargets[k]]);
+    }
+    char const* error() const {
+        for (auto f : fields) {
+            auto x = value[f.key];
+            if (!std::isfinite(x) || x < f.lo || x > f.hi || std::abs(x / f.step - std::round(x / f.step)) > .001f)
+                return f.title;
+        }
+        if (value[minDamage] > value[maxDamage]) return "边缘伤害不能高于最大伤害";
+        if (value[kill] && value[killRadius] > value[radius]) return "必杀半径不能大于爆炸半径";
+        if (value[grow] + value[fade] > value[smokeLife]) return "扩散和消散时间之和超过烟雾总时长";
+        return nullptr;
+    }
+    float damage(float d) const {
+        if (d > value[radius]) return 0;
+        float t = 1 - std::clamp(d / value[radius], 0.f, 1.f);
+        if (value[curve] == 1) t *= t;
+        if (value[curve] == 2) t = 1;
+        return value[minDamage] + t * (value[maxDamage] - value[minDamage]);
+    }
+    float flashPower(float d, float dot) const {
+        if (d > value[flashRadius]) return 0;
+        float t = value[distance] ? 1 - d / value[flashRadius] : 1;
+        return t * (value[facing] ? std::lerp(value[back] * .01f, 1.f, std::clamp((dot + 1) * .5f, 0.f, 1.f)) : 1);
+    }
+    float smokeScale(float age) const {
+        float remaining = value[smokeLife] - age;
+        if (remaining <= 0 || age < 0) return 0;
+        return std::min({1.f, value[grow] ? age / value[grow] : 1.f, value[fade] ? remaining / value[fade] : 1.f});
+    }
+};
+inline Rules preset(int i) {
+    Rules r;
+    if (i == 1) {
+        r[team] = 0;
+        r[smokeLife] = 25;
+        r[blind] = 5;
+        r[radius] = 6;
+    }
+    if (i == 2) {
+        r[maxDamage] = 60;
+        r[killRadius] = 4;
+        r[burnDamage] = 4;
+    }
+    if (i == 3) {
+        r[kill] = 0;
+        r[maxDamage] = 6;
+        r[minDamage] = 1;
+        r[cooldown] = .15f;
+        r[burnDamage] = 1;
+        r[impact] = 1;
+    }
+    return r;
+}
+} // namespace rule
+using rule::Rules;
+} // namespace bt

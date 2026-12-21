@@ -1,0 +1,23 @@
+{
+  "format_version": "1.10.0",
+  "minecraft:client_entity": {
+    "description": {
+      "identifier": "bedrock_throw:m18_flight",
+      "materials": {
+        "default": "entity_alphatest"
+      },
+      "textures": {
+        "default": "textures/entity/bedrock_throw/m18_smoke_default"
+      },
+      "geometry": {
+        "default": "geometry.bedrock_throw.m18_flight"
+      },
+      "scripts": {
+        "scale": "0.395"
+      },
+      "render_controllers": [
+        "controller.render.bedrock_throw"
+      ]
+    }
+  }
+}
