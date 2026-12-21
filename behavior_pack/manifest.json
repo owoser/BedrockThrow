@@ -1,0 +1,39 @@
+{
+  "format_version": 2,
+  "header": {
+    "name": "BedrockThrow Items",
+    "description": "M67 - BedrockThrow contributors",
+    "uuid": "6006694c-c568-46d7-9ef1-a760b4f2d712",
+    "version": [
+      0,
+      1,
+      20
+    ],
+    "min_engine_version": [
+      1,
+      21,
+      100
+    ]
+  },
+  "modules": [
+    {
+      "type": "data",
+      "uuid": "543da377-36b2-44ae-8709-3d18d28cd120",
+      "version": [
+        0,
+        1,
+        20
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "uuid": "8c0de811-fb8a-4da0-825f-783def990bcc",
+      "version": [
+        0,
+        1,
+        20
+      ]
+    }
+  ]
+}

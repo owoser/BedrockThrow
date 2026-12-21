@@ -1,0 +1,15 @@
+{
+  "format_version": "1.21.100",
+  "minecraft:item": {
+    "description": {
+      "identifier": "bedrock_throw:m67_frag",
+      "menu_category": {"category": "equipment"}
+    },
+    "components": {
+      "minecraft:display_name": {"value": "item.bedrock_throw:m67_frag.name"},
+      "minecraft:icon": {"textures": {"default": "bedrock_throw_m67_frag"}},
+      "minecraft:max_stack_size": 8,
+      "minecraft:hand_equipped": true
+    }
+  }
+}

@@ -1,0 +1,427 @@
+{
+  "format_version": "1.8.0",
+  "animations": {
+    "animation.player.first_person.empty_hand": {
+      "loop": true,
+      "animation_length": 1.6,
+      "anim_time_update": "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? (v.bt_clock ?? 0.0) : 0.0",
+      "bones": {
+        "rightArm": {
+          "rotation": {
+            "0.0": [
+              "95 + v.is_using_vr * 7.5",
+              "-45 + v.is_using_vr * 7.5",
+              "115 + v.is_using_vr * -2.5"
+            ],
+            "0.09": [
+              "95 + v.is_using_vr * 7.5",
+              "-45 + v.is_using_vr * 7.5",
+              "115 + v.is_using_vr * -2.5"
+            ],
+            "0.23": [
+              "95 + v.is_using_vr * 7.5",
+              "-45 + v.is_using_vr * 7.5",
+              "115 + v.is_using_vr * -2.5"
+            ],
+            "0.31": [
+              "95 + v.is_using_vr * 7.5",
+              "-45 + v.is_using_vr * 7.5",
+              "115 + v.is_using_vr * -2.5"
+            ],
+            "0.42": [
+              "95 + v.is_using_vr * 7.5",
+              "-45 + v.is_using_vr * 7.5",
+              "115 + v.is_using_vr * -2.5"
+            ],
+            "0.54": [
+              "95 + v.is_using_vr * 7.5",
+              "-45 + v.is_using_vr * 7.5",
+              "115 + v.is_using_vr * -2.5"
+            ],
+            "0.65": [
+              "95 + v.is_using_vr * 7.5",
+              "-45 + v.is_using_vr * 7.5",
+              "115 + v.is_using_vr * -2.5"
+            ],
+            "0.7": [
+              "95 + v.is_using_vr * 7.5",
+              "-45 + v.is_using_vr * 7.5",
+              "115 + v.is_using_vr * -2.5"
+            ],
+            "0.83": [
+              "98 + v.is_using_vr * 7.5",
+              "-45 + v.is_using_vr * 7.5",
+              "117 + v.is_using_vr * -2.5"
+            ],
+            "0.95": [
+              "95 + v.is_using_vr * 7.5",
+              "-45 + v.is_using_vr * 7.5",
+              "115 + v.is_using_vr * -2.5"
+            ],
+            "1.0": [
+              "95 + v.is_using_vr * 7.5",
+              "-45 + v.is_using_vr * 7.5",
+              "115 + v.is_using_vr * -2.5"
+            ],
+            "1.06": [
+              "95 + v.is_using_vr * 7.5",
+              "-45 + v.is_using_vr * 7.5",
+              "119 + v.is_using_vr * -2.5"
+            ],
+            "1.15": [
+              "87 + v.is_using_vr * 7.5",
+              "-45 + v.is_using_vr * 7.5",
+              "106 + v.is_using_vr * -2.5"
+            ],
+            "1.22": [
+              "81 + v.is_using_vr * 7.5",
+              "-49 + v.is_using_vr * 7.5",
+              "105 + v.is_using_vr * -2.5"
+            ],
+            "1.34": [
+              "88 + v.is_using_vr * 7.5",
+              "-45 + v.is_using_vr * 7.5",
+              "115 + v.is_using_vr * -2.5"
+            ],
+            "1.42": [
+              "95 + v.is_using_vr * 7.5",
+              "-45 + v.is_using_vr * 7.5",
+              "115 + v.is_using_vr * -2.5"
+            ],
+            "1.52": [
+              "95 + v.is_using_vr * 7.5",
+              "-45 + v.is_using_vr * 7.5",
+              "115 + v.is_using_vr * -2.5"
+            ]
+          },
+          "position": {
+            "0.0": [
+              13.5,
+              -10,
+              12
+            ],
+            "0.09": [
+              12.5,
+              -10.8,
+              12.5
+            ],
+            "0.23": [
+              7.5,
+              -9.2,
+              12.5
+            ],
+            "0.31": [
+              7.5,
+              -9.2,
+              12.5
+            ],
+            "0.42": [
+              8.5,
+              -9.9,
+              12.7
+            ],
+            "0.54": [
+              12.5,
+              -10.5,
+              11
+            ],
+            "0.65": [
+              14.5,
+              -9.7,
+              11
+            ],
+            "0.7": [
+              14.5,
+              -9.7,
+              11
+            ],
+            "0.83": [
+              15.1,
+              -10.3,
+              10.6
+            ],
+            "0.95": [
+              14.5,
+              -9.7,
+              11
+            ],
+            "1.0": [
+              14.5,
+              -9.7,
+              11
+            ],
+            "1.06": [
+              15.5,
+              -9.9,
+              10
+            ],
+            "1.15": [
+              8.0,
+              -6,
+              15
+            ],
+            "1.22": [
+              7.5,
+              -8.5,
+              16
+            ],
+            "1.34": [
+              12.5,
+              -18,
+              12
+            ],
+            "1.42": [
+              13.5,
+              -20,
+              12
+            ],
+            "1.52": [
+              13.5,
+              -10,
+              12
+            ]
+          }
+        },
+        "leftArm": {
+          "rotation": {
+            "0.0": [
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 20 : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 0 : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -125 : 0"
+            ],
+            "0.1": [
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 25 : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 0 : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -125 : 0"
+            ],
+            "0.22": [
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 30 : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 0 : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -133 : 0"
+            ],
+            "0.3": [
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 30 : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 0 : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -133 : 0"
+            ],
+            "0.42": [
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 30 : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 0 : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -133 : 0"
+            ],
+            "0.5": [
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 29 : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -4 : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -129 : 0"
+            ],
+            "0.54": [
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 28 : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -8 : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -120 : 0"
+            ],
+            "0.65": [
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 28 : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -8 : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -120 : 0"
+            ]
+          },
+          "position": {
+            "0.0": [
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -24 : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -17 : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 10 : 0"
+            ],
+            "0.1": [
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -19 : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -12 : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 11 : 0"
+            ],
+            "0.22": [
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -8.1 : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -4.3 : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 10.7 : 0"
+            ],
+            "0.3": [
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -8.1 : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -4.3 : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 10.7 : 0"
+            ],
+            "0.42": [
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -9.1 : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -4.4 : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 9.5 : 0"
+            ],
+            "0.5": [
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -12.4 : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -7 : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 9 : 0"
+            ],
+            "0.54": [
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -17 : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -9.5 : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 9.3 : 0"
+            ],
+            "0.65": [
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -26 : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -22 : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 9 : 0"
+            ]
+          }
+        },
+        "rightItem": {
+          "position": [
+            0,
+            "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -7 : q.get_default_bone_pivot('rightarm',1) - q.get_default_bone_pivot('rightitem',1) - 7",
+            "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 0 : -q.get_default_bone_pivot('rightitem',2)"
+          ],
+          "scale": [
+            "(q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') && (v.bt_clock ?? 0.0) >= 1.12 && (v.bt_clock ?? 0.0) < 1.41) ? 0 : 1",
+            "(q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') && (v.bt_clock ?? 0.0) >= 1.12 && (v.bt_clock ?? 0.0) < 1.41) ? 0 : 1",
+            "(q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') && (v.bt_clock ?? 0.0) >= 1.12 && (v.bt_clock ?? 0.0) < 1.41) ? 0 : 1"
+          ]
+        }
+      }
+    },
+    "animation.player.first_person.breathing_bob": {
+      "loop": true,
+      "bones": {
+        "rightArm": {
+          "position": [
+            0,
+            "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? v.bob_animation * math.sin(q.life_time * 45.0) * 0.5 : 0",
+            0
+          ]
+        },
+        "rightItem": {
+          "position": [
+            0,
+            "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 0 : v.bob_animation * math.sin(q.life_time * 45.0) * 0.5",
+            0
+          ]
+        }
+      }
+    },
+    "animation.player.holding": {
+      "loop": true,
+      "animation_length": 1.6,
+      "anim_time_update": "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? (v.bt_clock ?? 0.0) : 0",
+      "bones": {
+        "rightArm": {
+          "rotation": {
+            "0.0": [
+              "(v.is_holding_right ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -32 : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -14 : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 0 : 0"
+            ],
+            "0.12": [
+              "(v.is_holding_right ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -34 : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -15 : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 0 : 0"
+            ],
+            "0.22": [
+              "(v.is_holding_right ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -40 : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -18 : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 0 : 0"
+            ],
+            "0.31": [
+              "(v.is_holding_right ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -40 : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -18 : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 0 : 0"
+            ],
+            "0.45": [
+              "(v.is_holding_right ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -38 : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -14 : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 0 : 0"
+            ],
+            "0.65": [
+              "(v.is_holding_right ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -54 : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 14 : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 2 : 0"
+            ],
+            "0.95": [
+              "(v.is_holding_right ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -54 : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 14 : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 2 : 0"
+            ],
+            "1.06": [
+              "(v.is_holding_right ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -90 : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 28 : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -6 : 0"
+            ],
+            "1.16": [
+              "(v.is_holding_right ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -89 : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -10 : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 3 : 0"
+            ],
+            "1.32": [
+              "(v.is_holding_right ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -5 : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -10 : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -5 : 0"
+            ],
+            "1.52": [
+              "(v.is_holding_right ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -32 : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -14 : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 0 : 0"
+            ]
+          }
+        },
+        "leftArm": {
+          "rotation": {
+            "0.0": [
+              "(v.is_holding_left ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -2 : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 0 : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 0 : 0"
+            ],
+            "0.12": [
+              "(v.is_holding_left ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -42 : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 12 : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 1 : 0"
+            ],
+            "0.22": [
+              "(v.is_holding_left ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -84 : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 22 : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 0 : 0"
+            ],
+            "0.31": [
+              "(v.is_holding_left ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -84 : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 22 : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 0 : 0"
+            ],
+            "0.44": [
+              "(v.is_holding_left ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -82 : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 4 : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 0 : 0"
+            ],
+            "0.56": [
+              "(v.is_holding_left ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -48 : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -4 : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 0 : 0"
+            ],
+            "0.65": [
+              "(v.is_holding_left ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -17 : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 0 : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 0 : 0"
+            ],
+            "1.25": [
+              "(v.is_holding_left ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 18 : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 0 : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 0 : 0"
+            ],
+            "1.52": [
+              "(v.is_holding_left ? -0.5 * this - 18 : 0) + (q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? -2 : 0)",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 0 : 0",
+              "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') ? 0 : 0"
+            ]
+          }
+        },
+        "rightItem": {
+          "scale": [
+            "(q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') && (v.bt_clock ?? 0.0) >= 1.12 && (v.bt_clock ?? 0.0) < 1.41) ? 0 : 1",
+            "(q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') && (v.bt_clock ?? 0.0) >= 1.12 && (v.bt_clock ?? 0.0) < 1.41) ? 0 : 1",
+            "(q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag') && (v.bt_clock ?? 0.0) >= 1.12 && (v.bt_clock ?? 0.0) < 1.41) ? 0 : 1"
+          ]
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,105 @@
+# 美术、动画与资源包规范
+
+[项目首页](../README.md) · [验收用例](TESTING.md)
+
+## 1. 参考素材与运行资源
+
+以现有四张建模参考图统一轮廓、配色和材质。四张物品图标原图均为 2048 × 2048 RGBA PNG，保留原始分辨率。另制适合实际槽位显示的像素图，检查深浅背景、物品数量覆盖和小尺寸辨识度。M84 图标的线条密度与其他三张需要统一。
+
+| 定义短名 | 本机建模参考 | 本机图标 | 首要辨识特征 |
+| --- | --- | --- | --- |
+| `m67_frag` | M64破片手榴弹.jpg | M67破片手榴弹.png | 阶梯球形、黄色标识、灰色机械件。参考图内文字为 M67 |
+| `m18_smoke` | M18烟雾弹.jpg | M16烟雾弹.png | 纵向棱线、浅黄色带、罐形轮廓。图标按外形及配套参考暂归 M18 |
+| `m84_flash` | M84闪光震撼弹.jpg | 闪光弹.png | 灰色分段外壳、环带孔位 |
+| `molotov` | 燃烧瓶.jpg | 燃烧瓶.png | 琥珀色瓶身、布条、余烬和液面 |
+
+维护者已确认四张参考图和四张图标可公开。清理元数据后的副本分别位于 `assets/references` 和 `assets/icons`。公开源工程只含原创道具，不含玩家皮肤。
+
+### M67 动画维护
+
+1. 在 Blockbench 打开 `assets/blockbench/m67_frag/m67_frag.bbmodel`，使用内置基岩版玩家预览并加载同目录的 `player.animation.json`。第一人称同时播放 `first_person_player` 和 `first_person_item`。第三人称切换到对应的两条 `third_person_*` 动画。只切镜头会留下另一视角的握点。
+2. 保留 `bt_grip` 的物品槽绑定。右侧握片向上弹起，拉环朝向玩家。改动左右朝向后复核旋转正负号。手臂和袖层使用玩家自己的几何与皮肤。M67 呼吸位移只施加到右臂，物品从父骨骼继承。
+3. 导出手持几何和成对动画后，执行 `python scripts/build_poses.py`，再运行 `python tests/check_assets.py`。道具从所属玩家读取公开的 `bt_clock`，0.30–0.54 秒拔销，0.70–0.90 秒弹出握片，1.00–1.52 秒投出并恢复。普通松手会压缩播放握片段，已温雷则跳过重复播放。
+4. 飞行几何复用弹体和贴图，移除手部绑定、拉环、销与握片。包内容改变时同时更新两个清单、模块、依赖和测试世界引用。仅重连同版本时复用缓存。
+
+### 轻量模型和圆环
+
+0.1.20 将中间六层拆成有空腔的外圈，保留顶部、底部和活动件。持握几何由 91 个方块、423 个面降至 73 个方块、341 个面。侧面台阶略宽，几何减量不代表已测得帧率收益。
+
+圆环绕挂点的局部 Z 轴摆动。客户端按水平速度更新步态相位，横向加速度和转向产生冲量。每 Tick 分四步模拟，最大摆角 18°。准备动作 0.18–0.30 秒收回摆动，随后由销的关键帧接管。换槽和退出后清除状态。此运动不影响服务端物理。示意图使用实际代码输入恒速步行和停步序列离线渲染。
+
+![步行和停步时的圆环](ring-swing.gif)
+
+## 2. 文件约定
+
+以下 `<id>` 均为短名，不含命名空间。几何标识使用 `geometry.bedrock_throw.<id>`。源工程使用相对贴图引用或内嵌贴图，不留个人绝对路径。
+
+```text
+assets/blockbench/<id>/<id>.bbmodel
+assets/textures/<id>/
+assets/icons/<id>.png
+assets/audio/<id>/
+resource_pack/
+├── manifest.json
+├── models/entity/bedrock_throw_<id>.geo.json
+├── textures/entity/bedrock_throw/<id>_<variant>.png
+├── textures/items/bedrock_throw/<id>.png
+├── textures/item_texture.json
+├── animations/bedrock_throw_<id>.animation.json
+├── animation_controllers/
+├── render_controllers/bedrock_throw.render_controllers.json
+├── attachables/bedrock_throw_<id>.json
+├── entity/bedrock_throw_<id>.entity.json
+├── particles/
+├── sounds/
+└── texts/
+behavior_pack/
+├── manifest.json
+├── items/
+├── recipes/
+└── entities/                 # 仅需要原生实体时
+```
+
+独立渲染元数据由客户端读取，建议放在 `config/render/<id>.json`。包括视图偏移、握持姿态、部件事件标记、自转轴和弹簧参数。资源包与行为包各用稳定 UUID，变更版本及依赖时一起检查。
+
+## 3. 模型与骨骼
+
+Bedrock Entity 格式，M67 几何版本 `1.16.0`，Per-Face UV。默认 64 × 64 RGBA，复杂材质可升至 128 × 128。细微色差、刻线和表面纹理优先画在贴图上。影响轮廓、负空间或独立运动的结构用真实几何表现。第一、第三人称与飞行实体共用道具几何。角色手臂和摄像机由第一人称表现层管理。
+
+```text
+bt_grip
+└── bt_shell
+    ├── fuse_assembly            # 有保险的三类
+    │   ├── spoon
+    │   ├── safety_pin
+    │   │   └── pull_ring
+    │   └── cap                  # 按模型需要
+    ├── rag_base                 # 燃烧瓶
+    │   └── rag_tip
+    ├── liquid                   # 燃烧瓶
+    └── emissive_part            # 可选
+```
+
+只保留对应模型需要的分支。布条两级枢轴分别位于瓶口和折弯处，液体枢轴在液面中心。挂点按用途选择 `fx_smoke`、`fx_spark`、`fx_flame`。保留 `_e`、`_mer` 贴图命名空间，启用前验证对应材质能力。
+
+## 4. 动画契约
+
+动画完整名为 `animation.bedrock_throw.<id>.<clip>`。`idle`、`equip`、`charging`、`throw_release`、`air_spin`、`rest_ground` 为通用片段。有销类另有 `pull_pin`、`cook_hold`，燃烧瓶使用 `ignite`。初稿的 `hold` 示例并入 `idle` 或 `charging` 的姿态层，不再引入同义状态。
+
+| 时刻 | 手持表现 | 世界表现 |
+| --- | --- | --- |
+| 开始准备 | 预测起手，手部与道具共享标记 | 其他玩家按动作同步播放 |
+| 过早松键 | 保留完整前摇，无蓄力 UI | 不提前出现飞行模型 |
+| R 获确认 | 机械部件状态改变，保持手持姿态与蓄力 | 按同一动作号更新第三人称 |
+| 脱手 | 隐藏手持道具，播放恢复动画 | 按实例匹配飞行模型，切换帧只绘制一次 |
+| 取消、拒绝、清场 | 清除动作层和循环音频 | 清除对应代次的模型与粒子 |
+
+原生 attachable 与自定义视图模型按视角互斥。自定义管线成功接管后才抑制对应原生绘制。失败时在同一帧恢复可用路径。原生路径使用 Molang 步态与呼吸，三角函数以角度输入。自定义路径增加转头惯性、布条延迟、液面重力补偿和视图空间火星。俯仰、急转及切换视角时验证透明排序和粒子拖影。
+
+建议初始试调范围沿用初稿。步频 6–8，步态位移幅度约 0.35 / 0.25 模型单位，弹簧刚度 140–180，阻尼 14–20，液面补偿 0.45–0.65，布条延迟 60–100 ms。依据帧率稳定性和实机观感修订。原生玻璃如出现遮挡闪烁，先减少透明层，再评估不透明高光回退。
+
+## 5. 单件交付
+
+M67 先做灰模正侧背和斜视检查，再确定体块、UV、色板和机械动画。记录组件、可见面、贴图尺寸、动画轨道与透明层。对照正常握持、准备结束、温雷、脱手和静止帧。将实际导出文件重新导入并检查骨骼、UV、资源引用和动画标记。编辑器预览、导出复验、游戏内双视角验收分开记录。
+
+同一时间由一名编辑者操作活动工程。建模前确认工程身份，另存候选文件，不覆盖未保存工程。项目级辅助工具可用于检查几何和图像，但 Java 物品规则不作为 Bedrock 验收依据。

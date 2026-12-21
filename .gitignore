@@ -1,0 +1,24 @@
+# AOCI agent host integration (machine-bound; do not commit)
+.codex/config.toml
+.codex/config.toml.backup.*
+/.agents/
+/.dsh/
+/.mcp.json
+/.xmake/
+/build/
+/bin/
+/out/
+/.vs/
+/compile_commands.json
+/基岩投掷 (BedrockThrow) 技术架构与开发规范.md
+/素材/
+/aoci*.txt
+/.aoci/
+__pycache__/
+*.user
+*.log
+*.pdb
+*.obj
+*.dll
+*.exe
+.env*

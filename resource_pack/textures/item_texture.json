@@ -1,0 +1,7 @@
+{
+  "resource_pack_name": "bedrock_throw",
+  "texture_name": "atlas.items",
+  "texture_data": {
+    "bedrock_throw_m67_frag": {"textures": "textures/items/bedrock_throw/m67_frag"}
+  }
+}
