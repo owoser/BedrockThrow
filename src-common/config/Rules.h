@@ -71,6 +71,11 @@ enum Page { General, M67, M18, M84, Molotov, Debug };
  X(creativeFlash,M84,"影响创造模式玩家",1,0,1,1) \
  X(impact,Molotov,"撞击伤害",4,0,50,1) \
  X(burnRadius,Molotov,"燃烧半径（格）",4,1,8,.5) \
+ X(splashUp,Molotov,"向上飞溅（格）",2,0,6,1) \
+ X(flowDown,Molotov,"向下流淌（格）",8,0,16,1) \
+ X(wallFire,Molotov,"墙面附着燃烧",1,0,1,1) \
+ X(drip,Molotov,"燃液滴落",1,0,1,1) \
+ X(bottlePush,Molotov,"撞击击退",0,0,1,1) \
  X(burnLife,Molotov,"区域时间（秒）",10,1,45,.5) \
  X(burnDamage,Molotov,"每次伤害",2,0,40,1) \
  X(interval,Molotov,"伤害间隔（秒）",.5,.1,5,.05) \

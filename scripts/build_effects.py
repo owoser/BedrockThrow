@@ -76,7 +76,8 @@ def main():
     for color,rgb in [('white',[.72,.74,.73]),('red',[.69,.17,.1]),
                       ('green',[.21,.53,.24]),('purple',[.51,.24,.61])]:
         particle('smoke_'+color,rgb,1.65,.52,1.7,4)
-    particle('flame',[1,.36,.04],.32,.43,.78,6,'particles_add')
+    import fire_art
+    fire_art.build()
     particle('flash',[1,.94,.72],1.6,2,.28,5,'particles_add')
     particle('steam',[.87,.91,.95],.24,.65,.62,6)
     particle('cinder',[1,.56,.12],.045,.23,.29,2,'particles_add')

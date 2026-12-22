@@ -29,6 +29,8 @@
 #include "mc/util/MolangScriptArg.h"
 #include <atomic>
 
+#include "FireView.h"
+#include "state/FirePrefs.h"
 namespace bt {
 bool startIntegrated();
 void stopIntegrated();
@@ -82,7 +84,7 @@ class Client {
     Rules rules, heldRules;
     Kind kind = Unknown;
     bool bDown = false;
-    std::atomic<unsigned> preferences{'B' + 256 + 512};
+    std::atomic<unsigned> preferences{'B' + 256 + 512 + visual::defaults};
     Rules snapshot() {
         std::lock_guard guard(lock);
         return rules;
@@ -390,6 +392,7 @@ class Client {
         tick = bus.emplaceListener<ll::event::ClientLevelTickEvent>([this](auto& e) {
             animate(true, 0);
             sampleFlights(e.level());
+            if (session.load()) fireview::tick(e.level(), session.load(), preferences.load());
         });
         mouse =
             bus.emplaceListener<ll::event::MouseInputEvent>([this](ll::event::MouseInputEvent& e) { click(e); });
@@ -437,6 +440,7 @@ class Client {
                 observers.clear();
                 cancelAt = 0;
             }
+            fireview::clear();
             overlay::leave();
             clearFlights();
             equipped = bDown = false;
@@ -453,6 +457,7 @@ class Client {
         FocusLost::unhook();
         FocusGained::unhook();
         clearFlights();
+        fireview::clear();
         overlay::disable();
         stopIntegrated();
         for (auto* p : {&mouse, &key, &exit, &tick}) {

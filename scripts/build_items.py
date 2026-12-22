@@ -206,6 +206,9 @@ def project(item,geo,png):
             e.update(name=name+'_'+str(i),uuid=uid(name+'/'+str(i)),origin=[-px,py,pz],
                      color=group['color'],to=[-x,y+h,z+d])
             e['from']=[-x-w,y,z]
+            # In Blockbench, draw the transparent bottle after its opaque contents.
+            if name == 'glass_body':
+                e['render_order']='in_front'
             if 'rotation' in c:
                 a,b,t=c['rotation']
                 e['rotation']=[-a,-b,t]
@@ -337,6 +340,7 @@ def main():
         m18_smoke=['iron_ingot','campfire','white_dye'],m84_flash=['iron_ingot','glowstone_dust','redstone'],
         molotov=['glass_bottle','coal','string']).items():
         recipe=dict(description=dict(identifier='bedrock_throw:'+item),tags=['crafting_table'],
+                    unlock=[dict(item='minecraft:'+ingredients[0])],
                     ingredients=[dict(item='minecraft:'+k) for k in ingredients],
                     result=dict(item='bedrock_throw:'+item,count=1))
         save(BP/f'recipes/{item}.json',{'format_version':'1.20.10','minecraft:recipe_shapeless':recipe})

@@ -2,10 +2,11 @@
 
 [项目首页](../README.md) · [验收用例](TESTING.md)
 
-## 0.2.2 燃烧瓶工作流
+## 0.2.3 燃烧瓶工作流
 
 - [燃烧瓶](../assets/blockbench/molotov/molotov.bbmodel) 的 `ignite` 负责点火，`burn_hold` 是两秒循环预览。预览玩家时同时播放对应视角的 `person_player_burn` 和 `person_item_burn`。预览使用采样关键帧，游戏用连续的 `q.life_time`，两个时钟均独立于蓄力进度。
 - [打火机](../assets/blockbench/lighter/lighter.bbmodel) 单独保留源工程，运行时在主手附件内按左手轨迹配准。副手物品只在动作期间隐藏。飞行几何排除全部 `lighter_` 骨骼。两个视角分别核对翻盖方向、左掌贴合和布条接触。
+- 瓶内布条 `rag_inside` 固定在 `bt_shell`，三段相接穿过瓶颈，末段进入液面。只有外部 `rag_tail` 受风影响。手持与飞行共用内段几何。Blockbench 中将 `glass_body` 的方块设为最后绘制（`in_front`），重新打开验证透明玻璃后面的布条和液面。实机由渲染控制器单独给玻璃指定透明材质。
 - [生成器](../scripts/bottle.py) 管理材质、液面运动、火焰和两套手部轨迹。只给玻璃和烟分配透明混合，燃料与火焰使用透明度测试。液体底部固定，表层接收转向、加减速、俯仰与垂直速度变化。运动受限时测试正负极值和急停回正。
 - 新增音效通过 `python -B scripts/build_effects.py` 合成。短音按翻盖、滚轮、火星、引燃、合盖触发。持续燃烧用间歇短音，打断后不再续播。重新导出动作使用 `python -B scripts/build_poses.py`，检查两个工程与运行包。
 
@@ -87,6 +88,7 @@ bt_grip
     │   ├── safety_pin
     │   │   └── pull_ring
     │   └── cap                  # 按模型需要
+    ├── rag_inside               # 瓶内布条，独立于外部摆动
     ├── rag_base                 # 燃烧瓶
     │   └── rag_tip
     ├── liquid                   # 燃烧瓶

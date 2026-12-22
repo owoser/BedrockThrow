@@ -17,7 +17,7 @@ struct Payload {
 };
 bool installMessages();
 void uninstallMessages();
-void trigger(Level&, Dimension&, Payload const&, Vec3 const&, ActorUniqueID visual, Tick);
+void trigger(Level&, Dimension&, Payload const&, Vec3 const&, ActorUniqueID visual, Tick, int face);
 void marker(Level&, Payload const&, int dim, Vec3 const&);
 bool wet(BlockSource&, Vec3 const&);
 void tick(Level&, Tick);

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "Effects.h"
+#include "protocol/FireArea.h"
 #include "ll/api/memory/Hook.h"
 #include "mc/world/actor/ActorDamageSource.h"
 #include "mc/world/actor/ActorDamageByActorSource.h"
@@ -39,7 +40,9 @@ struct Area {
     int dim;
     Vec3 center;
     Tick start, end;
-    std::vector<BlockPos> cells;
+    std::vector<firezone::Cell> cells;
+    unsigned id = 0;
+    std::set<uint32_t> viewers;
 };
 std::vector<Area> areas;
 std::unordered_map<ActorUniqueID, Tick> ringingUntil;
@@ -184,7 +187,7 @@ void hurt(Level& level, Actor& target, Payload const& item, float damage, Cause 
         Label label{&target, item, cause};
         // Self-inflicted area damage must not be filtered as PvP.
         HurtParameters params{};
-        params.mKnockback = false;
+        params.mKnockback = cause == Cause::Projectile && item.kind == Bottle && item.rules[bottlePush];
         params.mIgnition = false;
         params.mExtraKnockbackPower = 0.f;
         if (auto* p = level.getPlayer(item.owner); p && p != &target) {
@@ -294,63 +297,120 @@ void flash(Level& level, Dimension& dim, Vec3 pos, Payload const& item, Tick now
         return true;
     });
 }
-// Breadth-first flood over supported air, one vertical step at a time.
-void spread(Area& area, BlockSource& region) {
-    auto& r = area.item.rules;
-    auto start = block(area.center);
-    std::set<std::pair<int, int>> seen;
-    auto add = [&](BlockPos candidate) {
-        int x = candidate.x - start.x, z = candidate.z - start.z;
-        if (x * x + z * z > r[burnRadius] * r[burnRadius] || seen.contains({x, z})) return false;
-        if (!region.hasChunksAt(candidate, 1, false) || !region.getBlock(candidate).isAir() ||
-            !region.isSolidBlockingBlock(candidate.x, candidate.y - 1, candidate.z))
-            return false;
-        seen.emplace(x, z);
-        area.cells.push_back(candidate);
-        return true;
-    };
-    for (int i = 0; i <= 4; ++i)
-        if (add({start.x, start.y - i, start.z})) break;
-    for (size_t i = 0; i < area.cells.size(); ++i) {
-        auto b = area.cells[i];
-        for (auto step : {BlockPos{1, 0, 0}, BlockPos{-1, 0, 0}, BlockPos{0, 0, 1}, BlockPos{0, 0, -1}}) {
-            auto n = b + step;
-            if (add(n)) continue;
-            if (region.getBlock(n).isAir())
-                add({n.x, n.y - 1, n.z});
-            else if (region.getBlock({b.x, b.y + 1, b.z}).isAir())
-                add({n.x, n.y + 1, n.z});
-        }
-    }
+using firezone::Cell;
+BlockPos location(Area const& a, firezone::Pos p) { return block(a.center) + BlockPos{p.x, p.y, p.z}; }
+// Query collision, not selection. Grass, flowers and vines have no blocking surface.
+int surface(BlockSource& region, BlockPos b, bool quench) {
+    if (b.y < region.getMinHeight() || b.y >= region.getMaxHeight() || !region.hasChunksAt(b, 0, false)) return -1;
+    if (quench && wet(region, center(b))) return -1;
+    auto& tile = region.getBlock(b);
+    if (tile.isAir() || tile.getTypeName() == "minecraft:fire") return 0;
+    if (region.isSolidBlockingBlock(b.x, b.y, b.z)) return 16;
+    Vec3 base{float(b.x), float(b.y), float(b.z)};
+    std::vector<AABB> shapes;
+    region.fetchAABBs(shapes, AABB{base + Vec3{.48f, .001f, .48f}, base + Vec3{.52f, .999f, .52f}}, false);
+    float top = 0;
+    for (auto const& box : shapes)
+        top = std::max(top, box.max.y - base.y);
+    return std::clamp(int(std::round(top * 16)), 0, 16);
+}
+unsigned nextFire = 0;
+void spread(Area& a, BlockSource& region, int face) {
+    auto& r = a.item.rules;
+    if (++nextFire == 0) ++nextFire;
+    a.id = nextFire;
+    a.cells = firezone::spread(r, face, [&](auto p) { return surface(region, location(a, p), r[water]); });
     if (r[fire] && r[igniteBlocks]) {
         auto flame = Block::tryGetFromRegistry(HashedString("minecraft:fire"));
         BlockChangeContext context{};
         context.mTickSchedulingEnabled = true;
         if (flame)
-            for (auto b : area.cells)
-                if (region.getBlock(b).isAir()) region.setBlock(b, *flame, 3, nullptr, context);
+            for (auto c : a.cells) {
+                auto pos = location(a, c.pos());
+                if (c.face == 1 && !c.height && region.getBlock(pos).isAir() && !wet(region, center(pos)))
+                    region.setBlock(pos, *flame, 3, nullptr, context);
+            }
     }
+}
+void syncFire(Level& level, Area& a, Tick age, bool changed, bool done = false) {
+    if (!done && !changed && age % 5) return;
+    if (done && a.viewers.empty()) return;
+    std::set<uint32_t> watching;
+    auto b = block(a.center);
+    level.forEachPlayer([&](Player& p) {
+        if (int(p.getDimensionId()) != a.dim) return true;
+        auto session = panel::sessionOf(p);
+        if (!session) return true;
+        bool old = a.viewers.contains(session);
+        auto delta = p.getEyePos() - a.center;
+        bool near = !done && dot(delta, delta) <= 64 * 64;
+        if (near) watching.insert(session);
+        if ((!near && !old) || (near && old && !changed)) return true;
+        FireArea pkt;
+        auto op = !near ? FireArea::Remove : old ? FireArea::Update : age ? FireArea::Snapshot : FireArea::Create;
+        pkt.header = {session,
+                      a.id,
+                      a.dim,
+                      b.x,
+                      b.y,
+                      b.z,
+                      uint16_t(age),
+                      uint16_t(a.end - a.start),
+                      uint16_t(near ? a.cells.size() : 0),
+                      op};
+        if (near) std::copy(a.cells.begin(), a.cells.end(), pkt.cells.begin());
+        pkt.sendTo(p);
+        if (a.item.debug && a.item.rules[numbers])
+            ll::mod::NativeMod::current()->getLogger().info("BT fire id={} op={} cells={} age={}", a.id, int(op),
+                                                            pkt.header.count, age);
+        return true;
+    });
+    a.viewers.swap(watching);
 }
 void burn(Level& level, Dimension& dim, Area& area, Tick age) {
     auto& r = area.item.rules;
     auto& region = dim.getBlockSourceFromMainChunkSource();
-    if (age % 4 == 0) {
-        std::erase_if(area.cells, [&](auto b) {
-            if (!region.hasChunksAt(b, 1, false) || !region.isSolidBlockingBlock(b.x, b.y - 1, b.z)) return true;
-            auto& tile = region.getBlock(b);
-            return !tile.isAir() && tile.getTypeName() != "minecraft:fire" &&
-                   (r[water] || !wet(region, center(b)));
+    auto initial = area.cells.size();
+    // Stagger validation so concurrent areas don't rescan their entire footprint on the same tick.
+    if (age)
+        std::erase_if(area.cells, [&](Cell c) {
+            if (c.face == 0 && age >= c.delay + 16u) return true;
+            if ((unsigned(int(c.x) * 31 + int(c.z) * 7 + int(c.y)) + unsigned(age)) % 5) return false;
+            auto h = [&](firezone::Pos p) { return surface(region, location(area, p), r[water]); };
+            if (h(c.pos()) != c.height) return true;
+            if (c.face == firezone::falling || c.height) return false;
+            int support = h(c.pos().step(c.face ^ 1));
+            return c.face == 1 ? support != 16 : support <= 0;
         });
-        for (size_t i = (age / 4) % 3; i < area.cells.size(); i += 3)
-            level.spawnParticleEffect("bedrock_throw:flame", center(area.cells[i]), &dim);
-    }
-    if (age % r.ticks(interval)) return;
-    targets(level, dim, area.center, r[burnRadius] + 5, area.item, [&](Actor& a) {
+    syncFire(level, area, age, initial != area.cells.size(), area.cells.empty());
+    if (area.cells.empty() || age % r.ticks(interval)) return;
+    float reach = std::hypot(r[burnRadius] + 1, std::max(r[flowDown], r[splashUp]) + 2);
+    targets(level, dim, area.center, reach, area.item, [&](Actor& a) {
         if (r[water] && a.isInWater()) return;
-        auto feet = a.getFeetPos();
-        auto hit = std::any_of(area.cells.begin(), area.cells.end(), [&](auto b) {
-            auto delta = feet - center(b);
-            return std::abs(delta.x) < .83f && std::abs(delta.z) < .83f && delta.y > -.7f && delta.y < 2.f;
+        auto box = a.getAABB();
+        auto hit = std::any_of(area.cells.begin(), area.cells.end(), [&](Cell c) {
+            if (!c.active(unsigned(age)) || c.face == firezone::falling) return false;
+            auto pos = center(location(area, c.pos()));
+            pos.y += c.height / 16.f;
+            float dx = .5f, dz = .5f;
+            if (c.face == 0) pos.y += .45f;
+            if (c.face >= 2) {
+                float side = (c.face % 2 ? -.29f : .29f);
+                if (c.face >= 4) {
+                    pos.x += side;
+                    dx = .21f;
+                } else {
+                    pos.z += side;
+                    dz = .21f;
+                }
+            }
+            if (box.max.x <= pos.x - dx || box.min.x >= pos.x + dx || box.max.z <= pos.z - dz ||
+                box.min.z >= pos.z + dz || box.max.y <= pos.y - .1f ||
+                box.min.y >= pos.y + (c.face == 0 ? .45f : .9f))
+                return false;
+            Vec3 nearest{std::clamp(pos.x, box.min.x, box.max.x), std::clamp(pos.y, box.min.y, box.max.y),
+                         std::clamp(pos.z, box.min.z, box.max.z)};
+            return !blocked(region, pos, nearest);
         });
         if (!hit) return;
         if (r[a.isPlayer() ? ignitePlayer : igniteMob] && r[afterburn]) {
@@ -382,7 +442,8 @@ void marker(Level& level, Payload const& item, int dim, Vec3 const& pos) {
     SpawnParticleEffectPacket packet(pos, "minecraft:basic_crit_particle", static_cast<uchar>(dim), std::nullopt);
     packet.sendTo(*p);
 }
-void trigger(Level& level, Dimension& dim, Payload const& item, Vec3 const& pos, ActorUniqueID model, Tick now) {
+void trigger(Level& level, Dimension& dim, Payload const& item, Vec3 const& pos, ActorUniqueID model, Tick now,
+             int face) {
     auto& r = item.rules;
     int id = int(dim.getDimensionId());
     if (item.debug && r[rule::range]) {
@@ -407,12 +468,13 @@ void trigger(Level& level, Dimension& dim, Payload const& item, Vec3 const& pos,
     if (item.kind == Bottle) {
         if (r[water] && wet(region, pos)) return;
         targets(level, dim, pos, 1.6f, item, [&](Actor& a) {
-            if (length(a.getFeetPos() - pos) < 1.6f && !blocked(region, pos, a.getEyePos()))
+            if (a.getOrCreateUniqueID() != model && length(a.getFeetPos() - pos) < 1.6f &&
+                !blocked(region, pos, a.getEyePos()))
                 hurt(level, a, item, r[impact], Cause::Projectile);
         });
         blast(level, dim, pos, item, model);
         areas.push_back({item, id, pos, now, now + r.ticks(burnLife)});
-        spread(areas.back(), region);
+        spread(areas.back(), region, face);
     } else {
         areas.push_back({item, id, pos, now, now + r.ticks(smokeLife)});
         level.playSound(Sound::Fizz, pos, 1.f, .8f);
@@ -435,9 +497,13 @@ void tick(Level& level, Tick now) {
     });
     std::vector<Cloud> visible;
     for (auto& area : areas) {
-        if (now >= area.end) continue;
+        if (now >= area.end) {
+            if (area.item.kind == Bottle) syncFire(level, area, now - area.start, false, true);
+            continue;
+        }
         auto dim = level.getDimension(DimensionType(area.dim)).lock();
         if (!dim || !dim->getBlockSourceFromMainChunkSource().hasChunksAt(block(area.center), 2, false)) {
+            if (area.item.kind == Bottle) syncFire(level, area, now - area.start, false, true);
             area.end = now;
             continue;
         }

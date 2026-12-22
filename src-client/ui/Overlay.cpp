@@ -25,19 +25,24 @@
 #include <fstream>
 #include <mutex>
 
+#include "state/FirePrefs.h"
 namespace bt::overlay {
 namespace {
 using namespace rule;
 using Color = mce::Color;
 constexpr float W = 548, H = 324, left = 140, slider = 334, bar = 102, first = 74, row = 22;
-constexpr int rows = 9, localPage = 6, presets = 7;
-constexpr std::array names{"通用设置", "M67  破片手榴弹", "M18  烟雾弹", "M84  闪光震撼弹",
-                           "燃烧瓶",   "创造测试",        "表现与按键",  "配置预设"};
+constexpr int rows = 9, localPage = 6, presets = 7, firePage = 8;
+constexpr std::array options{"原版光照",     "玻璃碎片",       "火星",     "淡烟",    "燃液滴落特效",
+                             "环境燃烧音效", "按距离降低特效", "光照亮度", "火焰质量"};
+constexpr std::array qualities{"低", "中", "高"};
+constexpr std::array names{"通用设置", "M67  破片手榴弹", "M18  烟雾弹", "M84  闪光震撼弹", "燃烧瓶",
+                           "创造测试", "表现与按键",      "配置预设",    "火焰表现"};
 constexpr std::array hints{
-    "管理物品消耗、作用对象和世界保护",     "距离、掩体和护甲共同决定最终伤害",
-    "烟雾为场景粒子，进入中心时不叠加灰屏", "按距离、视角和遮挡逐人计算",
-    "区域伤害与真实方块着火可分别控制",     "仅有权限的创造玩家生效，测试免伤保留闪光和烟雾",
-    "仅保存在本机，不改变世界规则",         "应用预设后可继续调整，保存后生效"};
+    "管理物品消耗、作用对象和世界保护",       "距离、掩体和护甲共同决定最终伤害",
+    "烟雾为场景粒子，进入中心时不叠加灰屏",   "按距离、视角和遮挡逐人计算",
+    "区域伤害与真实方块着火可分别控制",       "仅有权限的创造玩家生效，测试免伤保留闪光和烟雾",
+    "仅保存在本机，不改变世界规则",           "应用预设后可继续调整，保存后生效",
+    "仅本机生效 · 点击调整数值，右键反向切换"};
 constexpr std::array paint{"灰白", "红色", "绿色", "紫色"};
 constexpr std::array curves{"线性", "平方", "固定"};
 constexpr int ink = 0xf0f3f7, muted = 0x9baeba, accent = 0x76e5bf, edge = 0x354454, base = 0x111923,
@@ -149,7 +154,7 @@ void save() {
         f << win.prefs;
         f.close();
         if (!f) {
-            win.status = "快捷键保存失败";
+            win.status = "本机设置保存失败";
             return;
         }
         *controls = win.prefs;
@@ -178,7 +183,9 @@ void click(bool right) {
         }
         win.editing = -1;
         if (win.page == localPage)
-            win.prefs = 'B' + 768;
+            win.prefs = (win.prefs & ~1023u) | ('B' + 768);
+        else if (win.page == firePage)
+            win.prefs = (win.prefs & 1023u) | visual::defaults;
         else if (win.writable())
             for (auto f : fields)
                 if (f.page == win.page || (win.page == presets && (win.debug() || f.page != Debug)))
@@ -190,7 +197,7 @@ void click(bool right) {
     int nav = 0;
     for (int i = 0; i < int(names.size()); ++i)
         if (win.visible(i)) {
-            if (win.hit(6, 46 + nav * 28, 123, 25)) {
+            if (win.hit(6, 42 + nav * 26, 123, 25)) {
                 win.page = i;
                 win.scroll = 0;
                 win.status.clear();
@@ -199,6 +206,20 @@ void click(bool right) {
             }
             nav++;
         }
+    if (win.page == firePage) {
+        for (int i = 0; i < rows; ++i)
+            if (win.hit(left, first + i * row, 385, row - 1)) {
+                if (i < 7)
+                    win.prefs ^= 1u << (10 + i);
+                else if (i == 7)
+                    win.prefs = (win.prefs & ~(15u << 17)) |
+                                unsigned(1 + (visual::brightness(win.prefs) + (right ? 13 : 0)) % 15) << 17;
+                else
+                    win.prefs = (win.prefs & ~(3u << 21)) |
+                                unsigned((visual::quality(win.prefs) + (right ? 2 : 1)) % 3) << 21;
+            }
+        return;
+    }
     if (win.page == localPage) {
         if (win.hit(315, first, 205, row)) win.binding = true;
         if (win.hit(left, first + row, 380, row)) win.prefs ^= 256;
@@ -329,13 +350,19 @@ struct Canvas {
         int nav = 0;
         for (int i = 0; i < int(names.size()); i++)
             if (win.visible(i)) {
-                float y = 46 + 28 * nav++;
+                float y = 42 + 26 * nav++;
                 if (win.page == i || win.hit(6, y, 123, 25)) box(6, y, 120, 25, win.page == i ? 0x224239 : hover);
                 if (win.page == i) box(6, y, 2, 25, accent);
                 if (i >= 1 && i <= 4)
                     icon(i, y + 4);
                 else
-                    text(14, y + 8, 18, i == 0 ? "//" : i == Debug ? "++" : i == 6 ? "KB" : "<>", muted, .85f);
+                    text(14, y + 8, 18,
+                         i == 0          ? "//"
+                         : i == Debug    ? "++"
+                         : i == 6        ? "KB"
+                         : i == firePage ? "FX"
+                                         : "<>",
+                         muted, .85f);
                 text(36, y + 7, 90, names[i], win.page == i ? accent : ink, .94f);
             }
         text(14, 291, 114, "v" BT_VERSION, muted, .9f);
@@ -353,6 +380,19 @@ struct Canvas {
                     text(325, y + 6, 180,
                          win.binding ? "按下 A 到 Z 绑定" : fmt::format("ALT + {}", char(win.prefs & 255)), accent,
                          1, true);
+            }
+        } else if (win.page == firePage) {
+            for (int i = 0; i < rows; ++i) {
+                float y = first + i * row;
+                box(left, y, 385, row - 1, win.hit(left, y, 385, row) ? hover : base);
+                text(left + 6, y + 6, 200, options[i]);
+                if (i < 7)
+                    toggle(y, win.prefs & (1u << (10 + i)));
+                else
+                    text(360, y + 6, 150,
+                         i == 7 ? fmt::format("<   {}   >", visual::brightness(win.prefs))
+                                : fmt::format("<   {}   >", qualities[visual::quality(win.prefs)]),
+                         accent, 1, true);
             }
         } else if (win.page == presets) {
             constexpr std::array list{"默认平衡",
@@ -465,7 +505,10 @@ void renderFrame(ll::event::BeforeUIRenderEvent& e) {
 void load(std::atomic<unsigned>& prefs) {
     controls = &prefs;
     unsigned n;
-    if ((std::ifstream(keyPath()) >> n) && n < 1024 && (n & 255) >= 'A' && (n & 255) <= 'Z') prefs = n;
+    if ((std::ifstream(keyPath()) >> n) && n < (1u << 23) && (n & 255) >= 'A' && (n & 255) <= 'Z') {
+        if (n < 1024) n |= visual::defaults;
+        if (visual::brightness(n) && visual::quality(n) <= 2) prefs = n;
+    }
 }
 bool enable() {
     if (WorldBehind::hook() != 0) return false;

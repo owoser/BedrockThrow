@@ -209,7 +209,7 @@ void handle(User& user, Player& p, TimedInput const& cmd, Tick tick) {
         drop(user);
     }
 }
-bool advance(Flight& f, Dimension& dimension) {
+bool advance(Flight& f, Dimension& dimension, int& impactFace) {
     auto& region = dimension.getBlockSourceFromMainChunkSource();
     f.velocity.y -= 0.045f;
     auto to = f.pos + f.velocity;
@@ -228,7 +228,10 @@ bool advance(Flight& f, Dimension& dimension) {
     f.pos = hit.mPos;
     auto& component = face < 2 ? f.pos.y : face < 4 ? f.pos.z : f.pos.x;
     component += face % 2 ? 0.015f : -0.015f;
-    if (f.item.kind == Bottle) return true;
+    if (f.item.kind == Bottle) {
+        impactFace = face;
+        return true;
+    }
     axis *= f.item.kind == Smoke ? -.29f : -0.6f;
     f.velocity *= 0.75f;
     if (face == 1 && std::abs(axis) < 0.06f) {
@@ -314,13 +317,14 @@ void game::step(Level& level, Tick now) {
             continue;
         }
         bool expired = f.end <= now;
-        bool hit = !expired && advance(f, *dim);
+        int face = 1;
+        bool hit = !expired && advance(f, *dim, face);
         bool quenched = f.item.kind == Bottle && f.item.rules[rule::water] && effects::wet(region, f.pos);
         if (expired || hit || quenched) {
             if (quenched) level.spawnParticleEffect("bedrock_throw:steam", f.pos, &*dim);
             if (!quenched && (hit || f.item.kind != Bottle)) {
                 if (!f.attempted) f.render(level, region);
-                effects::trigger(level, *dim, f.item, f.pos, f.model.value_or(ActorUniqueID{}), now);
+                effects::trigger(level, *dim, f.item, f.pos, f.model.value_or(ActorUniqueID{}), now, face);
             }
             f.removeModel(level);
             f.end = 0;

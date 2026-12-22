@@ -1,0 +1,219 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#include "FireView.h"
+#include "protocol/FireArea.h"
+#include "state/FirePrefs.h"
+#include "ll/api/service/TargetedBedrock.h"
+#include "mc/client/game/ClientInstance.h"
+#include "mc/client/player/LocalPlayer.h"
+#include "mc/world/level/Level.h"
+#include "mc/world/level/BlockSource.h"
+#include "mc/world/level/block/Block.h"
+#include "mc/world/level/block/BlockChangeContext.h"
+#include "mc/world/level/dimension/Dimension.h"
+#include "mc/deps/shared_types/legacy/LevelSoundEvent.h"
+#include <mutex>
+
+namespace bt::fireview {
+namespace {
+using namespace firezone;
+struct View {
+    FireArea::Header h;
+    std::vector<Cell> cells;
+};
+std::mutex guard;
+std::vector<View> pending;
+std::map<uint32_t, View> areas;
+using Lights = std::map<Pos, int>;
+Lights lights;
+int dimension = -1;
+uint32_t current = 0;
+unsigned frame = 0;
+BlockPos blockAt(Pos p) { return {p.x, p.y, p.z}; }
+std::string name(int b) { return "minecraft:light_block_" + std::to_string(b); }
+
+// Only the local render world. Never restore a stale saved block over new server data.
+void reconcile(BlockSource& region, Lights const& wanted) {
+    if (!region.getLevel().isClientSide()) return;
+    auto air = Block::tryGetFromRegistry(HashedString("minecraft:air"));
+    if (!air) return;
+    std::erase_if(lights, [&](auto const& entry) {
+        auto [pos, b] = entry;
+        auto at = blockAt(pos);
+        if (!region.hasChunksAt(at, 0, false) || region.getBlock(at).getTypeName() != name(b)) return true;
+        if (auto it = wanted.find(pos); it != wanted.end() && it->second == b) return false;
+        return region.setBlock(at, *air, 2, nullptr, BlockChangeContext{});
+    });
+    for (auto const& [pos, b] : wanted) {
+        if (lights.contains(pos)) continue;
+        auto at = blockAt(pos);
+        if (!region.hasChunksAt(at, 0, false) || !region.getBlock(at).isAir() ||
+            !region.getLiquidBlock(at).isAir())
+            continue;
+        auto lamp = Block::tryGetFromRegistry(HashedString(name(b)));
+        if (lamp && region.setBlock(at, *lamp, 2, nullptr, BlockChangeContext{})) lights.emplace(pos, b);
+    }
+}
+void choose(Lights& wanted, BlockSource& region, Pos pos, int b) {
+    if (wanted.size() >= 48 || b <= 0) return;
+    for (auto& [other, strength] : wanted) {
+        int dx = pos.x - other.x, dy = pos.y - other.y, dz = pos.z - other.z;
+        if (dx * dx + dy * dy + dz * dz < 12) {
+            strength = std::max(strength, b);
+            return;
+        }
+    }
+    auto at = blockAt(pos);
+    if (region.hasChunksAt(at, 0, false) && (lights.contains(pos) || region.getBlock(at).isAir()) &&
+        region.getLiquidBlock(at).isAir())
+        wanted.emplace(pos, b);
+}
+} // namespace
+struct Handler final : ll::network::PacketHandlerBase<Handler, FireArea, ll::network::PacketSide::Client> {
+    void handlePacket(NetworkIdentifier const&, NetEventCallback&, ll::network::PacketSide,
+                      FireArea const& p) const {
+        if (!p.valid()) return;
+        std::lock_guard lock(guard);
+        if (pending.size() < 512)
+            pending.push_back({p.header, {p.cells.begin(), p.cells.begin() + p.header.count}});
+    }
+};
+void clear() {
+    std::lock_guard lock(guard);
+    pending.clear();
+    areas.clear();
+    lights.clear();
+    dimension = -1;
+    current = 0;
+}
+void tick(Level& level, uint32_t session, unsigned prefs) {
+    auto ci = ll::service::getClientInstance();
+    auto* player = ci ? ci->getLocalPlayer() : nullptr;
+    if (!level.isClientSide() || !player || &player->getLevel() != &level) return;
+    auto& region = player->getDimensionBlockSource();
+
+    int d = int(player->getDimensionId());
+    std::lock_guard lock(guard);
+    if (d != dimension || session != current) {
+        if (!lights.empty()) {
+            if (auto old = level.getDimension(DimensionType(dimension)).lock())
+                reconcile(old->getBlockSourceFromMainChunkSource(), {});
+            lights.clear();
+        }
+        areas.clear();
+        dimension = d;
+        current = session;
+    }
+    bool changed = !pending.empty();
+    for (auto& v : pending) {
+        auto id = v.h.id;
+        if (v.h.session != session || v.h.dimension != d) continue;
+        if (v.h.op == FireArea::Remove)
+            areas.erase(id);
+        else if (areas.size() < 192 || areas.contains(id))
+            areas.insert_or_assign(id, std::move(v));
+    }
+    pending.clear();
+    changed |= std::erase_if(areas, [](auto const& pair) { return pair.second.h.age >= pair.second.h.life; }) > 0;
+    if (areas.empty() && lights.empty()) return;
+    auto eye = player->getEyePos();
+    ++frame;
+    bool refresh = changed || (frame % 5 == 0) || areas.empty();
+    Lights desired;
+    int budget = 112;
+    bool soundPlayed = false;
+    auto emit = [&](char const* effect, Vec3 at) {
+        if (budget > 0) {
+            --budget;
+            static_cast<ILevel&>(level).addParticleEffect(HashedString(effect), at);
+        }
+    };
+    // Rotate the starting area when many simultaneous splashes exhaust the particle budget.
+    auto area = areas.begin();
+    // Keep light selection stable on refresh to avoid moving lights between overlapping areas.
+    if (!refresh && !areas.empty()) std::advance(area, (frame + frame / 10) % areas.size());
+    for (size_t i = 0; i < areas.size(); ++i) {
+        if (area == areas.end()) area = areas.begin();
+        auto& [id, a] = *area++;
+        auto& h = a.h;
+        unsigned age = h.age++;
+        Vec3 center{h.x + .5f, h.y + .35f, h.z + .5f};
+        auto delta = center - eye;
+        float dist = delta.x * delta.x + delta.y * delta.y + delta.z * delta.z;
+        if (dist > 64 * 64) continue;
+        int quality = visual::quality(prefs);
+        if (prefs & visual::lod) quality = std::min(quality, dist > 32 * 32 ? 0 : dist > 16 * 16 ? 1 : 2);
+        if (!age && h.op == FireArea::Create) {
+            if (quality && (prefs & visual::glass)) emit("bedrock_throw:shards", center);
+            if (quality) emit("bedrock_throw:splash", center);
+        }
+        if (!soundPlayed && (prefs & visual::audio) && dist < 16 * 16 && (age + id * 3) % 23 == 4) {
+            level.playSound(SharedTypes::Legacy::LevelSoundEvent::CampfireCrackle, center, .46f, 1.f);
+            soundPlayed = true;
+        }
+        for (auto c : a.cells) {
+            if (!c.active(age)) continue;
+            bool illuminate = refresh && (prefs & visual::light) && age + 3 < h.life && c.face != falling;
+            Pos p{h.x + c.x, h.y + c.y, h.z + c.z};
+            unsigned seed = unsigned(c.x * 151 + c.z * 43 + c.y * 7) + id * 13;
+            seed = (seed ^ (seed >> 16)) * 0x7feb352du;
+            seed ^= seed >> 15;
+            bool first = age == c.delay || h.op == FireArea::Snapshot;
+            bool draw = budget > 0 && (first || (age - c.delay + seed) % 10 == 0);
+            if (!illuminate && !draw && c.face != falling) continue;
+            float ox = (int(seed % 31) - 15) * .011f, oz = (int((seed >> 6) % 31) - 15) * .011f;
+            Vec3 at{p.x + .5f, p.y + c.height / 16.f + .02f, p.z + .5f};
+            if (c.face == falling) {
+                if (quality && (prefs & visual::drops) && (age + seed) % 9 == 0) emit("bedrock_throw:drip", at);
+                continue;
+            }
+            if (c.face == 0) at.y += .38f;
+            if (c.face == 1) {
+                at.x += ox;
+                at.z += oz;
+            }
+            if (c.face >= 2) {
+                auto offset = (c.face % 2 ? -.465f : .465f);
+                if (c.face >= 4)
+                    at.x += offset;
+                else
+                    at.z += offset;
+            }
+            if (!region.hasChunksAt(blockAt(p), 0, false)) continue;
+            if (illuminate) {
+                int b = std::max(1, visual::brightness(prefs) -
+                                        std::min(5, (std::abs(c.x) + std::abs(c.y) + std::abs(c.z))));
+                if (c.height || (!lights.contains(p) && !region.getBlock(blockAt(p)).isAir())) p = p.step(1);
+                choose(desired, region, p, b);
+            }
+            if (!draw) continue;
+
+            bool low =
+                age + std::min(40, int(h.life) / 5) >= h.life || c.face == 0 || (seed % 4 == 0 && (c.x || c.z));
+            if (c.face >= 2) {
+                emit(c.face >= 4 ? "bedrock_throw:wall_x" : "bedrock_throw:wall_z", at);
+                if (quality && !low) {
+                    if (c.face >= 4)
+                        at.z += oz;
+                    else
+                        at.x += ox;
+                    emit("bedrock_throw:lick", at + Vec3{0, .12f + std::abs(ox), 0});
+                }
+            } else {
+                emit(low        ? "bedrock_throw:flame_low"
+                     : seed % 2 ? "bedrock_throw:flame"
+                                : "bedrock_throw:flame_alt",
+                     at);
+                if (quality && c.face == 1) emit("bedrock_throw:pool", at);
+                if (quality == 2 && !low && seed % 3 == 0)
+                    emit("bedrock_throw:tip", at + Vec3{-.22f - ox, 0, -oz});
+            }
+            if (quality == 2 && (prefs & visual::sparks) && (age / 10 + seed) % 8 == 0)
+                emit("bedrock_throw:cinder", at + Vec3{0, .48f, 0});
+            if (quality == 2 && (prefs & visual::smoke) && (age / 10 + seed) % 13 == 0)
+                emit("bedrock_throw:soot", at + Vec3{0, .55f, 0});
+        }
+        h.op = FireArea::Update;
+    }
+    if (refresh) reconcile(region, desired);
+}
+} // namespace bt::fireview

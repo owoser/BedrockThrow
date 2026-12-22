@@ -40,6 +40,7 @@ for name in ("m67_frag", "m18_smoke", "m84_flash", "molotov"):
     item = read(bp / f"items/{name}.json")["minecraft:item"]
     ident = "bedrock_throw:" + name
     recipe = read(bp / f"recipes/{name}.json")["minecraft:recipe_shapeless"]
+    assert recipe["unlock"] == recipe["ingredients"][:1]
     assert item["description"]["identifier"] == recipe["result"]["item"] == ident
     tex = item["components"]["minecraft:icon"]["textures"]["default"]
     assert atlas[tex]["textures"] == "textures/items/bedrock_throw/" + name
@@ -73,6 +74,14 @@ assert set(hand)-set(air) == {g["name"] for g in lighter["groups"]}
 assert all(name.startswith("lighter_") for name in set(hand)-set(air))
 assert {"surface", "liquid", "wave_front", "wave_back", "ember", "fire_core", "fire_tip"} <= set(air)
 assert air["surface"]["parent"] == "liquid"
+assert hand["rag_inside"] == air["rag_inside"]
+source = read(root / "assets/blockbench/molotov/molotov.bbmodel")
+glass = [e for e in source["elements"] if e["name"].startswith("glass_body_")]
+assert glass and all(e.get("render_order") == "in_front" for e in glass)
+folds=hand["rag_inside"]["cubes"]
+assert folds[0]["origin"][1]+folds[0]["size"][1] >= 13.6
+assert folds[-1]["origin"][1] < 4.88
+assert all(a["origin"][1] <= b["origin"][1]+b["size"][1] for a,b in zip(folds,folds[1:]))
 assert hand["lighter_flame"]["parent"] == "lighter_wick"
 tracks = read(rp/"animations/item.animation.json")["animations"]
 views = read(root/"assets/blockbench/molotov/player.animation.json")["animations"]
@@ -104,3 +113,23 @@ for lang in ("zh_CN", "en_US"):
         if "frag" in k or k.endswith(".cook"):
             assert "M67" in v
 print("PASS: independent lighter, flame loop, held and flight layers, cues and death messages")
+
+for name in ("flame", "flame_low", "flame_alt", "pool", "tip", "wall_x", "wall_z",
+             "lick", "splash", "shards", "drip", "soot"):
+    effect = read(rp/f"particles/{name}.particle.json")["particle_effect"]
+    desc = effect["description"]
+    assert desc["identifier"] == "bedrock_throw:"+name
+    render = desc["basic_render_parameters"]
+    assert render["material"] == "particles_blend"
+    uv = effect["components"]["minecraft:particle_appearance_billboard"]["uv"]
+    with Image.open(rp/(render["texture"]+".png")) as tex:
+        assert tex.size == (uv["texture_width"], uv["texture_height"])
+        if name not in {"shards", "soot"}:
+            assert uv["flipbook"]["max_frame"] == 16 and tex.size == (512, 32)
+            frames = [tex.crop((x, 0, x+32, 32)) for x in range(0, 512, 32)]
+            assert len({f.tobytes() for f in frames}) == 16
+            assert all(f.getbbox() and f.getchannel("A").getextrema()[0] == 0 for f in frames)
+for pack in (rp,bp):
+    manifest=read(pack/"manifest.json")
+    assert all(entry["version"] == manifest["header"]["version"] for entry in manifest["modules"])
+print("PASS: 12 ground effects, 16 distinct frames per strip, resources and pack versions")

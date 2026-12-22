@@ -24,7 +24,7 @@ fs::path path;
 auto root() { return ll::mod::NativeMod::current()->getConfigDir(); }
 bool save(fs::path const& dst, Rules const& r) {
     if (dst.empty() || r.error()) return false;
-    nlohmann::json obj = {{"schema", 3}};
+    nlohmann::json obj = {{"schema", 4}};
     for (auto f : fields)
         if (f.key != testShield) obj[f.name] = std::round(double(r[f.key]) * 100) / 100;
     auto temp = dst;
@@ -44,10 +44,12 @@ bool read(fs::path const& src, Rules& result) {
     if (!file || file.tellg() > 65536) return false;
     file.seekg(0);
     auto obj = nlohmann::json::parse(file, nullptr, false);
-    if (!obj.is_object() || (obj["schema"] != 1 && obj["schema"] != 2 && obj["schema"] != 3)) return false;
+    if (!obj.is_object() || (obj["schema"] != 1 && obj["schema"] != 2 && obj["schema"] != 3 && obj["schema"] != 4))
+        return false;
     Rules r;
     for (auto f : fields) {
         if (f.key == testShield) continue;
+        if (obj["schema"] != 4 && f.key >= splashUp && f.key <= bottlePush && !obj.contains(f.name)) continue;
         if (obj["schema"] == 1 && !obj.contains(f.name) && introducedInV2(f.key)) continue;
         auto& v = obj[f.name];
         if (!v.is_number() && !v.is_boolean()) return false;
@@ -55,7 +57,7 @@ bool read(fs::path const& src, Rules& result) {
     }
     if (r.error()) return false;
     // Schemas 1/2 stored the old default as 1. Keep custom strengths.
-    if (obj["schema"] != 3 && r[push] == 1) r[push] = 0;
+    if (obj["schema"] < 3 && r[push] == 1) r[push] = 0;
     result = r;
     return true;
 }

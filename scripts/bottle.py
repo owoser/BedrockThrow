@@ -64,6 +64,12 @@ def model(bones, cube):
         bone('wave_'+n,'surface',[0,4.98,z],cube([-2.39,4.94,z-.11],[4.78,.20,.22],7))
     bone('rag_base','bt_shell',[0,13.5,0],cube([-.91,13.6,-.8],[1.82,.96,1.6],5,turn=9),
          cube([-2.86,13.8,-.55],[2.68,.68,1.1],5,turn=-12),cube([-3.34,13.51,-.48],[1,.8,.96],4,turn=23))
+    # Interior folds stay fixed to the neck. Only the exposed tail responds to wind.
+    # The last fold extends just below the moving surface, with no hidden core.
+    bone('rag_inside','bt_shell',[0,13.5,0],
+         cube([-.60,9.03,-.44],[1.17,4.71,.88],5,sides,turn=3),
+         cube([-.33,6.56,-.40],[.98,2.73,.80],5,sides,turn=9),
+         cube([-.04,4.52,-.36],[.84,2.29,.72],4,sides,turn=-7))
     bone('rag_tail','rag_base',[.4,14,0],cube([.3,13.29,-.56],[2.35,.62,1.12],4,turn=-24),
          cube([2.16,10.52,-.53],[.8,3.22,1.06],5,turn=-16),cube([2.72,11.43,-.37],[.69,2.1,.74],4,turn=-31))
     def cards(name,parent,xyz,w,h,slot):
