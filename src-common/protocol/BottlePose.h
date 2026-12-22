@@ -11,10 +11,10 @@ struct BottlePose final : ll::network::PacketBase<BottlePose> {
     enum Phase : uint32_t { Preparing, Throw, Cancel };
     struct Data {
         int64_t owner;
-        uint32_t session, age, held;
+        uint32_t session, age, held, kind, armed;
         Phase phase;
     } data{};
-    static_assert(sizeof(Data) == 24);
+    static_assert(sizeof(Data) == 32);
     void write(BinaryStream& out) const override { out.write(reinterpret_cast<char const*>(&data), sizeof(data)); }
     Bedrock::Result<void> read(ReadOnlyBinaryStream& in) override { return in.read(&data, sizeof(data)); }
 };

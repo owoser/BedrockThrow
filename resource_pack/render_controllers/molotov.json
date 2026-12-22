@@ -17,6 +17,9 @@
           "wisp": "Material.glass"
         },
         {
+          "after_smoke": "Material.glass"
+        },
+        {
           "fire_*": "Material.light"
         },
         {

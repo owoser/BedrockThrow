@@ -30,6 +30,9 @@
 #include <atomic>
 
 #include "FireView.h"
+#include "Audio.h"
+#include "mc/deps/input/MouseAction.h"
+#include "mc/world/actor/player/PlayerInventory.h"
 #include "state/FirePrefs.h"
 namespace bt {
 bool startIntegrated();
@@ -37,6 +40,17 @@ void stopIntegrated();
 namespace {
 std::atomic_bool focused = true, focusInterrupted = false;
 void display(float alpha);
+bool defer(PlayerInventory&, int);
+// Limit deferral to a local HUD keyboard/wheel intent on the input thread.
+// Network inventory updates, containers and the integrated server pass through.
+thread_local uint64_t hotbarIntent = 0;
+LL_TYPE_INSTANCE_HOOK(Hotbar, ll::memory::HookPriority::Normal, PlayerInventory, &PlayerInventory::selectSlot,
+                      bool, int slot, ContainerID container) {
+    if (container == ContainerID::Inventory && slot >= 0 && slot < 9 && hotbarIntent && millis() <= hotbarIntent &&
+        defer(*this, slot))
+        return false;
+    return origin(slot, container);
+}
 LL_TYPE_INSTANCE_HOOK(Graphics, ll::memory::HookPriority::Normal, MinecraftGame, &MinecraftGame::updateGraphics,
                       void, Bedrock::NotNullNonOwnerPtr<IClientInstance> const& ci, Timer const& timer) {
     display(timer.mAlpha);
@@ -98,6 +112,19 @@ class Client {
     unsigned releasedMs = 30000;
     uint64_t cancelAt = 0;
     float cancelFrom = 0;
+    int switchTo = -1;
+    uint64_t drawnAt = 0, nextMotion = 0;
+    ArmMotion motion;
+    float prevLift = 0, prevSway = 0;
+    bool sleeve = false;
+    void completeSwitch(Player& p) {
+        int target = std::exchange(switchTo, -1);
+        hotbarIntent = 0;
+        if (target >= 0 && session.load() == current.session && p.isAlive() &&
+            p.getSelectedItemSlot() == current.slot && identify(p.getSelectedItem().getTypeName()) == kind)
+            p.mInventory->selectSlot(target, ContainerID::Inventory);
+        cancelAt = 0;
+    }
     struct Remote {
         BottlePose::Data data;
         uint64_t received;
@@ -147,9 +174,9 @@ class Client {
         }
     }
     void interrupt() {
-        if (holding && kind == Bottle && press) {
+        if (holding && !armAt && press) {
             cancelAt = millis();
-            cancelFrom = bottlePose(unsigned(cancelAt - press));
+            cancelFrom = kind == Bottle ? bottlePose(unsigned(cancelAt - press)) : poseTime(cancelAt, press, 0, 0);
         }
         if (holding && current.session == session.load()) send(Op::Cancel);
         holding = rDown = false;
@@ -171,19 +198,16 @@ class Client {
             *var->mPublicValue = MolangScriptArg(value);
     }
 
-    static float retract(float from, uint64_t elapsed) {
-        if (elapsed >= 210) return 0;
-        float t = float(elapsed) / 210;
-        return from < .30f ? from * (1 - t) : std::lerp(from, .65f, t);
-    }
-    static void clock(Player& player, float pose, bool cancelling) {
+    static void clock(Player& player, float pose, float cancel, float force) {
         auto& map = *player.mMolangVariables;
-        static const HashedString state("variable.bt_clock"), shortName("bt_clock"), cancel("variable.bt_cancel"),
-            cancelShort("bt_cancel");
+        static const HashedString state("variable.bt_clock"), shortName("bt_clock"), c("variable.bt_cancel"),
+            cs("bt_cancel"), power("variable.bt_power"), ps("bt_power");
         publish(map, state, pose);
         publish(map, shortName, pose);
-        publish(map, cancel, cancelling ? 1.f : 0.f);
-        publish(map, cancelShort, cancelling ? 1.f : 0.f);
+        publish(map, c, cancel);
+        publish(map, cs, cancel);
+        publish(map, power, force);
+        publish(map, ps, force);
     }
     void others(Player& local) {
         {
@@ -199,13 +223,25 @@ class Client {
             auto age = now - arrival;
             auto phase = data.phase;
             bool done = age > 1500 || data.session != session.load() ||
-                        (phase == BottlePose::Throw && age > 520) || (phase == BottlePose::Cancel && age >= 210);
+                        (phase == BottlePose::Throw && age > 520) ||
+                        (phase == BottlePose::Cancel && age >= returnMs);
             if (p && p != &local) {
-                if (!p->isAlive() || identify(p->getSelectedItem().getTypeName()) != Bottle) done = true;
-                auto pose = phase == BottlePose::Preparing ? bottlePose(data.age + unsigned(age), data.held)
-                            : phase == BottlePose::Throw   ? 1.f + age * .001f
-                                                           : retract(bottlePose(data.age, data.held), age);
-                clock(*p, done ? 0.f : pose, !done && phase == BottlePose::Cancel);
+                if (!p->isAlive() || identify(p->getSelectedItem().getTypeName()) != Kind(data.kind)) done = true;
+                unsigned elapsed = data.age + (phase == BottlePose::Preparing ? unsigned(age) : 0u);
+                bool bottle = Kind(data.kind) == Bottle;
+                auto pose = bottle ? bottlePose(elapsed, data.held)
+                                   : poseTime(elapsed + 1, 1, data.armed ? data.armed + 1 : 0, 0);
+                float cancel = 0;
+                if (phase == BottlePose::Throw) pose = 1.f + age * .001f;
+                if (phase == BottlePose::Cancel) {
+                    if (data.armed) done = true;
+                    cancel = float(age) / returnMs;
+                    bool unlit = bottle && pose < .365f;
+                    pose = retract(pose, cancel, bottle);
+                    if (unlit) cancel = -cancel;
+                }
+                clock(*p, done ? 0.f : pose, done ? 0.f : cancel,
+                      done ? 0.f : Action::progress(std::min(elapsed, data.held)));
             }
             if (done)
                 it = observers.erase(it);
@@ -222,6 +258,8 @@ class Client {
             return;
         }
         if (!simulation) others(*p);
+        if (simulation && session.load()) audio::tick(*p, session.load(), snapshot()[rule::numbers]);
+        if (switchTo >= 0 && (millis() >= cancelAt + returnMs || !playable(*ci))) completeSwitch(*p);
         if (focusInterrupted.exchange(false) || (holding && !playable(*ci))) interrupt();
         auto selected = identify(p->getSelectedItem().getTypeName());
         // The authority consumes the last item on Arm. Keep accepting Release
@@ -231,6 +269,7 @@ class Client {
         bool active = session.load() && (selected != Unknown || lastArmed);
         if (!active && !equipped && !press) return;
         auto now = millis();
+        bool committed = armAt || releaseAt;
         if (!active || (press && ((!lastArmed && selected != kind) || p->getSelectedItemSlot() != current.slot)) ||
             (armAt && now >= armAt + heldRules.fuseFor(kind) * 50 && !releaseAt) ||
             (press && now > press + 30000 && !releaseAt)) {
@@ -238,14 +277,24 @@ class Client {
         }
         if (releaseAt && now > releaseAt + 520) press = armAt = releaseAt = 0;
         float frame = poseTime(now, press, armAt, releaseAt);
-        if (selected != Bottle || now >= cancelAt + 210) cancelAt = 0;
+        if (selected != kind || now >= cancelAt + returnMs) cancelAt = 0;
+        float cancel = cancelAt ? float(now - cancelAt) / returnMs : 0;
         if (cancelAt)
-            frame = retract(cancelFrom, now - cancelAt);
+            frame = retract(cancelFrom, cancel, selected == Bottle);
         else if (selected == Bottle && press && (!releaseAt || now < releaseAt))
             frame = bottlePose(unsigned(now - press), releasedMs);
         static const HashedString swing("variable.bt_ring");
         static const HashedString swingShort("bt_ring");
-        if (!equipped || !active || previousSlot != p->getSelectedItemSlot() || selected != previousKind) {
+        if (previousSlot != p->getSelectedItemSlot() || selected != previousKind) {
+            using audio::Cue;
+            if (session.load() && previousKind != Unknown && !lastArmed && !committed && p->isAlive())
+                audio::play(Cue(unsigned(Cue::StowFrag) + previousKind), p->getEyePos(), .47f);
+            if (active && selected != Unknown && p->isAlive())
+                audio::play(Cue(unsigned(Cue::DrawFrag) + selected), p->getEyePos(), .64f);
+            drawnAt = now;
+            nextMotion = now + 360;
+            motion = {};
+            prevLift = prevSway = 0;
             ring = {};
             swingSamples = {};
             liquid = {};
@@ -255,6 +304,9 @@ class Client {
         bool showRing = active && selected != Bottle && (preferences.load() & 256);
         if (simulation) {
             const auto velocity = p->getVelocity();
+            prevLift = motion.lift;
+            prevSway = motion.sway;
+            motion.step(velocity.x, velocity.y, velocity.z, p->getRotation().y, p->isSprinting(), p->isSneaking());
             if (active && selected == Bottle)
                 liquid.step(velocity.x, velocity.y, velocity.z, p->getRotation().y, p->getRotation().x);
             if (showRing)
@@ -263,12 +315,32 @@ class Client {
                 ring = {};
                 swingSamples = {};
             }
+            if (holding && !sleeve && now >= press + thresholdMs) {
+                sleeve = true;
+                audio::play(audio::Cue::Sleeve, p->getEyePos(), .37f);
+            }
+            if (active && p->isAlive() && now >= nextMotion && !cancelAt && !releaseAt && playable(*ci)) {
+                bool bottle = selected == Bottle;
+                float impulse = bottle ? std::hypot(liquid.side.rate, liquid.forward.rate) : std::abs(ring.rate);
+                if ((bottle || showRing) && impulse > (bottle ? 16.f : 19.f)) {
+                    audio::play(bottle ? audio::Cue::Slosh : audio::Cue::Jingle, p->getEyePos(),
+                                std::min(.8f, impulse * .012f));
+                    nextMotion = now + (bottle ? 540 : 430) + now % 170;
+                }
+            }
             if (active) return;
         }
         if (holding) ++displayFrames;
         float angle = showRing ? swingSamples.render(alpha, frame) : 0;
         auto& map = *p->mMolangVariables;
-        clock(*p, frame, cancelAt != 0);
+        float power = press ? Action::progress(std::min(unsigned(now - press), releasedMs)) : 0;
+        clock(*p, frame, selected == Bottle && cancelFrom < .365f ? -cancel : cancel, power);
+        static const HashedString draw("variable.bt_draw"), sway("variable.bt_sway"), lift("variable.bt_lift");
+        float t = std::clamp(alpha, 0.f, 1.f);
+        float lower = cancelAt ? smooth((cancel - .68f) / .32f) : 1 - smooth(float(now - drawnAt) / 235);
+        publish(map, draw, active ? lower : 0.f);
+        publish(map, sway, active ? std::lerp(prevSway, motion.sway, t) : 0.f);
+        publish(map, lift, active ? std::lerp(prevLift, motion.lift, t) : 0.f);
         if (selected == Bottle) {
             static const HashedString x("variable.bt_wave_x"), z("variable.bt_wave_z"), sx("bt_wave_x"),
                 sz("bt_wave_z");
@@ -300,6 +372,14 @@ class Client {
             if (holding) interrupt();
             return;
         }
+        if (e.actionButtonId() == MouseAction::ActionWheel && !e.isCancelled()) {
+            if (switchTo >= 0) {
+                auto ci = ll::service::getClientInstance();
+                if (ci && playable(*ci))
+                    if (auto* p = ci->getLocalPlayer()) completeSwitch(*p);
+            }
+            if (holding) hotbarIntent = millis() + 130;
+        }
         if (e.actionButtonId() != 1) return;
         auto client = ll::service::getClientInstance();
         if (e.isCancelled() || !client || !playable(*client) || focusInterrupted.exchange(false)) {
@@ -327,6 +407,7 @@ class Client {
         if (!id || e.isCancelled()) return;
         auto* p = client->getLocalPlayer();
         if (!p) return;
+        if (switchTo >= 0) completeSwitch(*p);
         if (releaseAt && millis() < releaseAt && current.slot == p->getSelectedItemSlot() &&
             identify(p->getSelectedItem().getTypeName()) == kind) {
             e.cancel();
@@ -337,6 +418,7 @@ class Client {
         if (kind == Unknown || !heldRules[rule::enabled]) return;
         current = {id, ++nextAction, 0, static_cast<unsigned char>(p->getSelectedItemSlot()), Op::Begin};
         holding = true;
+        sleeve = false;
         press = millis();
         cancelAt = 0;
         releasedMs = 30000;
@@ -347,13 +429,26 @@ class Client {
 
   public:
     std::atomic<uint32_t> session{0};
+    bool deferSwitch(PlayerInventory& inventory, int slot) {
+        auto ci = ll::service::getClientInstance();
+        auto* p = ci ? ci->getLocalPlayer() : nullptr;
+        if (!p || p->mInventory.get() != &inventory) return false;
+        hotbarIntent = 0;
+        if (!holding || armAt || releaseAt || !playable(*ci) || !p->isAlive() ||
+            current.session != session.load() || current.slot != p->getSelectedItemSlot() ||
+            kind != identify(p->getSelectedItem().getTypeName()) || slot == current.slot || millis() < press + 110)
+            return false;
+        interrupt();
+        switchTo = slot;
+        return true;
+    }
     void frame(float alpha) {
         if (session.load()) animate(false, alpha);
     }
     void observe(BottlePose::Data const& data) {
         std::lock_guard guard(lock);
         if (!session.load() || data.session != session.load() || data.age > 30000 || data.held > 65535 ||
-            data.phase > BottlePose::Cancel || pending.size() >= 256)
+            data.kind >= Unknown || data.armed > 30000 || data.phase > BottlePose::Cancel || pending.size() >= 256)
             return;
         pending.insert_or_assign(ActorUniqueID{data.owner}, Remote{data, millis()});
     }
@@ -388,6 +483,13 @@ class Client {
             Graphics::unhook();
             return false;
         }
+        if (Hotbar::hook() != 0) {
+            ObserveFlight::unhook();
+            FocusGained::unhook();
+            FocusLost::unhook();
+            Graphics::unhook();
+            return false;
+        }
         focused = true;
         tick = bus.emplaceListener<ll::event::ClientLevelTickEvent>([this](auto& e) {
             animate(true, 0);
@@ -400,6 +502,13 @@ class Client {
             if (overlay::key(e)) {
                 bDown = false;
                 return;
+            }
+            if (e.isDown() && e.keyCode() >= '1' && e.keyCode() <= '9' && !e.isCancelled()) {
+                if (switchTo >= 0) {
+                    switchTo = -1;
+                    cancelAt = 0;
+                }
+                if (holding) hotbarIntent = millis() + 130;
             }
             auto prefs = preferences.load();
             if (!e.isDown() && bDown) bDown = false;
@@ -443,6 +552,10 @@ class Client {
             fireview::clear();
             overlay::leave();
             clearFlights();
+            audio::clear();
+            switchTo = previousSlot = -1;
+            previousKind = Unknown;
+            hotbarIntent = 0;
             equipped = bDown = false;
             press = armAt = releaseAt = 0;
             holding = rDown = false;
@@ -452,6 +565,8 @@ class Client {
         return false;
     }
     bool disable() {
+        Hotbar::unhook();
+        audio::clear();
         ObserveFlight::unhook();
         Graphics::unhook();
         FocusLost::unhook();
@@ -472,6 +587,7 @@ class Client {
 static Client client;
 namespace {
 void display(float alpha) { client.frame(alpha); }
+bool defer(PlayerInventory& inventory, int slot) { return client.deferSwitch(inventory, slot); }
 } // namespace
 struct PoseHandler final
     : ll::network::PacketHandlerBase<PoseHandler, BottlePose, ll::network::PacketSide::Client> {

@@ -1140,7 +1140,7 @@
           "rotation": [
             "(v.bt_forward ?? 0.0) * 1.6",
             0,
-            "((v.bt_side ?? 0.0) * 1.4 + 11.0 + 8 * math.sin(q.life_time * 152) + 4 * math.sin(q.life_time * 287)) + 3 * math.sin(q.life_time * 470)"
+            "((v.bt_side ?? 0.0) * 1.4 + 11.0 + 8 * math.sin(q.life_time * 152) + 4 * math.sin(q.life_time * 287)) + 3 * math.sin(q.life_time * 470) + 27 * math.sin(math.clamp((v.bt_extinguish ?? 0.0) * 180,0,180))"
           ]
         },
         "wisp": {
@@ -1149,7 +1149,7 @@
             "1.6 + 1.2 * math.sin(q.life_time * 210)",
             0
           ],
-          "scale": "0.57 + 0.4 * math.sin(q.life_time * 210 + 80)"
+          "scale": "((v.bt_extinguish ?? 0.0) <= 0 ? 0.57 + 0.4 * math.sin(q.life_time * 210 + 80) : 0)"
         },
         "fire_outer": {
           "rotation": [
@@ -1246,7 +1246,20 @@
           "scale": "(v.bt_extinguish ?? 0.0) ? 0 : 1"
         },
         "ember": {
-          "scale": "(v.bt_extinguish ?? 0.0) ? 0 : 1"
+          "rotation": [
+            0,
+            0,
+            "46 * math.clamp((v.bt_extinguish ?? 0.0) * 3,0,1)"
+          ],
+          "scale": "(v.bt_extinguish ?? 0.0) < 0 ? 0 : math.clamp(1.24 - (v.bt_extinguish ?? 0.0) * 2.1,0,1)"
+        },
+        "after_smoke": {
+          "position": [
+            "2 * (v.bt_extinguish ?? 0.0)",
+            "4 * (v.bt_extinguish ?? 0.0)",
+            0
+          ],
+          "scale": "math.sin(math.clamp(((v.bt_extinguish ?? 0.0) - 0.23) * 240,0,180))"
         }
       }
     },

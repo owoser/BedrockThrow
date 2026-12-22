@@ -30,7 +30,7 @@ def blend(original, alternate):
             for t in sorted(set(map(float,original))|set(map(float,alternate)))}
 
 right = f"{match} || q.get_equipped_item_name(0,1) == '' || v.mainhand_map_or_photo"
-left = (f"({match} && {clock} > 0 && {clock} < 0.65) || v.two_handed_map || "
+left = (f"({match} && {clock} > 0 && {clock} < 1.42) || v.two_handed_map || "
         "(!q.item_is_charged && (v.offhand_map_or_photo || (v.item_use_normalized > 0 && v.item_use_normalized < 1)))")
 visibility = [{"*":False}]
 for side, condition in [("right",right),("left",left)]:
@@ -79,21 +79,43 @@ write(rp/"animations/item.animation.json",dict(format_version="1.8.0",animations
 hide=f"({match} && {clock} >= 1.12 && {clock} < 1.41) ? 0 : 1"
 arms["rightItem"]["scale"]=[hide]*3
 tp=clips[prefix+"third_person_player"]["bones"]
-# Preserve vanilla offhand storage. Hide its attachment only during ignition.
-off=f"({is_bottle} && {clock} > 0.0 && {clock} < 0.65) ? 0 : 1"
+# Preserve offhand inventory while the left hand joins the action.
+off=f"({match} && {clock} > 0.0 && {clock} < 1.42) ? 0 : 1"
 arms["leftItem"]={"scale":[off]*3}
 tp["leftItem"]={"scale":[off]*3}
 tp["rightItem"]={"scale":[hide]*3}
 original=read(root / "assets/blockbench/m67_frag/player.animation.json")["animations"][prefix+"third_person_player"]["bones"]
 for side in ('leftArm','rightArm'):
     track=original[side]['rotation']
-    alternate=dict([(t,v) for t,v,_ in bottle.THIRD_HAND]+[(1.25,[18,0,0]),(1.52,[-2,0,0])]) if side=='leftArm' else track
+    alternate=dict(bottle.third_hand()) if side=='leftArm' else track
     channel=blend(track,alternate)
     held="v.is_holding_"+("right" if side=="rightArm" else "left")
     for vec in channel.values():
         vec[0]=f"({held} && !{is_bottle} ? -0.5 * this - 18 : 0) + ({match} ? ({vec[0]}) : 0)"
         for i in (1,2): vec[i]=f"{match} ? ({vec[i]}) : 0"
     tp[side]['rotation']=channel
+# The public draw/stride channels are client-only. The authority relays power to observers.
+# Add the same displacement to both hands during contact, never move rightItem alone.
+draw="(v.bt_draw ?? 0.0)"
+sway="(v.bt_sway ?? 0.0)"
+lift="(v.bt_lift ?? 0.0)"
+pull=f"((v.bt_power ?? 0.0) * math.clamp(({clock}-0.52)*7.69,0,1) * math.clamp((1.16-{clock})*10,0,1))"
+puff="math.sin(math.clamp((v.bt_cancel ?? 0.0)*180,0,180))"
+puff=f"({is_bottle} ? {puff} : 0)"
+for side in ('rightArm','leftArm'):
+    right_arm=side=='rightArm'
+    moves=[f"{sway} - 1.6 * {pull} - 2.5 * {puff}" if right_arm else sway,
+           f"{lift} - 8 * {draw} + 0.75 * {pull} + 1.9 * {puff}" if right_arm else f"{lift} - 3 * {draw} + 1.3 * {pull}",
+           f"-0.85 * {pull} + 0.6 * {puff}" if right_arm else f"1.3 * {pull}"]
+    for v in arms[side]['position'].values():
+        for i,move in enumerate(moves):
+            v[i]=f"({v[i]}) + ({match} ? ({move}) : 0)"
+    for v in arms[side]['rotation'].values():
+        turn=f"4.25 * {pull} - 9 * {draw}" if right_arm else f"-6 * {pull}"
+        v[2]=f"({v[2]}) + ({match} ? ({turn}) : 0)"
+    for v in tp[side]['rotation'].values():
+        turn=f"-27 * {pull} + 22 * {draw} - 14 * {puff}" if right_arm else f"-16 * {pull}"
+        v[0]=f"({v[0]}) + ({match} ? ({turn}) : 0)"
 animations["animation.player.holding"]=timeline(tp,f"{match} ? {clock} : 0")
 write(rp/"animations/hold.animation.json",dict(format_version="1.8.0",animations=animations))
 attach=rp/"attachables/bedrock_throw_m67_frag.json"

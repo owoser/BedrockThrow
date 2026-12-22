@@ -23,7 +23,7 @@
 #include "mc/deps/shared_types/legacy/actor/ActorDamageCause.h"
 #include "mc/network/MinecraftPackets.h"
 #include "mc/network/packet/CameraInstructionPacket.h"
-#include "mc/network/packet/PlaySoundPacket.h"
+#include "Foley.h"
 #include "mc/network/packet/StopSoundPacket.h"
 #include "mc/network/packet/SpawnParticleEffectPacket.h"
 #include <set>
@@ -32,6 +32,7 @@
 #include <limits>
 namespace bt::effects {
 using namespace rule;
+using audio::Cue;
 namespace {
 using Cause = SharedTypes::Legacy::ActorDamageCause;
 using Sound = SharedTypes::Legacy::LevelSoundEvent;
@@ -245,7 +246,9 @@ void blast(Level& level, Dimension& dim, Vec3 pos, Payload const& item, ActorUni
         effect.mSoundEffect = Sound::Undefined;
         if (auto* actor = level.fetchEntity(model, false)) effect.explode(*actor, pos);
     }
-    level.playSound(frag ? Sound::Explode : Sound::Glass, pos, 1.f, 1.f);
+    auto dimension = int(dim.getDimensionId());
+    foley::emit(level, dimension, pos, frag ? Cue::Blast : Cue::Glass);
+    if (!frag) foley::emit(level, dimension, pos, Cue::Pour, .66f);
     if (frag) level.spawnParticleEffect("minecraft:huge_explosion_emitter", pos, &dim);
 }
 void veil(Player& p, float seconds, float red, float green, float blue) {
@@ -268,7 +271,7 @@ void flash(Level& level, Dimension& dim, Vec3 pos, Payload const& item, Tick now
     auto& r = item.rules;
     auto& region = dim.getBlockSourceFromMainChunkSource();
     level.spawnParticleEffect("bedrock_throw:flash", pos, &dim);
-    level.playSound(Sound::Explode, pos, .65f, 1.6f);
+    foley::emit(level, int(dim.getDimensionId()), pos, Cue::Bang, .9f);
     level.forEachPlayer([&](Player& p) {
         if (dim.getDimensionId() != p.getDimensionId() || !eligible(p, level.getPlayer(item.owner), item))
             return true;
@@ -285,14 +288,7 @@ void flash(Level& level, Dimension& dim, Vec3 pos, Payload const& item, Tick now
         if (seconds >= .1f) {
             auto& end = ringingUntil[p.getOrCreateUniqueID()];
             end = std::max(end, now + Tick(std::lround(seconds * 20)));
-            PlaySoundPacket packet;
-            packet.mName = "bedrock_throw.ring";
-            packet.mPos = block(eye * 8.f);
-            packet.mVolume = .38f * power;
-            packet.mPitch = 1.f;
-            packet.mLoopCount = 0;
-            packet.mBypassListenerRangeCheck = true;
-            packet.sendTo(p);
+            foley::send(p, eye, Cue::Ring, .38f * power);
         }
         return true;
     });
@@ -477,7 +473,7 @@ void trigger(Level& level, Dimension& dim, Payload const& item, Vec3 const& pos,
         spread(areas.back(), region, face);
     } else {
         areas.push_back({item, id, pos, now, now + r.ticks(smokeLife)});
-        level.playSound(Sound::Fizz, pos, 1.f, .8f);
+        foley::emit(level, id, pos, Cue::Vent, .74f);
     }
 }
 void tick(Level& level, Tick now) {
@@ -498,6 +494,7 @@ void tick(Level& level, Tick now) {
     std::vector<Cloud> visible;
     for (auto& area : areas) {
         if (now >= area.end) {
+            if (area.item.kind == Bottle) foley::emit(level, area.dim, area.center, Cue::Out, .49f);
             if (area.item.kind == Bottle) syncFire(level, area, now - area.start, false, true);
             continue;
         }
@@ -515,6 +512,8 @@ void tick(Level& level, Tick now) {
         }
         auto& r = area.item.rules;
         float scale = r.smokeScale(age / 20.f), rad = scale * r[smokeRadius];
+        if (age >= 10 && (age - 10) % 29 == 0 && area.end - now > 4)
+            foley::emit(level, area.dim, area.center, Cue::Hiss, .5f * std::min(1.f, float(area.end - now) / 32));
         if (r[aiCover]) visible.push_back({area.center, rad, area.dim});
         if (age % 6 || rad < .1f) continue;
         static constexpr std::array smoke{"bedrock_throw:smoke_white", "bedrock_throw:smoke_red",

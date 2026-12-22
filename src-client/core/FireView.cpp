@@ -10,7 +10,7 @@
 #include "mc/world/level/block/Block.h"
 #include "mc/world/level/block/BlockChangeContext.h"
 #include "mc/world/level/dimension/Dimension.h"
-#include "mc/deps/shared_types/legacy/LevelSoundEvent.h"
+#include "Audio.h"
 #include <mutex>
 
 namespace bt::fireview {
@@ -143,11 +143,12 @@ void tick(Level& level, uint32_t session, unsigned prefs) {
         int quality = visual::quality(prefs);
         if (prefs & visual::lod) quality = std::min(quality, dist > 32 * 32 ? 0 : dist > 16 * 16 ? 1 : 2);
         if (!age && h.op == FireArea::Create) {
+            if (prefs & visual::audio) audio::play(audio::Cue::Spread, center, .61f);
             if (quality && (prefs & visual::glass)) emit("bedrock_throw:shards", center);
             if (quality) emit("bedrock_throw:splash", center);
         }
-        if (!soundPlayed && (prefs & visual::audio) && dist < 16 * 16 && (age + id * 3) % 23 == 4) {
-            level.playSound(SharedTypes::Legacy::LevelSoundEvent::CampfireCrackle, center, .46f, 1.f);
+        if (!soundPlayed && (prefs & visual::audio) && dist < 16 * 16 && age % 28 == 7 && age + 5 < h.life) {
+            audio::play(audio::Cue::Fire, center, .51f);
             soundPlayed = true;
         }
         for (auto c : a.cells) {

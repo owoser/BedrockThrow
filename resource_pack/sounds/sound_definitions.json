@@ -31,10 +31,284 @@
         "sounds/bedrock_throw/close"
       ]
     },
+    "bedrock_throw.draw_frag": {
+      "category": "player",
+      "sounds": [
+        "sounds/bedrock_throw/draw_frag",
+        "sounds/bedrock_throw/draw_frag_2",
+        "sounds/bedrock_throw/draw_frag_3"
+      ]
+    },
+    "bedrock_throw.stow_frag": {
+      "category": "player",
+      "sounds": [
+        "sounds/bedrock_throw/stow_frag",
+        "sounds/bedrock_throw/stow_frag_2",
+        "sounds/bedrock_throw/stow_frag_3"
+      ]
+    },
+    "bedrock_throw.draw_smoke": {
+      "category": "player",
+      "sounds": [
+        "sounds/bedrock_throw/draw_smoke",
+        "sounds/bedrock_throw/draw_smoke_2",
+        "sounds/bedrock_throw/draw_smoke_3"
+      ]
+    },
+    "bedrock_throw.stow_smoke": {
+      "category": "player",
+      "sounds": [
+        "sounds/bedrock_throw/stow_smoke",
+        "sounds/bedrock_throw/stow_smoke_2",
+        "sounds/bedrock_throw/stow_smoke_3"
+      ]
+    },
+    "bedrock_throw.draw_flash": {
+      "category": "player",
+      "sounds": [
+        "sounds/bedrock_throw/draw_flash",
+        "sounds/bedrock_throw/draw_flash_2",
+        "sounds/bedrock_throw/draw_flash_3"
+      ]
+    },
+    "bedrock_throw.stow_flash": {
+      "category": "player",
+      "sounds": [
+        "sounds/bedrock_throw/stow_flash",
+        "sounds/bedrock_throw/stow_flash_2",
+        "sounds/bedrock_throw/stow_flash_3"
+      ]
+    },
+    "bedrock_throw.draw_bottle": {
+      "category": "player",
+      "sounds": [
+        "sounds/bedrock_throw/draw_bottle",
+        "sounds/bedrock_throw/draw_bottle_2",
+        "sounds/bedrock_throw/draw_bottle_3"
+      ]
+    },
+    "bedrock_throw.stow_bottle": {
+      "category": "player",
+      "sounds": [
+        "sounds/bedrock_throw/stow_bottle",
+        "sounds/bedrock_throw/stow_bottle_2",
+        "sounds/bedrock_throw/stow_bottle_3"
+      ]
+    },
+    "bedrock_throw.pull": {
+      "category": "player",
+      "sounds": [
+        "sounds/bedrock_throw/pull",
+        "sounds/bedrock_throw/pull_2",
+        "sounds/bedrock_throw/pull_3"
+      ]
+    },
+    "bedrock_throw.insert": {
+      "category": "player",
+      "sounds": [
+        "sounds/bedrock_throw/insert",
+        "sounds/bedrock_throw/insert_2",
+        "sounds/bedrock_throw/insert_3"
+      ]
+    },
+    "bedrock_throw.lever": {
+      "category": "player",
+      "sounds": [
+        "sounds/bedrock_throw/lever",
+        "sounds/bedrock_throw/lever_2",
+        "sounds/bedrock_throw/lever_3"
+      ]
+    },
+    "bedrock_throw.tink": {
+      "category": "player",
+      "sounds": [
+        "sounds/bedrock_throw/tink",
+        "sounds/bedrock_throw/tink_2",
+        "sounds/bedrock_throw/tink_3"
+      ]
+    },
+    "bedrock_throw.jingle": {
+      "category": "player",
+      "sounds": [
+        "sounds/bedrock_throw/jingle",
+        "sounds/bedrock_throw/jingle_2",
+        "sounds/bedrock_throw/jingle_3"
+      ]
+    },
+    "bedrock_throw.slosh": {
+      "category": "player",
+      "sounds": [
+        "sounds/bedrock_throw/slosh",
+        "sounds/bedrock_throw/slosh_2",
+        "sounds/bedrock_throw/slosh_3"
+      ]
+    },
+    "bedrock_throw.sleeve": {
+      "category": "player",
+      "sounds": [
+        "sounds/bedrock_throw/sleeve",
+        "sounds/bedrock_throw/sleeve_2",
+        "sounds/bedrock_throw/sleeve_3"
+      ]
+    },
+    "bedrock_throw.toss": {
+      "category": "player",
+      "sounds": [
+        "sounds/bedrock_throw/toss",
+        "sounds/bedrock_throw/toss_2",
+        "sounds/bedrock_throw/toss_3"
+      ]
+    },
+    "bedrock_throw.swing": {
+      "category": "player",
+      "sounds": [
+        "sounds/bedrock_throw/swing",
+        "sounds/bedrock_throw/swing_2",
+        "sounds/bedrock_throw/swing_3"
+      ]
+    },
+    "bedrock_throw.pass": {
+      "category": "player",
+      "sounds": [
+        "sounds/bedrock_throw/pass",
+        "sounds/bedrock_throw/pass_2",
+        "sounds/bedrock_throw/pass_3"
+      ]
+    },
+    "bedrock_throw.stone": {
+      "category": "player",
+      "sounds": [
+        "sounds/bedrock_throw/stone",
+        "sounds/bedrock_throw/stone_2",
+        "sounds/bedrock_throw/stone_3"
+      ]
+    },
+    "bedrock_throw.metal": {
+      "category": "player",
+      "sounds": [
+        "sounds/bedrock_throw/metal",
+        "sounds/bedrock_throw/metal_2",
+        "sounds/bedrock_throw/metal_3"
+      ]
+    },
+    "bedrock_throw.wood": {
+      "category": "player",
+      "sounds": [
+        "sounds/bedrock_throw/wood",
+        "sounds/bedrock_throw/wood_2",
+        "sounds/bedrock_throw/wood_3"
+      ]
+    },
+    "bedrock_throw.soft": {
+      "category": "player",
+      "sounds": [
+        "sounds/bedrock_throw/soft",
+        "sounds/bedrock_throw/soft_2",
+        "sounds/bedrock_throw/soft_3"
+      ]
+    },
+    "bedrock_throw.bounce": {
+      "category": "player",
+      "sounds": [
+        "sounds/bedrock_throw/bounce",
+        "sounds/bedrock_throw/bounce_2",
+        "sounds/bedrock_throw/bounce_3"
+      ]
+    },
+    "bedrock_throw.roll": {
+      "category": "player",
+      "sounds": [
+        "sounds/bedrock_throw/roll",
+        "sounds/bedrock_throw/roll_2",
+        "sounds/bedrock_throw/roll_3"
+      ]
+    },
+    "bedrock_throw.splash": {
+      "category": "player",
+      "sounds": [
+        "sounds/bedrock_throw/splash",
+        "sounds/bedrock_throw/splash_2",
+        "sounds/bedrock_throw/splash_3"
+      ]
+    },
     "bedrock_throw.crackle": {
       "category": "player",
       "sounds": [
-        "sounds/bedrock_throw/crackle"
+        "sounds/bedrock_throw/crackle",
+        "sounds/bedrock_throw/crackle_2",
+        "sounds/bedrock_throw/crackle_3"
+      ]
+    },
+    "bedrock_throw.fire": {
+      "category": "player",
+      "sounds": [
+        "sounds/bedrock_throw/fire",
+        "sounds/bedrock_throw/fire_2",
+        "sounds/bedrock_throw/fire_3"
+      ]
+    },
+    "bedrock_throw.hiss": {
+      "category": "player",
+      "sounds": [
+        "sounds/bedrock_throw/hiss",
+        "sounds/bedrock_throw/hiss_2",
+        "sounds/bedrock_throw/hiss_3"
+      ]
+    },
+    "bedrock_throw.blow": {
+      "category": "player",
+      "sounds": [
+        "sounds/bedrock_throw/blow",
+        "sounds/bedrock_throw/blow_2",
+        "sounds/bedrock_throw/blow_3"
+      ]
+    },
+    "bedrock_throw.blast": {
+      "category": "player",
+      "sounds": [
+        "sounds/bedrock_throw/blast"
+      ]
+    },
+    "bedrock_throw.distant": {
+      "category": "player",
+      "sounds": [
+        "sounds/bedrock_throw/distant"
+      ]
+    },
+    "bedrock_throw.bang": {
+      "category": "player",
+      "sounds": [
+        "sounds/bedrock_throw/bang"
+      ]
+    },
+    "bedrock_throw.vent": {
+      "category": "player",
+      "sounds": [
+        "sounds/bedrock_throw/vent"
+      ]
+    },
+    "bedrock_throw.glass": {
+      "category": "player",
+      "sounds": [
+        "sounds/bedrock_throw/glass"
+      ]
+    },
+    "bedrock_throw.pour": {
+      "category": "player",
+      "sounds": [
+        "sounds/bedrock_throw/pour"
+      ]
+    },
+    "bedrock_throw.spread": {
+      "category": "player",
+      "sounds": [
+        "sounds/bedrock_throw/spread"
+      ]
+    },
+    "bedrock_throw.out": {
+      "category": "player",
+      "sounds": [
+        "sounds/bedrock_throw/out"
       ]
     },
     "bedrock_throw.ring": {

@@ -70,8 +70,11 @@ def bottle_bones(suffix):
 
 hand, air = bottle_bones(""), bottle_bones("_flight")
 lighter = read(root / "assets/blockbench/lighter/lighter.bbmodel")
-assert set(hand)-set(air) == {g["name"] for g in lighter["groups"]}
-assert all(name.startswith("lighter_") for name in set(hand)-set(air))
+lighter_names = {g["name"] for g in lighter["groups"]}
+assert all(name.startswith("lighter_") for name in lighter_names)
+assert set(hand)-set(air) == lighter_names | {"after_smoke"}
+assert hand["after_smoke"]["parent"] == "rag_base"
+assert "after_smoke" not in air
 assert {"surface", "liquid", "wave_front", "wave_back", "ember", "fire_core", "fire_tip"} <= set(air)
 assert air["surface"]["parent"] == "liquid"
 assert hand["rag_inside"] == air["rag_inside"]

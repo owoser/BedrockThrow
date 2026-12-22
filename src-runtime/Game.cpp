@@ -2,7 +2,9 @@
 #include "Game.h"
 #include "protocol/BottlePose.h"
 #include "state/Bottle.h"
-#include "mc/network/packet/PlaySoundPacket.h"
+#include "Foley.h"
+#include "mc/world/level/block/Block.h"
+#include <unordered_set>
 #include "Effects.h"
 #include "Panel.h"
 #include "mc/server/ServerPlayer.h"
@@ -23,10 +25,17 @@
 
 namespace bt {
 namespace {
+using audio::Cue;
 auto& log() { return ll::mod::NativeMod::current()->getLogger(); }
 void hud(Player& p, std::string const& line) {
     SetTitlePacket(SetTitlePacketPayload::TitleType::Actionbar, line, std::nullopt).sendTo(p);
 }
+struct LeverSound {
+    int dimension;
+    Vec3 pos;
+    Tick when;
+};
+std::vector<LeverSound> looseLevers;
 struct Held {
     Action action;
     effects::Payload item;
@@ -37,52 +46,59 @@ struct Held {
     bool lastItem = false, visible = false;
     unsigned cue = 0;
     Tick nextSound = 0, nextPose = 0;
+    bool lever = false;
     void present(Player& p, Tick now, BottlePose::Phase phase) {
-        if (item.kind != Bottle) return;
         unsigned age = unsigned(std::min<Tick>(30000, (now - action.start) * 50));
         auto held = action.released ? action.lockedMs : 30000u;
-        float pose = bottlePose(age, held);
-        bool update = now >= nextPose || phase != BottlePose::Preparing;
-        if (update) nextPose = now + 16;
-        struct Cue {
-            float time;
-            char const* sound;
-        };
-        constexpr Cue cues[] = {
-            {.115f, "open"}, {.210f, "strike"}, {.26f, "spark"}, {.365f, "ignite"}, {.545f, "close"}};
-        char const* sound = nullptr;
-        if (phase == BottlePose::Cancel) {
-            if (cue > 0 && cue < 5) sound = "close";
-        } else if (cue < std::size(cues) && pose >= cues[cue].time) {
-            sound = cues[cue++].sound;
-            nextSound = now + 4;
-        } else if (cue == 5 && now >= nextSound && phase == BottlePose::Preparing) {
-            sound = "crackle";
-            nextSound = now + 12;
-        }
-        if (!sound && !update) return;
         auto pos = p.getEyePos();
-        p.getLevel().forEachPlayer([&](Player& viewer) {
-            if (viewer.getDimensionId() != p.getDimensionId()) return true;
-            auto diff = viewer.getEyePos() - pos;
-            float dist = diff.x * diff.x + diff.y * diff.y + diff.z * diff.z;
-            if (dist > 64 * 64) return true;
-            if (update && &viewer != &p) {
-                if (auto session = panel::sessionOf(viewer)) {
-                    BottlePose packet;
-                    packet.data = {item.owner.rawID, session, age, held, phase};
-                    packet.sendTo(viewer);
+        auto& level = p.getLevel();
+        auto emit = [&](Cue sound, float volume) { foley::emit(level, dimension, pos, sound, volume); };
+        bool cancel = phase == BottlePose::Cancel;
+        bool spawn = phase == BottlePose::Throw;
+        if (item.kind == Bottle) {
+            float pose = bottlePose(age, held);
+            constexpr float times[]{.115f, .21f, .26f, .365f, .545f};
+            constexpr Cue sounds[]{Cue::Open, Cue::Strike, Cue::Spark, Cue::Ignite, Cue::Close};
+            if (cancel) {
+                if (cue > 0 && cue < 5) emit(Cue::Close, .51f);
+                if (cue >= 4) emit(Cue::Blow, .5f);
+            } else {
+                while (cue < std::size(times) && pose >= times[cue]) {
+                    emit(sounds[cue++], .6f);
+                    nextSound = now + 9;
+                }
+                if (cue == 5 && !spawn && now >= nextSound) {
+                    emit(Cue::Crackle, .29f);
+                    nextSound = now + 17 + (now + id) % 16;
                 }
             }
-            if (sound && dist < 16 * 16) {
-                PlaySoundPacket packet;
-                packet.mName = std::string("bedrock_throw.") + sound;
-                packet.mPos =
-                    BlockPos{int(std::floor(pos.x * 8)), int(std::floor(pos.y * 8)), int(std::floor(pos.z * 8))};
-                packet.mVolume = .6f;
-                packet.mPitch = 1.f;
-                packet.mLoopCount = 0;
-                packet.mBypassListenerRangeCheck = false;
+        } else {
+            if (!cancel && !cue && age >= 350) {
+                emit(Cue::Pull, .68f);
+                cue = 1;
+            }
+            if (cue && cancel && !action.deadline && !action.released) emit(Cue::Insert, .56f);
+            if ((action.deadline || spawn) && !lever) {
+                emit(Cue::Lever, .71f);
+                if (looseLevers.size() < 128) looseLevers.push_back({dimension, pos - Vec3{0, 1.5f, 0}, now + 11});
+                lever = true;
+                nextPose = 0;
+            }
+        }
+        if (spawn) {
+            auto power = Action::progress(held);
+            foley::emit(level, dimension, pos, power > .55f ? Cue::Swing : Cue::Toss, .55f + .35f * power,
+                        1.1f - .16f * power);
+        }
+        if (now < nextPose && !cancel && !spawn) return;
+        nextPose = now + 16;
+        level.forEachPlayer([&](Player& viewer) {
+            if (&viewer == &p || viewer.getDimensionId() != p.getDimensionId()) return true;
+            auto d = viewer.getEyePos() - pos;
+            if (d.x * d.x + d.y * d.y + d.z * d.z > 64 * 64) return true;
+            if (auto session = panel::sessionOf(viewer)) {
+                BottlePose packet;
+                packet.data = {item.owner.rawID, session, age, held, unsigned(item.kind), action.armedMs, phase};
                 packet.sendTo(viewer);
             }
             return true;
@@ -120,6 +136,25 @@ struct Flight {
     std::optional<ActorUniqueID> model;
     float angle = 0;
     bool attempted = false;
+    bool wet = false, bounced = false;
+    Tick contactAt = 0, rollAt = 0;
+    std::unordered_set<uint32_t> heard;
+    void pass(Level& level, Vec3 const& from) {
+        auto v = pos - from;
+        float n = v.x * v.x + v.y * v.y + v.z * v.z;
+        if (n < .24f || heard.size() >= 64) return;
+        level.forEachPlayer([&](Player& viewer) {
+            if (int(viewer.getDimensionId()) != dimension || viewer.getOrCreateUniqueID() == item.owner)
+                return true;
+            auto eye = viewer.getEyePos(), d = eye - from;
+            auto t = std::clamp((v.x * d.x + v.y * d.y + v.z * d.z) / n, 0.f, 1.f);
+            auto at = from + v * t, delta = at - eye;
+            if (delta.x * delta.x + delta.y * delta.y + delta.z * delta.z < 4.f)
+                if (auto id = panel::sessionOf(viewer); id && heard.insert(id).second)
+                    foley::send(viewer, at, Cue::Pass, .59f);
+            return true;
+        });
+    }
     void removeModel(Level& level) {
         if (model) {
             if (auto* actor = level.fetchEntity(*model, false)) actor->remove();
@@ -209,7 +244,7 @@ void handle(User& user, Player& p, TimedInput const& cmd, Tick tick) {
         drop(user);
     }
 }
-bool advance(Flight& f, Dimension& dimension, int& impactFace) {
+bool advance(Flight& f, Dimension& dimension, int& impactFace, Level& level, Tick now) {
     auto& region = dimension.getBlockSourceFromMainChunkSource();
     f.velocity.y -= 0.045f;
     auto to = f.pos + f.velocity;
@@ -231,6 +266,18 @@ bool advance(Flight& f, Dimension& dimension, int& impactFace) {
     if (f.item.kind == Bottle) {
         impactFace = face;
         return true;
+    }
+    float normal = std::abs(axis);
+    auto pitch = f.item.kind == Smoke ? .88f : f.item.kind == Flash ? 1.14f : 1.f;
+    if (now >= f.contactAt && normal > .088f) {
+        auto material = audio::surface(region.getBlock(hit.mBlock).getTypeName());
+        foley::emit(level, f.dimension, f.pos, material, std::clamp(normal * 1.4f, .17f, .88f), pitch);
+        if (f.bounced && normal > .18f) foley::emit(level, f.dimension, f.pos, Cue::Bounce, .24f, pitch);
+        f.bounced = true;
+        f.contactAt = now + 3;
+    } else if (face == 1 && normal <= .09f && now >= f.rollAt && std::hypot(f.velocity.x, f.velocity.z) > .07f) {
+        foley::emit(level, f.dimension, f.pos, Cue::Roll, .45f, pitch);
+        f.rollAt = now + 10;
     }
     axis *= f.item.kind == Smoke ? -.29f : -0.6f;
     f.velocity *= 0.75f;
@@ -299,9 +346,15 @@ void game::clear() {
     }
     users.clear();
     flights.clear();
+    looseLevers.clear();
     effects::clear();
 }
 void game::step(Level& level, Tick now) {
+    std::erase_if(looseLevers, [&](auto const& lever) {
+        if (now < lever.when) return false;
+        foley::emit(level, lever.dimension, lever.pos, Cue::Tink, .32f);
+        return true;
+    });
     for (auto& f : flights) {
         auto dim = level.getDimension(DimensionType(f.dimension)).lock();
         if (!dim) {
@@ -318,8 +371,13 @@ void game::step(Level& level, Tick now) {
         }
         bool expired = f.end <= now;
         int face = 1;
-        bool hit = !expired && advance(f, *dim, face);
-        bool quenched = f.item.kind == Bottle && f.item.rules[rule::water] && effects::wet(region, f.pos);
+        auto before = f.pos;
+        bool hit = !expired && advance(f, *dim, face, level, now);
+        if (!expired) f.pass(level, before);
+        bool water = f.resting && f.item.kind != Bottle ? f.wet : effects::wet(region, f.pos);
+        if (water && !f.wet && !expired) foley::emit(level, f.dimension, f.pos, Cue::Splash, .77f);
+        f.wet = water;
+        bool quenched = f.item.kind == Bottle && f.item.rules[rule::water] && water;
         if (expired || hit || quenched) {
             if (quenched) level.spawnParticleEffect("bedrock_throw:steam", f.pos, &*dim);
             if (!quenched && (hit || f.item.kind != Bottle)) {

@@ -281,7 +281,7 @@ def export(item,atlas,animations):
         lighter['bones']=[b for b in lighter['bones'] if b['name'].startswith('lighter_')]
         del lighter['bones'][0]['parent']
         project('lighter',independent,png)
-        model['bones']=[b for b in model['bones'] if not b['name'].startswith('lighter_')]
+        model['bones']=[b for b in model['bones'] if not b['name'].startswith('lighter_') and b['name']!='after_smoke']
     del model['bones'][0]['binding']
     model['bones'][1]['rotation']=[0,0,55]
     save(MODEL/f'bedrock_throw_{flight}.geo.json',geo,True)
@@ -292,7 +292,7 @@ def export(item,atlas,animations):
     if item=='molotov':
         save(RP/'render_controllers/molotov.json',dict(format_version='1.8.0',render_controllers={
             'controller.render.bedrock_throw.molotov':dict(geometry='Geometry.default',textures=['Texture.default'],
-            materials=[{'*':'Material.default'},{'glass_body':'Material.glass'},{'wisp':'Material.glass'},
+            materials=[{'*':'Material.default'},{'glass_body':'Material.glass'},{'wisp':'Material.glass'},{'after_smoke':'Material.glass'},
                        {'fire_*':'Material.light'},{'cinder_*':'Material.light'},
                        {'lighter_flame':'Material.light'},{'lighter_spark':'Material.light'}])}))
         del desc['animations']['lever']

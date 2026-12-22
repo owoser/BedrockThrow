@@ -85,6 +85,7 @@ def model(bones, cube):
     cards('wisp','ember',[-2.6,18,.1],1.4,1.72,15)
     for i in range(2):
         bone('cinder_'+str(i),'ember',base,cube([-2.9,15.84,.2],[.21,.29,.2],12))
+    cards('after_smoke','rag_base',[-2.6,14,.1],1.5,1.7,15)
     bone('glass_body','bt_shell',[0,5,0],*glass)
     bone('lighter_root','bt_grip',[0,0,0])
     bone('lighter_body','lighter_root',[0,0,0],cube([-1.54,-2,-.75],[3.08,3.78,1.5],8),
@@ -168,9 +169,18 @@ def configure(desc,visual,animations):
         'v.bt_side = c.owning_entity->v.bt_wave_x ?? 0.0;',
         'v.bt_forward = c.owning_entity->v.bt_wave_z ?? 0.0;',
         'v.bt_extinguish = c.owning_entity->v.bt_cancel ?? 0.0;']
-    for n in ('lighter_flame','lighter_spark','ember'):
-        animations[desc['animations']['flicker']]['bones'][n]=dict(
-            scale='(v.bt_extinguish ?? 0.0) ? 0 : 1')
+    # Negative phase closes an unlit lighter without playing the ignition track.
+    bones=animations[desc['animations']['flicker']]['bones']
+    for n in ('lighter_flame','lighter_spark'):
+        bones[n]=dict(scale='(v.bt_extinguish ?? 0.0) ? 0 : 1')
+    phase='(v.bt_extinguish ?? 0.0)'
+    bones['ember']=dict(rotation=[0,0,f'46 * math.clamp({phase} * 3,0,1)'],
+                       scale=f'{phase} < 0 ? 0 : math.clamp(1.24 - {phase} * 2.1,0,1)')
+    bones['after_smoke']=dict(position=[f'2 * {phase}',f'4 * {phase}',0],
+        scale=f'math.sin(math.clamp(({phase} - 0.23) * 240,0,180))')
+    # Hide the ordinary wisp during the separate puff.
+    bones['wisp']['scale']=f'({phase} <= 0 ? 0.57 + 0.4 * math.sin(q.life_time * 210 + 80) : 0)'
+    bones['rag_tail']['rotation'][2]+=f' + 27 * math.sin(math.clamp({phase} * 180,0,180))'
 
 
 def edit_clip(clip, uid, isolated=False, burn=False):
@@ -257,14 +267,22 @@ THIRD_HAND = [
 
 def first_hand():
     # The textured lighter should bite into the top edge of the palm.
-    return [(t,[round(x+.4,3),round(y+.42,3),z]) for t,(x,y,z) in FIRST_HAND]
+    return ([(t,[round(x+.4,3),round(y+.42,3),z]) for t,(x,y,z) in FIRST_HAND if t<.65]
+            +[(.65,[-12.7,-12,10]),(.82,[-13,-10.5,10]),(1,[-13,-10.5,10]),
+              (1.07,[-10.9,-8.5,11]),(1.19,[-14,-10,10]),(1.35,[-19,-16,9]),(1.52,[-24,-17,10])])
+
+
+def third_hand():
+    return ([(t,v) for t,v,_ in THIRD_HAND if t<.65]
+            +[(.65,[-16,0,-1]),(.86,[-29,-3,-4]),(1,[-29,-3,-4]),
+              (1.065,[-56,4,-5]),(1.16,[-24,-4,-6]),(1.25,[18,0,0]),(1.52,[-2,0,0])])
 
 
 def pair(view,player,item):
     if view=='first':
         player['leftArm']['position']=key(first_hand())
     else:
-        player['leftArm']['rotation']=key([(t,v) for t,v,_ in THIRD_HAND]+[(1.25,[18,0,0]),(1.52,[-2,0,0])])
+        player['leftArm']['rotation']=key(third_hand())
         item['lighter_root']['position']=key((t,p) for t,_,p in THIRD_HAND)
 
 def burn_loop():

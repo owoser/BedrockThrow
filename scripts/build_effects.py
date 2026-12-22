@@ -40,7 +40,7 @@ def lighter_sounds():
     # Original mono Foley. Short, tapered one-shots so a cancel never leaves a loop behind.
     rng=np.random.default_rng(220)
     definitions={}
-    for name,duration in [('open',.21),('strike',.086),('spark',.12),('ignite',.33),('close',.16),('crackle',.58)]:
+    for name,duration in [('open',.21),('strike',.086),('spark',.12),('ignite',.33),('close',.16)]:
         t=np.arange(int(duration*44100))/44100
         noise=rng.normal(size=len(t))
         if name in ('open','close'):
@@ -53,14 +53,14 @@ def lighter_sounds():
         elif name=='spark':
             samples=.19*noise*np.exp(-t*52)+.065*np.sin(2*np.pi*t*3200)*np.exp(-t*80)
         else:
-            samples=np.convolve(noise,np.ones(30)/6,mode='same')*(.095 if name=='ignite' else .019)
+            samples=np.convolve(noise,np.ones(30)/6,mode='same')*.095
             for offset in rng.uniform(.005,duration,9):
                 samples+=.056*noise*np.exp(-np.abs(t-offset)*740)
         samples*=np.minimum(1,t*900)*np.minimum(1,(duration-t)*52)
         path='sounds/bedrock_throw/'+name
         definitions['bedrock_throw.'+name]={'category':'player','sounds':[path]}
         subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(),'-loglevel','error','-y','-f','f32le','-ar','44100',
-                       '-ac','1','-i','-','-c:a','libvorbis','-q:a','4',str(RP/(path+'.ogg'))],
+                       '-ac','1','-i','-','-c:a','libvorbis','-q:a','4','-fflags','+bitexact',str(RP/(path+'.ogg'))],
                        input=samples.astype('<f4').tobytes(),check=True)
     return definitions
 
@@ -76,6 +76,7 @@ def main():
     for color,rgb in [('white',[.72,.74,.73]),('red',[.69,.17,.1]),
                       ('green',[.21,.53,.24]),('purple',[.51,.24,.61])]:
         particle('smoke_'+color,rgb,1.65,.52,1.7,4)
+    import foley
     import fire_art
     fire_art.build()
     particle('flash',[1,.94,.72],1.6,2,.28,5,'particles_add')
@@ -83,7 +84,7 @@ def main():
     particle('cinder',[1,.56,.12],.045,.23,.29,2,'particles_add')
     (RP/'sounds/bedrock_throw').mkdir(parents=True,exist_ok=True)
     write(RP/'sounds/sound_definitions.json',{'format_version':'1.14.0','sound_definitions':{
-        **lighter_sounds(),
+        **lighter_sounds(), **foley.build(),
         'bedrock_throw.ring': {'category':'player','sounds':['sounds/bedrock_throw/ring']}}})
     sound = RP/'sounds/bedrock_throw/ring.ogg'
     sound.parent.mkdir(parents=True,exist_ok=True)
@@ -91,7 +92,7 @@ def main():
     envelope = np.minimum(t*50,1)*np.minimum((10-t)*4,1)*np.exp(-.28*t)
     samples = .12*envelope*(np.sin(t*2*np.pi*1620)+.25*np.sin(t*2*np.pi*1631))
     subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(),'-loglevel','error','-y','-f','f32le','-ar','44100',
-                    '-ac','1','-i','-','-c:a','libvorbis','-q:a','3',str(sound)],
+                    '-ac','1','-i','-','-c:a','libvorbis','-q:a','3','-fflags','+bitexact',str(sound)],
                    input=samples.astype('<f4').tobytes(),check=True)
 
 
