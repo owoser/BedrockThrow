@@ -118,11 +118,23 @@ def build():
     add('pour',mix((0,take(667273,.046,.8,.78)),(.067,wind(.54,14)*.31)))
     add('spread',mix((0,wind(.48,95)),(.095,take(181563,5.55,1.03))))
     add('out',mix((0,fade(take(211096,.36,.41,.81),.025,.32)),(.04,water*.28)),.41)
+    # CC0 765086: isolated lid, flint wheel and snap. Keep the wick transient
+    # short and separate from the idle fire, with no sustained filtered hiss.
+    for rate in (1., .968, 1.045):
+        add('open', take(765086,.799,.178,rate), .53)
+        wheel = take(765086,1.938,.09,rate)
+        add('strike', wheel, .46)
+        add('spark', mix((0,take(765086,1.972,.034,rate*1.1)),
+                         (.009,strike(3900*rate,168,.033)*.09)),.17)
+        puff = take(181563,5.551,.098,rate)
+        t = np.arange(len(puff))/HZ
+        add('ignite', fade((low(puff,8)-low(puff,85))*np.exp(-t*38),.006,.045),.24)
+        add('close', take(765086,3.185,.213,rate),.51)
     return definitions
 
 
 def audition(folder):
-    # Construct a listening example with the default channel levels. This is a
+    # Construct an illustrative mix at listening levels. This is a
     # montage, independent of the server tick, listener distance and device.
     def cue(at, name, level):
         return at, decode(SOUNDS/(name+'.ogg'))*level
@@ -164,6 +176,15 @@ def preview():
         '04-effects':'blast distant bang vent hiss hiss_2',
         '05-bottle':'slosh open strike spark ignite close crackle crackle_2 blow glass pour spread fire_2 out',
     }
+    # Three takes at close range, then a lit wick. Relative gains match defaults.
+    demo = np.concatenate([np.r_[mix(*[(sec, decode(SOUNDS/(name+suffix+'.ogg'))*.12)
+                                     for sec,name in ((0,'open'),(.124,'strike'),(.19,'spark'),
+                                                      (.327,'ignite'),(.562,'close'))],
+                                    (.99,decode(SOUNDS/'crackle.ogg')*.174)),np.zeros(HZ//2)]
+                           for suffix in ('','_2','_3')])
+    with wave.open(str(folder/'06-lighter.wav'),'wb') as out:
+        out.setparams((1,2,HZ,0,'NONE',''))
+        out.writeframes((unit(demo)*24000).astype('<i2').tobytes())
     all_audio = []
     for group, events in groups.items():
         a = np.concatenate([np.r_[decode(SOUNDS/(name+'.ogg')),np.zeros(int(.17*HZ))] for name in events.split()])
@@ -172,7 +193,7 @@ def preview():
             out.setparams((1,2,HZ,0,'NONE',''))
             out.writeframes((a.clip(-1,1)*30000).astype('<i2').tobytes())
     subprocess.run([FF,'-loglevel','error','-y','-f','f32le','-ar',str(HZ),'-ac','1','-i','-',
-                    '-b:a','160k',str(folder/'BedrockThrow-0.2.4.mp3')],
+                    '-b:a','160k',str(folder/'BedrockThrow-0.2.5.mp3')],
                    input=np.concatenate(all_audio).astype('<f4').tobytes(),check=True)
 
 

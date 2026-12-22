@@ -130,8 +130,10 @@ def course(cubes, y, height, width, slot, top=True, bottom=True):
     # Five strips make a closed stepped cylinder. No core or fully buried side faces.
     for i, factor in enumerate((.56,.86,1,.86,.56)):
         faces = ['east','west']
-        if i<2: faces.append('north')
-        if i>2: faces.append('south')
+        # The widest middle strip overhangs both neighbours. Its two end
+        # faces each have a visible ledge at both sides of the shell.
+        if i<=2: faces.append('north')
+        if i>=2: faces.append('south')
         if top: faces.append('up')
         if bottom: faces.append('down')
         w = round(width*factor,4)

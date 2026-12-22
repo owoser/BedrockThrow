@@ -1,36 +1,6 @@
 {
   "format_version": "1.14.0",
   "sound_definitions": {
-    "bedrock_throw.open": {
-      "category": "player",
-      "sounds": [
-        "sounds/bedrock_throw/open"
-      ]
-    },
-    "bedrock_throw.strike": {
-      "category": "player",
-      "sounds": [
-        "sounds/bedrock_throw/strike"
-      ]
-    },
-    "bedrock_throw.spark": {
-      "category": "player",
-      "sounds": [
-        "sounds/bedrock_throw/spark"
-      ]
-    },
-    "bedrock_throw.ignite": {
-      "category": "player",
-      "sounds": [
-        "sounds/bedrock_throw/ignite"
-      ]
-    },
-    "bedrock_throw.close": {
-      "category": "player",
-      "sounds": [
-        "sounds/bedrock_throw/close"
-      ]
-    },
     "bedrock_throw.draw_frag": {
       "category": "player",
       "sounds": [
@@ -309,6 +279,46 @@
       "category": "player",
       "sounds": [
         "sounds/bedrock_throw/out"
+      ]
+    },
+    "bedrock_throw.open": {
+      "category": "player",
+      "sounds": [
+        "sounds/bedrock_throw/open",
+        "sounds/bedrock_throw/open_2",
+        "sounds/bedrock_throw/open_3"
+      ]
+    },
+    "bedrock_throw.strike": {
+      "category": "player",
+      "sounds": [
+        "sounds/bedrock_throw/strike",
+        "sounds/bedrock_throw/strike_2",
+        "sounds/bedrock_throw/strike_3"
+      ]
+    },
+    "bedrock_throw.spark": {
+      "category": "player",
+      "sounds": [
+        "sounds/bedrock_throw/spark",
+        "sounds/bedrock_throw/spark_2",
+        "sounds/bedrock_throw/spark_3"
+      ]
+    },
+    "bedrock_throw.ignite": {
+      "category": "player",
+      "sounds": [
+        "sounds/bedrock_throw/ignite",
+        "sounds/bedrock_throw/ignite_2",
+        "sounds/bedrock_throw/ignite_3"
+      ]
+    },
+    "bedrock_throw.close": {
+      "category": "player",
+      "sounds": [
+        "sounds/bedrock_throw/close",
+        "sounds/bedrock_throw/close_2",
+        "sounds/bedrock_throw/close_3"
       ]
     },
     "bedrock_throw.ring": {

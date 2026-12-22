@@ -24,13 +24,23 @@ std::mutex guard;
 std::vector<View> pending;
 std::map<uint32_t, View> areas;
 using Lights = std::map<Pos, int>;
-Lights lights;
+Lights lights, ground;
 int dimension = -1;
 uint32_t current = 0;
 unsigned frame = 0;
 BlockPos blockAt(Pos p) { return {p.x, p.y, p.z}; }
 std::string name(int b) { return "minecraft:light_block_" + std::to_string(b); }
 
+// getLiquidBlock can return the solid layer for a non-waterlogged cell.
+// Reuse our own light only while both layers still match its placement.
+bool available(BlockSource& region, Pos p) {
+    auto at = blockAt(p);
+    if (!region.hasChunksAt(at, 0, false) || !region.getExtraBlock(at).isAir()) return false;
+    auto const& block = region.getBlock(at);
+    if (block.isAir()) return true;
+    auto found = lights.find(p);
+    return found != lights.end() && block.getTypeName() == name(found->second);
+}
 // Only the local render world. Never restore a stale saved block over new server data.
 void reconcile(BlockSource& region, Lights const& wanted) {
     if (!region.getLevel().isClientSide()) return;
@@ -46,8 +56,7 @@ void reconcile(BlockSource& region, Lights const& wanted) {
     for (auto const& [pos, b] : wanted) {
         if (lights.contains(pos)) continue;
         auto at = blockAt(pos);
-        if (!region.hasChunksAt(at, 0, false) || !region.getBlock(at).isAir() ||
-            !region.getLiquidBlock(at).isAir())
+        if (!region.hasChunksAt(at, 0, false) || !region.getBlock(at).isAir() || !region.getExtraBlock(at).isAir())
             continue;
         auto lamp = Block::tryGetFromRegistry(HashedString(name(b)));
         if (lamp && region.setBlock(at, *lamp, 2, nullptr, BlockChangeContext{})) lights.emplace(pos, b);
@@ -62,10 +71,7 @@ void choose(Lights& wanted, BlockSource& region, Pos pos, int b) {
             return;
         }
     }
-    auto at = blockAt(pos);
-    if (region.hasChunksAt(at, 0, false) && (lights.contains(pos) || region.getBlock(at).isAir()) &&
-        region.getLiquidBlock(at).isAir())
-        wanted.emplace(pos, b);
+    if (available(region, pos)) wanted.emplace(pos, b);
 }
 } // namespace
 struct Handler final : ll::network::PacketHandlerBase<Handler, FireArea, ll::network::PacketSide::Client> {
@@ -82,10 +88,11 @@ void clear() {
     pending.clear();
     areas.clear();
     lights.clear();
+    ground.clear();
     dimension = -1;
     current = 0;
 }
-void tick(Level& level, uint32_t session, unsigned prefs) {
+void tick(Level& level, uint32_t session, unsigned prefs, std::span<Lamp const> moving) {
     auto ci = ll::service::getClientInstance();
     auto* player = ci ? ci->getLocalPlayer() : nullptr;
     if (!level.isClientSide() || !player || &player->getLevel() != &level) return;
@@ -100,6 +107,7 @@ void tick(Level& level, uint32_t session, unsigned prefs) {
             lights.clear();
         }
         areas.clear();
+        ground.clear();
         dimension = d;
         current = session;
     }
@@ -114,7 +122,10 @@ void tick(Level& level, uint32_t session, unsigned prefs) {
     }
     pending.clear();
     changed |= std::erase_if(areas, [](auto const& pair) { return pair.second.h.age >= pair.second.h.life; }) > 0;
-    if (areas.empty() && lights.empty()) return;
+    if (areas.empty() && lights.empty() && moving.empty()) {
+        ground.clear();
+        return;
+    }
     auto eye = player->getEyePos();
     ++frame;
     bool refresh = changed || (frame % 5 == 0) || areas.empty();
@@ -215,6 +226,23 @@ void tick(Level& level, uint32_t session, unsigned prefs) {
         }
         h.op = FireArea::Update;
     }
-    if (refresh) reconcile(region, desired);
+    if (refresh) ground = std::move(desired);
+    // Moving lights use exact cells, never the ground-area distance clustering.
+    // Merge by maximum so crossing a pool or a second bottle cannot darken it.
+    Lights target;
+    if (prefs & visual::light) {
+        target = ground;
+        for (auto lamp : moving) {
+            if (!std::isfinite(lamp.x + lamp.y + lamp.z)) continue;
+            auto delta = Vec3{lamp.x, lamp.y, lamp.z} - eye;
+            if (delta.x * delta.x + delta.y * delta.y + delta.z * delta.z > 64 * 64) continue;
+            Pos pos{int(std::floor(lamp.x)), int(std::floor(lamp.y)), int(std::floor(lamp.z))};
+            if (target.size() >= 64 && !target.contains(pos)) continue;
+            if (!available(region, pos)) continue;
+            auto& brightness = target[pos];
+            brightness = std::max(brightness, lamp.brightness);
+        }
+    }
+    if (refresh || target != lights) reconcile(region, target);
 }
 } // namespace bt::fireview

@@ -106,12 +106,15 @@ class Client {
     uint64_t press = 0;
     uint32_t nextAction = 0;
     bool holding = false, rDown = false;
-    uint64_t releaseAt = 0, armAt = 0;
+    uint64_t releaseAt = 0, armAt = 0, readyAt = 0;
+    std::atomic_bool creativeEditor = false;
+    std::vector<fireview::Lamp> lamps;
     bool equipped = false;
     Slosh liquid;
     unsigned releasedMs = 30000;
     uint64_t cancelAt = 0;
     float cancelFrom = 0;
+    unsigned returnMs() const { return returnDuration(cancelFrom, kind == Bottle); }
     int switchTo = -1;
     uint64_t drawnAt = 0, nextMotion = 0;
     ArmMotion motion;
@@ -140,7 +143,7 @@ class Client {
         pendingSpawns.clear();
         samples.clear();
     }
-    void sampleFlights(Level& level) {
+    void sampleFlights(Level& level, int dimension) {
         if (!level.isClientSide() || !session.load()) return;
         {
             std::lock_guard guard(spawnMutex);
@@ -155,6 +158,8 @@ class Client {
                 continue;
             }
             auto pos = a->getPosition();
+            if (a->getTypeName() == actors[Bottle] && !a->mRemoved && int(a->getDimensionId()) == dimension)
+                lamps.push_back({pos.x, pos.y + .25f, pos.z, 5});
             auto rot = a->getRotation();
             auto& sample = (it++)->second;
             if (!sample.ready) {
@@ -209,7 +214,7 @@ class Client {
         publish(map, power, force);
         publish(map, ps, force);
     }
-    void others(Player& local) {
+    void others(Player& local, bool simulation) {
         {
             std::lock_guard guard(lock);
             for (auto& [id, r] : pending)
@@ -222,20 +227,31 @@ class Client {
             auto* p = local.getLevel().getPlayer(it->first);
             auto age = now - arrival;
             auto phase = data.phase;
+            auto elapsed = data.age + (phase == BottlePose::Preparing ? unsigned(age) : 0u);
+            bool bottle = data.kind == Bottle;
+            auto pose = bottle ? bottlePose(elapsed, data.held)
+                               : poseTime(elapsed + 1, 1, data.armed ? data.armed + 1 : 0, 0);
+            unsigned duration = returnDuration(pose, bottle);
             bool done = age > 1500 || data.session != session.load() ||
-                        (phase == BottlePose::Throw && age > 520) ||
-                        (phase == BottlePose::Cancel && age >= returnMs);
-            if (p && p != &local) {
-                if (!p->isAlive() || identify(p->getSelectedItem().getTypeName()) != Kind(data.kind)) done = true;
-                unsigned elapsed = data.age + (phase == BottlePose::Preparing ? unsigned(age) : 0u);
-                bool bottle = Kind(data.kind) == Bottle;
-                auto pose = bottle ? bottlePose(elapsed, data.held)
-                                   : poseTime(elapsed + 1, 1, data.armed ? data.armed + 1 : 0, 0);
+                        (phase == BottlePose::Throw && age >= recoveryMs) ||
+                        (phase == BottlePose::Cancel && age >= duration);
+            if (p && (p->getDimensionId() != local.getDimensionId() || !p->isAlive() ||
+                      identify(p->getSelectedItem().getTypeName()) != Kind(data.kind)))
+                done = true;
+            if (simulation && !done && p && bottle && phase != BottlePose::Throw) {
+                float cancel = phase == BottlePose::Cancel ? (pose < .365f ? -1.f : float(age) / duration) : 0.f;
+                auto brightness = bottleLight(pose, cancel);
+                auto at = p->getEyePos() + p->getViewVector(1.f) * .36f;
+                if (brightness) lamps.push_back({at.x, at.y - .25f, at.z, int(brightness)});
+            }
+            // An observer can expire on a game tick before its next render frame.
+            // Reset its published pose before dropping the record in either path.
+            if (p && p != &local && (!simulation || done)) {
                 float cancel = 0;
                 if (phase == BottlePose::Throw) pose = 1.f + age * .001f;
                 if (phase == BottlePose::Cancel) {
                     if (data.armed) done = true;
-                    cancel = float(age) / returnMs;
+                    cancel = float(age) / duration;
                     bool unlit = bottle && pose < .365f;
                     pose = retract(pose, cancel, bottle);
                     if (unlit) cancel = -cancel;
@@ -257,9 +273,9 @@ class Client {
             if (holding) interrupt();
             return;
         }
-        if (!simulation) others(*p);
+        others(*p, simulation);
         if (simulation && session.load()) audio::tick(*p, session.load(), snapshot()[rule::numbers]);
-        if (switchTo >= 0 && (millis() >= cancelAt + returnMs || !playable(*ci))) completeSwitch(*p);
+        if (switchTo >= 0 && (millis() >= cancelAt + returnMs() || !playable(*ci))) completeSwitch(*p);
         if (focusInterrupted.exchange(false) || (holding && !playable(*ci))) interrupt();
         auto selected = identify(p->getSelectedItem().getTypeName());
         // The authority consumes the last item on Arm. Keep accepting Release
@@ -275,10 +291,10 @@ class Client {
             (press && now > press + 30000 && !releaseAt)) {
             interrupt();
         }
-        if (releaseAt && now > releaseAt + 520) press = armAt = releaseAt = 0;
+        if (releaseAt && now >= releaseAt + recoveryMs) press = armAt = releaseAt = 0;
         float frame = poseTime(now, press, armAt, releaseAt);
-        if (selected != kind || now >= cancelAt + returnMs) cancelAt = 0;
-        float cancel = cancelAt ? float(now - cancelAt) / returnMs : 0;
+        if (selected != kind || now >= cancelAt + returnMs()) cancelAt = 0;
+        float cancel = cancelAt ? float(now - cancelAt) / returnMs() : 0;
         if (cancelAt)
             frame = retract(cancelFrom, cancel, selected == Bottle);
         else if (selected == Bottle && press && (!releaseAt || now < releaseAt))
@@ -394,6 +410,9 @@ class Client {
                     releasedMs = current.held;
                     releaseAt =
                         std::max(millis(), press + (kind == Bottle ? bottleReady(releasedMs) : prepareTicks * 50));
+                    auto cooldown =
+                        creativeEditor && heldRules[rule::noCooldown] ? 0u : heldRules.ticks(rule::cooldown);
+                    readyAt = releaseAt + recoveryDelay(cooldown);
                 }
                 e.cancel();
             }
@@ -408,8 +427,9 @@ class Client {
         auto* p = client->getLocalPlayer();
         if (!p) return;
         if (switchTo >= 0) completeSwitch(*p);
-        if (releaseAt && millis() < releaseAt && current.slot == p->getSelectedItemSlot() &&
-            identify(p->getSelectedItem().getTypeName()) == kind) {
+        // Survives slot changes and focus interrupts. Never queue a buffered throw.
+        if (millis() < readyAt && identify(p->getSelectedItem().getTypeName()) != Unknown &&
+            snapshot()[rule::enabled]) {
             e.cancel();
             return;
         }
@@ -457,6 +477,7 @@ class Client {
             std::lock_guard guard(lock);
             if (!session.load() || session.load() != data.session || data.rules.error()) return;
             rules = data.rules;
+            creativeEditor = (data.permissions & Creative) != 0;
         }
         overlay::receive(data);
     }
@@ -492,9 +513,12 @@ class Client {
         }
         focused = true;
         tick = bus.emplaceListener<ll::event::ClientLevelTickEvent>([this](auto& e) {
+            lamps.clear();
             animate(true, 0);
-            sampleFlights(e.level());
-            if (session.load()) fireview::tick(e.level(), session.load(), preferences.load());
+            auto ci = ll::service::getClientInstance();
+            if (auto* local = ci ? ci->getLocalPlayer() : nullptr)
+                sampleFlights(e.level(), int(local->getDimensionId()));
+            if (session.load()) fireview::tick(e.level(), session.load(), preferences.load(), lamps);
         });
         mouse =
             bus.emplaceListener<ll::event::MouseInputEvent>([this](ll::event::MouseInputEvent& e) { click(e); });
@@ -542,6 +566,8 @@ class Client {
         });
         exit = bus.emplaceListener<ll::event::ClientExitLevelEvent>([this](ll::event::ClientExitLevelEvent&) {
             session = 0;
+            readyAt = 0;
+            creativeEditor = false;
             {
                 std::lock_guard guard(lock);
                 rules = {};

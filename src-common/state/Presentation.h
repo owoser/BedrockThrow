@@ -10,21 +10,36 @@ inline bool inWorldInput(bool focused, bool enabled, bool grabbed, bool menu, st
     return focused && enabled && grabbed && !menu && screen == "hud_screen";
 }
 
+// The first 300 ms are the swing. The tail keeps the same input guard until both hands settle.
+constexpr unsigned swingMs = 300, settleMs = 220, recoveryMs = swingMs + settleMs;
+constexpr unsigned recoveryDelay(unsigned cooldownTicks) { return std::max(recoveryMs, cooldownTicks * 50); }
+constexpr unsigned returnDuration(float from, bool bottle) {
+    return bottle ? (from < .365f ? 450 : 700) : (from < .35f ? 450 : 600);
+}
+constexpr unsigned bottleLight(float pose, float cancel) {
+    if (pose >= 1.f || cancel < 0 || cancel >= .59f) return 0;
+    return pose >= .365f ? 5 : pose >= .25f ? 3 : 0;
+}
 // The action clock is sampled at display time. Server physics still runs in ticks.
 inline float poseTime(uint64_t now, uint64_t press, uint64_t arm, uint64_t release) {
     if (!press || now < press) return 0;
-    if (release && now >= release) return now - release > 520 ? 0.f : 1.f + float(now - release) / 1000.f;
+    if (release && now >= release) return now - release >= recoveryMs ? 0.f : 1.f + float(now - release) / 1000.f;
     if (arm && now >= arm) return .7f + std::min(.25f, float(now - arm) / 1000.f);
     return std::min(.65f, float(now - press) / 1000.f);
 }
-constexpr unsigned returnMs = 340;
 inline float smooth(float v) {
     v = std::clamp(v, 0.f, 1.f);
     return v * v * (3 - 2 * v);
 }
 inline float retract(float from, float t, bool bottle) {
     // Roll back the paired pin tracks. Keep an ignited wick on its forward timeline.
-    if (!bottle) return from * (1 - smooth(t * 1.16f));
+    if (!bottle) {
+        // Come back to contact, seat the pin, then lower the hand.
+        if (from < .35f) return from * (1 - smooth(t * 1.12f));
+        if (t < .43f) return std::lerp(from, .31f, smooth(t / .43f));
+        if (t < .59f) return std::lerp(.31f, .264f, smooth((t - .43f) / .16f));
+        return .264f * (1 - smooth((t - .59f) / .36f));
+    }
     return from < .115f ? from * (1 - smooth(t)) : std::lerp(from, .65f, smooth(t * 1.7f));
 }
 struct ArmMotion {

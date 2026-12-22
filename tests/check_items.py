@@ -49,6 +49,23 @@ for name in ("m67_frag", "m18_smoke", "m84_flash", "molotov"):
         if name != "m67_frag":
             check_edges(icon.convert("RGBA"))
     flight = name.split("_")[0] + "_flight"
+    if name in ("m18_smoke", "m84_flash"):
+        bb = read(root / "assets/blockbench" / name / f"{name}.bbmodel")
+        source = {e["name"]: e["faces"] for e in bb["elements"]}
+        layers = 7 if name == "m84_flash" else 5
+        for model in (name, flight):
+            geo = read(rp / f"models/entity/bedrock_throw_{model}.geo.json")["minecraft:geometry"][0]
+            shell = next(b["cubes"] for b in geo["bones"] if b["name"] == "bt_shell")
+            for i in range(0, layers * 5, 5):
+                row = shell[i:i + 5]
+                assert len(row) == 5, (model, i)
+                for k, cube in enumerate(row):
+                    # Narrower neighbours only occlude part of the ledge.
+                    faces = source[f"bt_shell_{i + k}"]
+                    for face, j in (("north", k - 1), ("south", k + 1)):
+                        if j < 0 or j >= len(row) or row[j]["size"][0] < cube["size"][0]:
+                            assert face in cube["uv"], (model, i, k, face)
+                            assert faces[face]["texture"] is not None, (name, i, k, face)
     actor = read(bp / f"entities/{flight}.json")["minecraft:entity"]
     client = read(rp / f"entity/{flight}.entity.json")["minecraft:client_entity"]["description"]
     assert actor["description"]["identifier"] == client["identifier"] == "bedrock_throw:" + flight

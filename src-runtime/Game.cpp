@@ -2,6 +2,7 @@
 #include "Game.h"
 #include "protocol/BottlePose.h"
 #include "state/Bottle.h"
+#include "state/Presentation.h"
 #include "Foley.h"
 #include "mc/world/level/block/Block.h"
 #include <unordered_set>
@@ -36,6 +37,14 @@ struct LeverSound {
     Tick when;
 };
 std::vector<LeverSound> looseLevers;
+struct ReturnSound {
+    ActorUniqueID owner;
+    int dimension, slot;
+    Kind kind;
+    Tick when;
+    Cue sound;
+};
+std::vector<ReturnSound> returning;
 struct Held {
     Action action;
     effects::Payload item;
@@ -47,6 +56,7 @@ struct Held {
     unsigned cue = 0;
     Tick nextSound = 0, nextPose = 0;
     bool lever = false;
+    unsigned light = 0;
     void present(Player& p, Tick now, BottlePose::Phase phase) {
         unsigned age = unsigned(std::min<Tick>(30000, (now - action.start) * 50));
         auto held = action.released ? action.lockedMs : 30000u;
@@ -55,14 +65,23 @@ struct Held {
         auto emit = [&](Cue sound, float volume) { foley::emit(level, dimension, pos, sound, volume); };
         bool cancel = phase == BottlePose::Cancel;
         bool spawn = phase == BottlePose::Throw;
+        auto later = [&](Cue sound, unsigned ticks) {
+            if (returning.size() < 512)
+                returning.push_back({item.owner, dimension, slot, item.kind, now + ticks, sound});
+        };
         if (item.kind == Bottle) {
             float pose = bottlePose(age, held);
             constexpr float times[]{.115f, .21f, .26f, .365f, .545f};
             constexpr Cue sounds[]{Cue::Open, Cue::Strike, Cue::Spark, Cue::Ignite, Cue::Close};
             if (cancel) {
-                if (cue > 0 && cue < 5) emit(Cue::Close, .51f);
-                if (cue >= 4) emit(Cue::Blow, .5f);
+                if (cue > 0 && cue < 5) later(Cue::Close, cue >= 4 ? 3 : 4);
+                if (pose >= .365f) later(Cue::Blow, 4);
             } else {
+                unsigned nextLight = bottleLight(pose, 0);
+                if (nextLight != light) {
+                    light = nextLight;
+                    nextPose = 0;
+                }
                 while (cue < std::size(times) && pose >= times[cue]) {
                     emit(sounds[cue++], .6f);
                     nextSound = now + 9;
@@ -77,7 +96,7 @@ struct Held {
                 emit(Cue::Pull, .68f);
                 cue = 1;
             }
-            if (cue && cancel && !action.deadline && !action.released) emit(Cue::Insert, .56f);
+            if (cue && cancel && !action.deadline && !action.released) later(Cue::Insert, 5);
             if ((action.deadline || spawn) && !lever) {
                 emit(Cue::Lever, .71f);
                 if (looseLevers.size() < 128) looseLevers.push_back({dimension, pos - Vec3{0, 1.5f, 0}, now + 11});
@@ -93,7 +112,8 @@ struct Held {
         if (now < nextPose && !cancel && !spawn) return;
         nextPose = now + 16;
         level.forEachPlayer([&](Player& viewer) {
-            if (&viewer == &p || viewer.getDimensionId() != p.getDimensionId()) return true;
+            if ((&viewer == &p && item.kind != Bottle) || viewer.getDimensionId() != p.getDimensionId())
+                return true;
             auto d = viewer.getEyePos() - pos;
             if (d.x * d.x + d.y * d.y + d.z * d.z > 64 * 64) return true;
             if (auto session = panel::sessionOf(viewer)) {
@@ -215,6 +235,7 @@ void handle(User& user, Player& p, TimedInput const& cmd, Tick tick) {
         auto active = std::count_if(users.begin(), users.end(),
                                     [](auto const& entry) { return entry.second.held.has_value(); });
         if (flights.size() + active + effects::size() >= r[rule::limit]) return;
+        std::erase_if(returning, [&](auto const& s) { return s.owner == p.getOrCreateUniqueID(); });
         user.held.emplace(Held{{tick, cmd.received},
                                {kind, r, p.getOrCreateUniqueID(), testing},
                                input.action,
@@ -347,9 +368,19 @@ void game::clear() {
     users.clear();
     flights.clear();
     looseLevers.clear();
+    returning.clear();
     effects::clear();
 }
 void game::step(Level& level, Tick now) {
+    std::erase_if(returning, [&](ReturnSound const& s) {
+        auto* p = level.getPlayer(s.owner);
+        if (!p || !p->isAlive() || int(p->getDimensionId()) != s.dimension || p->getSelectedItemSlot() != s.slot ||
+            identify(p->getSelectedItem().getTypeName()) != s.kind)
+            return true;
+        if (now < s.when) return false;
+        foley::emit(level, s.dimension, p->getEyePos(), s.sound, .52f);
+        return true;
+    });
     std::erase_if(looseLevers, [&](auto const& lever) {
         if (now < lever.when) return false;
         foley::emit(level, lever.dimension, lever.pos, Cue::Tink, .32f);

@@ -25,7 +25,7 @@ files = set()
 for key, entry in defs.items():
     paths = entry['sounds']
     assert entry['category'] == 'player' and len(paths) in (1, 3, 4, 5)
-    if key.split('.')[-1] in {'pull','insert','toss','swing','roll','crackle','fire','slosh','jingle','hiss'}:
+    if key.split('.')[-1] in {'pull','insert','toss','swing','roll','crackle','fire','slosh','jingle','hiss','open','strike','spark','ignite','close'}:
         assert len(paths) >= 3
     samples = set()
     for name in paths:
@@ -41,6 +41,8 @@ for key, entry in defs.items():
                                        '-i',str(p),'-f','f32le','-'])
         audio = np.frombuffer(raw, '<f4')
         assert np.isfinite(audio).all() and .01 < abs(audio).max() < 1.001, name
+        if key == 'bedrock_throw.ignite':
+            assert .08 < len(audio)/44100 < .12 and np.sqrt(np.mean(audio[-880:]**2)) < .02
         if key == 'bedrock_throw.crackle':
             assert len(audio) < 44100*.5 and np.sqrt(np.mean(audio**2)) < .09
         samples.add(raw)
@@ -64,5 +66,7 @@ for item in ('m67_frag','m18_smoke','m84_flash','molotov'):
 hold = (rp/'animations/hold.animation.json').read_text()
 assert all('v.bt_'+v in hold for v in ['power','draw','sway','lift','cancel'])
 movement = read(rp/'animations/item.animation.json')['animations']['animation.bedrock_throw.molotov.movement']
+assert '-8.4,8.4' in movement['bones']['surface']['rotation'][2]
+assert '1.2 *' in movement['bones']['surface']['rotation'][0]
 assert all('bt_extinguish' in movement['bones'][k]['scale'] for k in ('ember','after_smoke'))
 print(f'PASS: {len(defs)} cues, {len(files)} decoded mono clips, paired arm tracks and cancellation')

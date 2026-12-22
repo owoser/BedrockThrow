@@ -12,8 +12,11 @@
 /compile_commands.json
 /基岩投掷 (BedrockThrow) 技术架构与开发规范.md
 /素材/
+# Keep formal volumes visible to AOCI. .aoci/.gitignore limits governance files.
 /aoci*.txt
-/.aoci/
+!/aoci.txt
+!/aoci.meta.txt
+!/aoci.code.txt
 __pycache__/
 *.user
 *.log

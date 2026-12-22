@@ -11,6 +11,8 @@ int main() {
     using namespace bt;
     using namespace bt::audio;
     auto mix = defaults;
+    static_assert(defaults == Mix{100, 20, 20, 20, 20, 100, 65, 60, 20, 1, 1});
+    static_assert(bank[unsigned(Cue::Ignite)].category == Mechanism);
     for (unsigned i = 0; i < unsigned(Cue::Count); ++i) {
         auto c = static_cast<Cue>(i);
         assert(gain(mix, c) > 0 && gain(mix, c) <= 1);
@@ -20,7 +22,7 @@ int main() {
     }
     assert(gain(mix, Cue::Count) == 0);
     mix[Master] = 46;
-    assert(std::abs(gain(mix, Cue::Pull) - .391f) < .0001f);
+    assert(std::abs(gain(mix, Cue::Pull) - .092f) < .0001f);
     mix[FlyBy] = 0;
     assert(gain(mix, Cue::Pass) == 0 && gain(mix, Cue::Swing) > 0);
     mix[Master] = 0;
@@ -32,6 +34,13 @@ int main() {
     assert(surface("minecraft:sandstone") == Cue::Stone);
     assert(surface("example:unknown") == Cue::Stone);
 
+    static_assert(recoveryDelay(0) == 520 && recoveryDelay(10) == 520 && recoveryDelay(16) == 800);
+    static_assert(returnDuration(.2f, false) == 450 && returnDuration(.35f, false) == 600);
+    static_assert(returnDuration(.3f, true) == 450 && returnDuration(.365f, true) == 700);
+    static_assert(bottleLight(.249f, 0) == 0 && bottleLight(.25f, 0) == 3 && bottleLight(.365f, 0) == 5);
+    static_assert(bottleLight(.65f, -.1f) == 0 && bottleLight(.65f, .59f) == 0 && bottleLight(1.f, 0) == 0);
+    assert(poseTime(2519, 1000, 0, 2000) > 1.51f && poseTime(2520, 1000, 0, 2000) == 0.f);
+    constexpr auto returnMs = returnDuration(.65f, false);
     float last = .65f;
     bool crossed = false;
     for (unsigned ms = 0; ms <= returnMs; ++ms) {

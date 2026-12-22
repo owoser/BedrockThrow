@@ -2,7 +2,7 @@
 
 - 本仓双端实现、共享逻辑、项目脚本与测试由 BedrockThrow contributors 以 [GPL-3.0-only](LICENSE) 发布。[SDK 许可](sdk/LICENSE) 仅覆盖独立编写的 SDK 头文件和示例，接口提案尚未冻结。
 - 文档、自有资源包、行为包、模型工程和美术素材采用 [CC BY 4.0](LICENSES/CC-BY-4.0.txt)。署名使用 BedrockThrow contributors，标明仓库 `owoser/BedrockThrow` 及所作修改。
-- 四张参考图和四张物品图标由项目维护者提供并确认公开。公开副本保留原始像素，清除了附带的元数据，按定义短名归档。原文件映射见 [美术规范](docs/MODELING.md)。四件道具的模型、动画与贴图按参考图制作，物品栏图标从提供的图标裁切缩放。打火机为项目原创附件。粒子纹理、耳鸣与点火系列音源由项目脚本生成。
+- 四张参考图和四张物品图标由项目维护者提供并确认公开。公开副本保留原始像素，清除了附带的元数据，按定义短名归档。原文件映射见 [美术规范](docs/MODELING.md)。四件道具的模型、动画与贴图按参考图制作，物品栏图标从提供的图标裁切缩放。打火机为项目原创附件。粒子纹理和耳鸣由项目脚本生成，点火系列使用下列录音剪辑与合成。
 - 构建依赖 LeviLamina 26.60.14 与 levibuildscript 0.6.2，按各自上游许可使用。Minecraft 客户端、BDS、加载器运行库、BeDD、Blockbench、辅助 Skill 以及其他模组未随仓库分发。项目不附带 TaCZ 代码、枪包或任何私有宿主资源。
 - 许可正文取自 SPDX License List 的对应标识。第三方商标及第三方内容归各自权利人所有。本项目为独立社区项目。
 
@@ -13,15 +13,16 @@
 | 文件 | 作者与源页面 | 使用位置 |
 | --- | --- | --- |
 | 876008.mp3 | [loganzsound · Grenade with Pin Handling](https://freesound.org/people/loganzsound/sounds/876008/) | 插销、回插、握片、拉环、取出与收回 |
+| 765086.mp3 | [getwecked · zippo lighter](https://freesound.org/people/getwecked/sounds/765086/) · CC0 | 开盖、滚轮、火星和合盖 |
 | 259553.mp3 | [nicktermer · small metal object fall](https://freesound.org/people/nicktermer/sounds/259553/) | 金属碰撞、握片落地 |
 | 67470.mp3 | [qubodup · m67_fragmentation_grenade_explosion_2.flac](https://freesound.org/people/qubodup/sounds/67470/) | M67 近爆与远爆、M84 爆响 |
 | 667273.mp3 | [alegemaate · Bottle Slosh 2](https://freesound.org/people/alegemaate/sounds/667273/) | 晃动、泼洒及落水 |
 | 212698.mp3 | [dasebr · Breaking a glass bottle](https://freesound.org/people/dasebr/sounds/212698/) | 瓶身破碎 |
-| 181563.mp3 | [kingsrow · Fire Crackling 01.wav](https://freesound.org/people/kingsrow/sounds/181563/) | 瓶口轻响、铺开与地面火区 |
+| 181563.mp3 | [kingsrow · Fire Crackling 01.wav](https://freesound.org/people/kingsrow/sounds/181563/) | 短促点火声、瓶口轻响、铺开与地面火区 |
 | 211096.mp3 | [unfa · Pressure Hiss](https://freesound.org/people/unfa/sounds/211096/) | 放烟、熄灭 |
 | cloth1–3、beltHandle1–2、bookPlace1–3、dropLeather | [Kenney Vleugels · RPG Audio](https://kenney.nl/assets/rpg-audio) · [原始包](https://opengameart.org/content/50-rpg-sound-effects) | 衣袖、取出、收回、碰撞和滚动 |
 
-在仓库根目录用 Python、NumPy、Pillow 与 imageio-ffmpeg 运行以下命令。生成器使用固定随机种子，做裁切、变速、滤波、淡入淡出与叠音。挥臂、掠过和吹气加入合成气流，打火机和耳鸣沿用原有合成算法。只有资源包中的 OGG 与事件定义进入双端安装包。
+在仓库根目录用 Python、NumPy、Pillow 与 imageio-ffmpeg 运行以下命令。生成器使用固定随机种子，做裁切、变速、滤波、淡入淡出与叠音。挥臂、掠过和吹气加入合成气流，打火机使用 765086 的三段实录与 181563 的短促火声，耳鸣使用合成音。只有资源包中的 OGG 与事件定义进入双端安装包。
 
 ```powershell
 python -B scripts/build_effects.py
@@ -29,4 +30,4 @@ python -B tests/check_audio.py
 python -B scripts/foley.py
 ```
 
-`build/listen/` 生成五组分类 WAV、单声道素材合集与动作试听。动作试听依次为回插、M67 蓄力投掷、放烟、闪光、吹灭与燃烧瓶破碎，部分等待时间做了压缩，游戏内另有个人音量和距离衰减。
+`build/listen/` 生成五组分类 WAV、打火机三组试听、单声道素材合集与动作试听。动作试听依次为回插、M67 蓄力投掷、放烟、闪光、吹灭与燃烧瓶破碎，部分等待时间做了压缩，游戏内另有个人音量和距离衰减。

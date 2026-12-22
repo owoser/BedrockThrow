@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "Overlay.h"
+#include "ItemIcons.h"
+#include "mc/client/gui/controls/UIControl.h"
+#include "mc/client/gui/controls/VisualTree.h"
 #include "protocol/Input.h"
 #include "ll/api/event/EventBus.h"
 #include "ll/api/event/render/UIRenderEvent.h"
@@ -57,21 +60,45 @@ constexpr std::array paint{"灰白", "红色", "绿色", "紫色"};
 constexpr std::array curves{"线性", "平方", "固定"};
 constexpr int ink = 0xf0f3f7, muted = 0x9baeba, accent = 0x76e5bf, edge = 0x354454, base = 0x111923,
               hover = 0x273a46, orange = 0xffbc75;
-constexpr std::array icons{
-    "000222000000003333200000003333320000000202200000002222200000011111120000011111120000001111200000000222000000",
-    "000222200000002333220000002222220000001111120000003333320000001111120000001111120000001111120000002222220000",
-    "000022200000000233320000000222220000000303020000000222220000000111120000000222220000000303020000000222220000",
-    "00000300000000003220000000003200000000001200000000011120000000033320000000033220000000011120000000022220000"
-    "0"};
+constexpr int extraPage = int(names.size()), navRows = 10;
 std::recursive_mutex guard;
 std::shared_ptr<AbstractScene> modal;
-std::atomic<AbstractScene*> owned{};
+// The engine can still draw the outgoing native dialog after scheduling a pop.
+// Keep masking only its own view until the last transition releases the scene.
+std::vector<std::weak_ptr<AbstractScene>> outgoing;
+void retire() {
+    if (modal) outgoing.emplace_back(modal);
+    modal.reset();
+}
 ll::event::ListenerPtr render;
 std::atomic<unsigned>* controls = nullptr;
 Settings::Data state{};
 struct Window {
     uint32_t id = 0, version = 0;
     Rules draft;
+    int offset = 0;
+    std::vector<icons::Entry> extra;
+    std::vector<int> nav;
+    std::string title(int n) const { return n >= extraPage ? extra[n - extraPage].label : names[n]; }
+    std::string item(int n) const {
+        if (n >= extraPage) return extra[n - extraPage].id;
+        return n >= M67 && n <= Molotov ? ids[n - M67] : "";
+    }
+    void navigation() {
+        auto previous = page >= extraPage ? item(page) : "";
+        extra = icons::entries();
+        nav.clear();
+        if (!previous.empty()) page = M67;
+        for (int n = 0; n < extraPage; n++) {
+            if (visible(n)) nav.push_back(n);
+            if (n == Molotov)
+                for (int j = 0; j < int(extra.size()); ++j) {
+                    nav.push_back(extraPage + j);
+                    if (previous == extra[j].id) page = extraPage + j;
+                }
+        }
+        offset = std::clamp(offset, 0, std::max(0, int(nav.size()) - navRows));
+    }
     int page = M67, scroll = 0, drag = -1, editing = -1;
     unsigned prefs = 0;
     audio::Mix levels = audio::defaults;
@@ -138,8 +165,25 @@ auto stack(IClientInstance& ci) {
     return ci.getSceneFactory().mUseClientInstanceStack ? ci.getClientSceneStack() : ci.getMainSceneStack();
 }
 LL_TYPE_INSTANCE_HOOK(WorldBehind, ll::memory::HookPriority::Normal, UIScene, &UIScene::$renderGameBehind, bool) {
-    if (static_cast<AbstractScene*>(this) == owned.load()) return true;
+    {
+        std::lock_guard lock(guard);
+        if (modal.get() == this) return true;
+        for (auto const& weak : outgoing)
+            if (weak.lock().get() == this) return true;
+    }
     return origin();
+}
+// Cancelling a view render also pauses its JSON UI animator. Tell only our
+// focus host to exit without a transition so the scene stack can finish the pop.
+LL_TYPE_INSTANCE_HOOK(ExitHost, ll::memory::HookPriority::Normal, UIScene, &UIScene::$onScreenExit, void,
+                      bool popping, bool transitions, std::shared_ptr<AbstractScene> next) {
+    if (popping) {
+        std::lock_guard lock(guard);
+        if (modal.get() == this ||
+            std::ranges::any_of(outgoing, [&](auto const& scene) { return scene.lock().get() == this; }))
+            transitions = false;
+    }
+    origin(popping, transitions, std::move(next));
 }
 void send(EditOp op) {
     if (!win.id || win.sent) return;
@@ -214,18 +258,16 @@ void click(bool right) {
     }
     if (!win.finish()) return;
     win.binding = false;
-    int nav = 0;
-    for (int i = 0; i < int(names.size()); ++i)
-        if (win.visible(i)) {
-            if (win.hit(6, 42 + nav * 24, 123, 23)) {
-                win.page = i;
-                win.scroll = 0;
-                win.status.clear();
-                win.confirm = -1;
-                return;
-            }
-            nav++;
+    for (int row = 0; row < navRows && row + win.offset < int(win.nav.size()); ++row) {
+        if (win.hit(6, 42 + row * 24, 123, 23)) {
+            win.page = win.nav[row + win.offset];
+            win.scroll = 0;
+            win.status.clear();
+            win.confirm = -1;
+            return;
         }
+    }
+    if (win.page >= extraPage) return;
     if (win.page == audioPage) {
         for (int i = 0; i < audio::Count; i++) {
             if (!win.hit(left, first + i * audioRow, 385, audioRow)) continue;
@@ -354,17 +396,12 @@ struct Canvas {
         box(465, y + 5, 30, 12, on ? accent : edge);
         box(on ? 485 : 467, y + 7, 8, 8, on ? base : muted);
     }
-    void icon(int i, float y) {
-        int color = i == 1 ? 0x9da655 : i == 2 ? 0x949c57 : i == 3 ? 0x96a3ad : 0xd88738;
-        for (int j = 0; j < 108; ++j) {
-            char c = icons[i - 1][j];
-            if (c == '0') continue;
-            box(13 + (j % 12) * 1.8f, y + (j / 12) * 1.8f, 1.85f, 1.85f,
-                c == '1'   ? color
-                : c == '2' ? 0x5e6c72
-                : i == 2   ? 0xf7e790
-                           : 0xe6d1a3);
-        }
+    void icon(int i, float x, float y, float size) {
+        flush();
+        if (icons::draw(ctx, win.item(i), ox + x * s, oy + y * s, size * s))
+            ctx.flushImages(rgb(0xffffff), 1.f, HashedString{"ui_textured"});
+        else
+            text(x, y + size * .24f, size, "?", muted, 1.f, true);
     }
     void draw() {
         box(-ox / s, -oy / s, W + 2 * ox / s, H + 2 * oy / s, 0x05080f, .53f);
@@ -381,30 +418,44 @@ struct Canvas {
         text(338, 12, 173, fmt::format("{}    /    {}", source, win.writable() ? "可编辑" : "只读"),
              win.writable() ? accent : orange, .96f, true);
         text(516, 10, 25, "X", win.hit(W - 32, 0, 32, 35) ? orange : muted, 1.2f, true);
-        int nav = 0;
-        for (int i = 0; i < int(names.size()); i++)
-            if (win.visible(i)) {
-                float y = 42 + 24 * nav++;
-                if (win.page == i || win.hit(6, y, 123, 23)) box(6, y, 120, 23, win.page == i ? 0x224239 : hover);
-                if (win.page == i) box(6, y, 2, 23, accent);
-                if (i >= 1 && i <= 4)
-                    icon(i, y + 4);
-                else
-                    text(14, y + 8, 18,
-                         i == 0           ? "//"
-                         : i == Debug     ? "++"
-                         : i == 6         ? "KB"
-                         : i == audioPage ? "S"
-                         : i == firePage  ? "FX"
-                                          : "<>",
-                         muted, .85f);
-                text(36, y + 7, 90, names[i], win.page == i ? accent : ink, .94f);
-            }
+        win.navigation();
+        for (int row = 0; row < navRows && row + win.offset < int(win.nav.size()); ++row) {
+            int i = win.nav[row + win.offset];
+            float y = 42 + 24 * row;
+            if (win.page == i || win.hit(6, y, 123, 23)) box(6, y, 120, 23, win.page == i ? 0x224239 : hover);
+            if (win.page == i) box(6, y, 2, 23, accent);
+            if (!win.item(i).empty())
+                icon(i, 11, y + 1.5f, 20);
+            else
+                text(14, y + 8, 18,
+                     i == 0           ? "//"
+                     : i == Debug     ? "++"
+                     : i == localPage ? "KB"
+                     : i == audioPage ? "S"
+                     : i == firePage  ? "FX"
+                                      : "<>",
+                     muted, .85f);
+            auto label = win.title(i);
+            text(36, y + 7, 90, label, win.page == i ? accent : ink,
+                 i < extraPage ? .94f : std::min(.94f, 14.f / label.size()));
+        }
+        if (win.nav.size() > navRows) {
+            float h = 24.f * navRows;
+            box(128, 42, 2, h, edge);
+            box(128, 42 + h * win.offset / win.nav.size(), 2, h * navRows / win.nav.size(), accent);
+        }
         text(14, 291, 114, "v" BT_VERSION, muted, .9f);
         text(14, 305, 112, fmt::format("ALT + {}    /    ESC", char(win.prefs & 255)), muted, .8f);
-        text(145, 44, 195, names[win.page], ink, 1.13f);
-        text(145, 60, 385, hints[win.page], muted, .84f);
-        if (win.page == localPage) {
+        text(145, 44, 375, win.title(win.page), ink,
+             win.page >= extraPage ? std::min(1.13f, 48.f / win.title(win.page).size()) : 1.13f);
+        if (win.page < extraPage) text(145, 60, 385, hints[win.page], muted, .84f);
+        if (win.page >= extraPage) {
+            text(145, 60, 385, "附属投掷物 · 由附属管理设置", muted, .84f);
+            box(left, first, 385, 200, base);
+            icon(win.page, 295, 98, 74);
+            auto id = win.item(win.page);
+            text(left + 6, 193, 373, id, accent, std::min(.95f, 54.f / id.size()), true);
+        } else if (win.page == localPage) {
             for (int i = 0; i < 3; ++i) {
                 float y = first + row * i;
                 box(left, y, 385, row - 1, win.hit(left, y, 385, row) ? hover : base);
@@ -495,7 +546,8 @@ struct Canvas {
                 box(532, first + h * win.scroll / list.size(), 3, h * rows / list.size(), accent);
             }
         }
-        chip(left, 292, 90, win.conflict ? "重新加载" : win.page == presets ? "全部重置" : "重置本页");
+        if (win.page < extraPage || win.conflict)
+            chip(left, 292, 90, win.conflict ? "重新加载" : win.page == presets ? "全部重置" : "重置本页");
         chip(369, 292, 66, "取消");
         chip(443, 292, 92, "应用并保存", true);
         if (win.status.empty())
@@ -510,6 +562,22 @@ struct Canvas {
 };
 void renderFrame(ll::event::BeforeUIRenderEvent& e) {
     std::lock_guard lock(guard);
+    std::erase_if(outgoing, [](auto const& weak) { return weak.expired(); });
+    auto matches = [&](auto const& scene) {
+        return scene && static_cast<UIScene*>(scene.get())->mScreenView.get() == &e.screenView();
+    };
+    for (auto const& weak : outgoing)
+        if (matches(weak.lock())) {
+            // Let the host screen finish its lifecycle, but keep its controls invisible.
+            auto& view = e.screenView();
+            if (auto* tree = view.mVisualTree.get(); tree && tree->mRootControl) {
+                tree->mRootControl->mPropagateAlpha = true;
+                tree->mRootControl->mAlpha = 0.f;
+            }
+            for (auto const& control : *view.mRenderableControls)
+                if (control) control->mAlpha = 0.f;
+            return;
+        }
     if (!win.queued && !modal) return;
     auto& ctx = e.uiRenderContext();
     auto& ci = ctx.mClient;
@@ -518,26 +586,26 @@ void renderFrame(ll::event::BeforeUIRenderEvent& e) {
         if (!ci.getLocalPlayer()) return;
         modal = ci.getSceneFactory().createCommonDialogInfoScreen("BedrockThrow", "");
         if (!modal) return;
-        owned = modal.get();
         stack(ci)->pushScreen(modal, false);
         return;
     }
     if (!modal) return;
+    bool ownView = matches(modal);
+    if (ownView) e.cancel();
     if (stack(ci)->getTopScene() != modal.get()) {
-        if (win.scale > 0) {
-            owned = nullptr;
-            modal.reset();
+        if (win.scale > 0 && std::ranges::none_of(stack(ci)->getScreenStackView(), [](auto const& entry) {
+                return entry.mScene.get() == modal.get();
+            })) {
+            retire();
             win = {};
         }
         return;
     }
-    auto* view = static_cast<UIScene*>(modal.get())->mScreenView.get();
-    if (view != &e.screenView()) return;
-    e.cancel();
+    if (!ownView) return;
+    auto* view = &e.screenView();
     if (win.close) {
         stack(ci)->schedulePopScreen(1);
-        owned = nullptr;
-        modal.reset();
+        retire();
         win = {};
         return;
     }
@@ -571,22 +639,37 @@ void load(std::atomic<unsigned>& prefs) {
 }
 bool enable() {
     if (WorldBehind::hook() != 0) return false;
+    if (ExitHost::hook() != 0) {
+        WorldBehind::unhook();
+        return false;
+    }
+    if (!icons::enable()) {
+        ExitHost::unhook();
+        WorldBehind::unhook();
+        return false;
+    }
     render = ll::event::EventBus::getInstance().emplaceListener<ll::event::BeforeUIRenderEvent>(renderFrame);
-    return bool(render);
+    if (render) return true;
+    icons::disable();
+    ExitHost::unhook();
+    WorldBehind::unhook();
+    return false;
 }
 void leave() {
     std::lock_guard lock(guard);
-    owned = nullptr;
-    modal.reset();
+    retire();
     win = {};
     state = {};
+    icons::refresh();
 }
 void disable() {
     if (render) {
         ll::event::EventBus::getInstance().removeListener(render);
         render.reset();
+        icons::disable();
+        ExitHost::unhook();
+        WorldBehind::unhook();
     }
-    WorldBehind::unhook();
     leave();
 }
 void open(uint32_t session) {
@@ -667,7 +750,10 @@ bool mouse(ll::event::MouseInputEvent& e) {
     }
     e.cancel();
     if (btn == MouseAction::ActionWheel) {
-        if (win.finish())
+        if (win.hit(0, 36, 132, 247)) {
+            win.offset = std::clamp(win.offset + (e.buttonData() > 0 ? -1 : 1), 0,
+                                    std::max(0, int(win.nav.size()) - navRows));
+        } else if (win.finish())
             win.scroll = std::clamp(win.scroll + (e.buttonData() > 0 ? -2 : 2), 0,
                                     std::max(0, int(win.fieldsHere().size()) - rows));
     } else if (btn == MouseAction::ActionLeft || btn == MouseAction::ActionRight) {

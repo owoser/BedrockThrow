@@ -1,0 +1,201 @@
+#AOCI-CODE-VOLUME: 1
+
+===E:/code/LL3/Plugins/Game/BedrockThrow/===
+.clang-format[FC3T]: F:指定 LLVM 风格、四格缩进、115 列与左靠指针排版 | R:- | A:- | S:不自动重排头文件
+.gitattributes[FV5T]: F:为自动识别的文本固定 LF 检出，稳定跨平台基线指纹 | R:code:AGENTS.md | A:- | S:文本按原始字节校验
+.gitignore[FV6T]: F:隔离构建目录、宿主设置、本机素材与凭据，放行项目正式认知卷 | R:code:docs/REPOSITORY.md | A:- | S:隐藏正式卷会使 scan 无法建基线，运行资产由内层忽略规则过滤
+AGENTS.md[SW7S]: F:约定仓库级认知的完整读取、压缩后重载、自评、维护与冲突恢复边界 | R:- | A:aoci_rules,aoci_overview,aoci_maintain,aoci_update_entry | S:压缩后必须用新事件重载，语义由宿主依据绑定证据创作，批次不可裁剪
+LICENSE[SG6M]: F:提供双端代码、测试与项目脚本所采用的 GNU GPL 第三版完整条款 | R:code:THIRD_PARTY_NOTICES.md | A:GPL-3.0-only | S:独立 SDK 和资源各有许可
+README.md[SG7T]: F:介绍四件道具操作、免伤规则、双端安装、存档配置、菜单扩展入口和构建验证 | R:code:docs/TESTING.md,code:scripts/build.ps1,code:docs/SDK.md | A:Alt+B | S:本地由房主内置服结算，独立服要求双端同版；合并世界包时保留其他模组条目
+THIRD_PARTY_NOTICES.md[SV7T]: F:声明代码、SDK 与原创美术的分层许可，登记 CC0 音源、用途和试听重建步骤 | R:code:LICENSE,code:sdk/LICENSE,code:LICENSES/CC-BY-4.0.txt,code:scripts/foley.py | A:- | S:音频源文件用于复现，安装包只含处理后的音效与事件表
+version.lua[FV7T]: F:集中声明本轮双端构建版本号 | R:code:xmake.lua | A:BT_VERSION | S:需与两包清单同步
+xmake.lua[FV8T]: F:选择两端目标、锁定加载器与编译工具链，构建动态库并生成模组清单 | R:code:version.lua,code:scripts/build.ps1 | A:target_type,BedrockThrow | S:两端都编入运行时和服务端核心，仅客户端追加界面源码与系统库
+
+===E:/code/LL3/Plugins/Game/BedrockThrow/LICENSES/===
+CC-BY-4.0.txt[SG5S]: F:收录文档与自制美术再分发及署名所依据的知识共享许可正文 | R:code:THIRD_PARTY_NOTICES.md | A:CC-BY-4.0 | S:-
+
+===E:/code/LL3/Plugins/Game/BedrockThrow/assets/blockbench/lighter/===
+lighter.bbmodel[FU4T]: F:独立预览打火机盖、滚轮、火花与灯芯的点火配合 | R:code:scripts/bottle.py | A:bedrock_throw.lighter | S:左手道具不占副手栏
+
+===E:/code/LL3/Plugins/Game/BedrockThrow/assets/blockbench/m18_smoke/===
+m18_smoke.bbmodel[FU5T]: F:保存烟雾弹分层罐体、握片和独立插销圆环的可编辑工程 | R:code:scripts/build_items.py,code:tests/check_items.py | A:bedrock_throw.m18_smoke | S:最宽切片前后两面都部分外露
+player.animation.json[FU5L]: F:为烟雾弹配对两个视角的原生手臂与罐体拔销、抛出轨道 | R:code:scripts/build_poses.py | A:first_person_player,first_person_item,third_person_player,third_person_item | S:同视角两轨需在对应附件预览模式下同时播放
+
+===E:/code/LL3/Plugins/Game/BedrockThrow/assets/blockbench/m67_frag/===
+m67_frag.bbmodel[FU6T]: F:保存 M67 破片弹的分片外壳、引信组件、拉环与八段动作样件 | R:code:tests/check_shell.py,code:docs/MODELING.md | A:bedrock_throw.m67_frag | S:减面时要保留活动件移开后可见的表面
+player.animation.json[FU5L]: F:提供 M67 第一和第三人称 1.52 秒双手与附件组合预览 | R:code:scripts/build_poses.py | A:bt_grip,safety_pin,spoon | S:-
+
+===E:/code/LL3/Plugins/Game/BedrockThrow/assets/blockbench/m84_flash/===
+m84_flash.bbmodel[FU6T]: F:保存 M84 孔带、棱柱壳体与活动保险组件的 Blockbench 工程 | R:code:scripts/build_items.py,code:tests/check_items.py | A:bedrock_throw.m84_flash | S:七层中心条的两侧台阶不能作为内面删除
+player.animation.json[FU5L]: F:用玩家双臂配合 M84 握点、插销、握片与弹体的双视角抛投预览 | R:code:scripts/build_poses.py | A:rightArm,leftArm,bt_grip | S:-
+
+===E:/code/LL3/Plugins/Game/BedrockThrow/assets/blockbench/molotov/===
+molotov.bbmodel[FU6T]: F:在可编辑瓶体中组织玻璃、液面、内外布条、分层火焰和打火机骨骼 | R:code:scripts/bottle.py,code:docs/MODELING.md | A:ignite,burn_hold | S:透明玻璃内的布条穿入液面，不能按封闭实心外壳减面
+player.animation.json[FU6L]: F:为燃烧瓶组合点火抛投与两秒持火循环，联动左右手、打火机、火舌和波峰 | R:code:scripts/bottle.py,code:scripts/build_poses.py | A:first_person_item_burn,third_person_item_burn | S:循环采样模拟行走，游戏内液面由实时惯性驱动
+
+===E:/code/LL3/Plugins/Game/BedrockThrow/behavior_pack/entities/===
+m18_flight.json[FB5T]: F:声明无重力且不可推动的烟雾弹飞行载体，以单次计时事件清理残留 | R:code:src-runtime/Game.cpp | A:bedrock_throw:m18_flight | S:12 秒清理计时与放烟时机独立
+m67_flight.json[FB5T]: F:提供免伤、零碰撞盒的 M67 显示实体并配置超时移除 | R:code:src-runtime/Game.cpp | A:bedrock_throw:m67_flight | S:引信和反弹由权威逻辑计算
+m84_flight.json[FB5T]: F:让闪光弹轨迹有可同步的实体，禁用原版重力、受伤和推动 | R:code:src-runtime/Game.cpp | A:bedrock_throw:m84_flight | S:超时事件只移除载体
+molotov_flight.json[FB5T]: F:为飞行燃烧瓶提供零体积显示载体及超时回收事件 | R:code:src-client/core/Client.cpp,code:src-runtime/Game.cpp | A:bedrock_throw:molotov_flight | S:客户端按实体类型跟踪移动光，不由实体自身产生火区
+
+===E:/code/LL3/Plugins/Game/BedrockThrow/behavior_pack/items/===
+m18_smoke.json[FB4T]: F:把可堆叠八枚的 M18 烟雾弹放入装备栏并绑定图标和译名 | R:code:resource_pack/textures/item_texture.json | A:bedrock_throw:m18_smoke | S:-
+m67_frag.json[FB4T]: F:注册 M67 破片手榴弹的装备类别、手持标记、图标和八枚堆叠上限 | R:code:resource_pack/textures/item_texture.json | A:bedrock_throw:m67_frag | S:-
+m84_flash.json[FB4T]: F:定义闪光震撼弹的手持物品、显示名与默认纹理键，单格上限八枚 | R:code:resource_pack/textures/item_texture.json | A:bedrock_throw:m84_flash | S:-
+molotov.json[FB4T]: F:注册装备类燃烧瓶及物品图集引用，允许八瓶叠放 | R:code:resource_pack/textures/item_texture.json | A:bedrock_throw:molotov | S:-
+
+===E:/code/LL3/Plugins/Game/BedrockThrow/behavior_pack/===
+manifest.json[FV7T]: F:注册四件投掷物的数据模块并声明依赖资源包 | R:code:resource_pack/manifest.json | A:BedrockThrow Items | S:依赖版本须与资源包一致
+
+===E:/code/LL3/Plugins/Game/BedrockThrow/behavior_pack/recipes/===
+m18_smoke.json[FB4T]: F:铁锭解锁营火与白染料参与的无序烟雾弹配方 | R:- | A:bedrock_throw:m18_smoke | S:-
+m67_frag.json[FB4T]: F:在工作台用铁锭、火药和燧石合成一枚破片弹 | R:- | A:bedrock_throw:m67_frag | S:-
+m84_flash.json[FB4T]: F:以铁锭、荧石粉和红石无序合成闪光弹 | R:- | A:bedrock_throw:m84_flash | S:-
+molotov.json[FB4T]: F:取得玻璃瓶后解锁煤与线参与的燃烧瓶配方 | R:- | A:bedrock_throw:molotov | S:-
+
+===E:/code/LL3/Plugins/Game/BedrockThrow/docs/===
+ARCHITECTURE.md[SG7S]: F:说明双端编译边界、内置服务端、资源归属及可选桥接 | R:code:src-server/core/Server.cpp | A:- | S:远程客户端只消费权威结果，服务端跳过客户端世界
+MODELING.md[SU7S]: F:规定模型生成顺序、握持骨骼、轻量化、双手动作与取消验收 | R:code:resource_pack/animations/item.animation.json | A:- | S:预览采样与游戏连续时钟分离，打火机配准左手但属于主手附件
+PROGRESS.md[SW5T]: F:跟踪单仓决策、内置服实现、各版变化与未交付里程碑 | R:code:docs/TESTING.md | A:- | S:客户端菜单注册已落地，服务端附属注册尚属规划
+PROTOCOL.md[SN7T]: F:记录版本通道、握手方向、动作同步和会话约束 | R:code:src-common/protocol/Hello.h,code:src-common/protocol/BottlePose.h | A:hello,bottle | S:四件物品共用动作包，房主与独立服的握手超时处理不同
+REPOSITORY.md[SV6T]: F:定义公开单仓边界、分层许可、认知资产与版本交付规则 | R:code:THIRD_PARTY_NOTICES.md | A:- | S:构建和公开 SDK 同源，运行资产不得随正式卷提交
+SDK.md[SE7S]: F:解释客户端菜单函数表发现、附属生命周期及后续宿主设计 | R:code:sdk/include/bedrock_throw_client_api.h,code:sdk/examples/menu.c | A:GetBedrockThrowClientApi | S:先验证版本和结构大小，后续设计草案不代表已有导出
+TECHNICAL_SPEC.md[SB7S]: F:界定平台、投掷状态、计时判定、异常处理和内置效果 | R:code:docs/PROTOCOL.md | A:- | S:松键即时报告，温雷和蓄力可并行
+TESTING.md[SQ7S]: F:分版记录离线、模型、诊断和交付包验收矩阵 | R:code:docs/PROGRESS.md | A:- | S:本地创造存档实测不能证明独立服联调通过
+
+===E:/code/LL3/Plugins/Game/BedrockThrow/resource_pack/animations/===
+bedrock_throw_m67_frag.animation.json[FU5L]: F:保存破片弹待机、拔销、蓄力、出手至落地的分段关键帧 | R:- | A:animation.bedrock_throw.m67_frag.pull_pin | S:拔销同时驱动外壳、圆环和插销
+hold.animation.json[FU8L]: F:按主手物品及动作时钟分配玩家双臂姿势、空手和呼吸动画 | R:code:resource_pack/animations/item.animation.json | A:animation.player.holding | S:覆盖原生玩家动画入口，必须保留非投掷物分支
+item.animation.json[FU8L]: F:编排两种视角下握点、握片、液体及飞行火苗运动 | R:code:resource_pack/animations/hold.animation.json | A:animation.bedrock_throw.lever,animation.bedrock_throw.molotov.air | S:附件姿势由玩家时钟传入，火苗保持独立运动
+
+===E:/code/LL3/Plugins/Game/BedrockThrow/resource_pack/attachables/===
+bedrock_throw_m18_smoke.json[FU5T]: F:将烟雾弹模型接入双视角动作和握片控制 | R:code:resource_pack/animations/item.animation.json | A:bedrock_throw:m18_smoke | S:从持有者读取圆环角和动作时钟
+bedrock_throw_m67_frag.json[FU6T]: F:绑定破片弹手持几何、实体纹理与拔销姿势 | R:code:resource_pack/animations/item.animation.json | A:bedrock_throw:m67_frag | S:使用无道具后缀的第一和第三人称动画
+bedrock_throw_m84_flash.json[FU5T]: F:选择闪光弹专属视角姿势并叠加公共握片动画 | R:code:resource_pack/animations/item.animation.json | A:bedrock_throw:m84_flash | S:-
+bedrock_throw_molotov.json[FU6T]: F:组合燃烧瓶玻璃、发光材质和持握动态 | R:code:resource_pack/animations/item.animation.json | A:bedrock_throw:molotov | S:玻璃使用透明混合材质
+
+===E:/code/LL3/Plugins/Game/BedrockThrow/resource_pack/entity/===
+m18_flight.entity.json[FU4T]: F:用烟雾弹默认纹理显示空中弹体 | R:- | A:bedrock_throw:m18_flight | S:-
+m67_flight.entity.json[FU5T]: F:按零点三九五比例绘制破片弹独立飞行几何 | R:- | A:bedrock_throw:m67_flight | S:-
+m84_flight.entity.json[FU4T]: F:将闪光弹飞行实体映射至弹身贴图和通用渲染控制器 | R:- | A:bedrock_throw:m84_flight | S:-
+molotov_flight.entity.json[FU5T]: F:为飞行瓶启用透明玻璃与空中火焰循环 | R:code:resource_pack/animations/item.animation.json | A:bedrock_throw:molotov_flight | S:使用燃烧瓶专用渲染控制器
+
+===E:/code/LL3/Plugins/Game/BedrockThrow/resource_pack/===
+manifest.json[FV7T]: F:声明投掷物资源模块身份和最低引擎版本 | R:code:behavior_pack/manifest.json | A:BedrockThrow Resources | S:行为包按头部 UUID 引用
+
+===E:/code/LL3/Plugins/Game/BedrockThrow/resource_pack/models/entity/===
+bedrock_throw_m18_flight.geo.json[FU4T]: F:保留烟雾罐三十七块外壳和顶部组件供飞行显示 | R:code:resource_pack/entity/m18_flight.entity.json | A:geometry.bedrock_throw.m18_flight | S:移除保险组件
+bedrock_throw_m18_smoke.geo.json[FU5T]: F:以罐身、四块握片和八段拉环构成手持烟雾弹 | R:code:docs/MODELING.md | A:geometry.bedrock_throw.m18_smoke | S:中心切片前后面可见
+bedrock_throw_m67_flight.geo.json[FU5T]: F:用分层球壳和顶盖表现出手后的破片弹 | R:code:resource_pack/entity/m67_flight.entity.json | A:geometry.bedrock_throw.m67_flight | S:不携带握片和拉环
+bedrock_throw_m67_frag.geo.json[FU6T]: F:定义破片弹握点下的球壳、五块握片和活动保险组件 | R:code:resource_pack/animations/item.animation.json | A:geometry.bedrock_throw.m67_frag | S:拔销和圆环使用不同骨骼
+bedrock_throw_m84_flash.geo.json[FU6T]: F:组合闪光弹分片筒体、顶盖与可动拉环 | R:code:docs/MODELING.md | A:geometry.bedrock_throw.m84_flash | S:南北可见面不能按内部遮挡裁掉
+bedrock_throw_m84_flight.geo.json[FU5T]: F:为闪光弹飞行保留四十三块壳体和引信外形 | R:code:resource_pack/entity/m84_flight.entity.json | A:geometry.bedrock_throw.m84_flight | S:与手持筒体同步修复缺面
+bedrock_throw_molotov.geo.json[FU7T]: F:划分瓶身玻璃、双向液浪、瓶内布条、多层焰芯和打火机活动部件 | R:code:resource_pack/animations/item.animation.json | A:geometry.bedrock_throw.molotov | S:左手打火机与瓶体共用附件，保留独立根节点
+bedrock_throw_molotov_flight.geo.json[FU5T]: F:携带玻璃、液面、布条和余烬骨骼绘制飞行瓶 | R:code:resource_pack/entity/molotov_flight.entity.json | A:geometry.bedrock_throw.molotov_flight | S:去掉打火机与熄灭残烟
+
+===E:/code/LL3/Plugins/Game/BedrockThrow/resource_pack/particles/===
+cinder.particle.json[FU3T]: F:生成快速上浮淡出的橙色细小火星 | R:- | A:bedrock_throw:cinder | S:-
+drip.particle.json[FU4T]: F:以向下加速度模拟短暂滴落的窄火苗 | R:- | A:bedrock_throw:drip | S:-
+flame.particle.json[FU5T]: F:用主火焰图集和随机宽度绘制直立火舌 | R:- | A:bedrock_throw:flame | S:-
+flame_alt.particle.json[FU4T]: F:切换备用火焰图集并降低火舌高度形成变化 | R:- | A:bedrock_throw:flame_alt | S:-
+flame_low.particle.json[FU4T]: F:以扁矮火苗表现低处燃烧 | R:- | A:bedrock_throw:flame_low | S:-
+flash.particle.json[FU4T]: F:绘制迅速扩张并消隐的暖白闪光 | R:- | A:bedrock_throw:flash | S:-
+lick.particle.json[FU3T]: F:沿竖轴朝向镜头显示细长焰尖 | R:- | A:bedrock_throw:lick | S:-
+pool.particle.json[FU5T]: F:以方形火池图集覆盖燃烧表面 | R:- | A:bedrock_throw:pool | S:固定在发射器水平面
+shards.particle.json[FU4T]: F:使瓶体碎片高速散射后加速下坠 | R:- | A:bedrock_throw:shards | S:-
+smoke_green.particle.json[FU3T]: F:用柔边绿色粒子模拟逐渐上浮的烟团 | R:- | A:bedrock_throw:smoke_green | S:-
+smoke_purple.particle.json[FU3T]: F:在一点七秒内扩散并淡化紫色烟雾 | R:- | A:bedrock_throw:smoke_purple | S:-
+smoke_red.particle.json[FU3T]: F:按粒龄放大暗红色烟团并降低透明度 | R:- | A:bedrock_throw:smoke_red | S:-
+smoke_white.particle.json[FU4T]: F:以柔边粒子生成上浮扩散的白烟 | R:code:scripts/build_effects.py | A:bedrock_throw:smoke_white | S:-
+soot.particle.json[FU3T]: F:用小幅上升的柔边贴片表现烟灰 | R:- | A:bedrock_throw:soot | S:-
+splash.particle.json[FU4T]: F:让飞溅火滴播放备用火焰序列并受重力下落 | R:code:scripts/fire_art.py | A:bedrock_throw:splash | S:-
+steam.particle.json[FU3T]: F:通过迅速上升的小团粒子显示蒸汽 | R:- | A:bedrock_throw:steam | S:-
+tip.particle.json[FU3T]: F:播放窄高的火焰顶端帧序列 | R:- | A:bedrock_throw:tip | S:-
+wall_x.particle.json[FU4T]: F:将流火图集沿法线为横轴的墙面铺开 | R:code:scripts/fire_art.py | A:bedrock_throw:wall_x | S:贴片固定在 YZ 面
+wall_z.particle.json[FU4T]: F:显示纵轴朝向墙面的下流火焰 | R:code:scripts/fire_art.py | A:bedrock_throw:wall_z | S:使用 XY 平面而非跟随镜头
+
+===E:/code/LL3/Plugins/Game/BedrockThrow/resource_pack/render_controllers/===
+bedrock_throw.render_controllers.json[FU5T]: F:按实体提供的默认几何、材质和纹理渲染通用弹体 | R:- | A:controller.render.bedrock_throw | S:-
+molotov.json[FU6T]: F:按瓶体骨骼分派玻璃透明层和火苗火星材质 | R:code:resource_pack/attachables/bedrock_throw_molotov.json | A:controller.render.bedrock_throw.molotov | S:残烟与飘焰也走透明层
+player_arms.json[FU8T]: F:控制原皮肤双臂与袖套在投掷动作中的第一视角可见性 | R:code:resource_pack/animations/hold.animation.json | A:controller.render.player.first_person | S:左手按时钟短暂显示，保留地图、空手与副手原生条件
+
+===E:/code/LL3/Plugins/Game/BedrockThrow/resource_pack/sounds/===
+sound_definitions.json[FM6M]: F:把取出、机械动作、碰撞和效果事件映射到资源包声音变体 | R:code:scripts/build_effects.py,code:scripts/foley.py | A:bedrock_throw.draw_frag,bedrock_throw.ring | S:耳鸣由合成步骤追加
+
+===E:/code/LL3/Plugins/Game/BedrockThrow/resource_pack/texts/===
+en_US.lang[FL4T]: F:提供道具、飞行实体与死亡归因的英文文本 | R:code:resource_pack/texts/languages.json | A:death.attack.bedrock_throw.impact.player | S:保留受害者和投掷者占位符
+languages.json[FL4T]: F:声明资源包加载美式英语和简体中文 | R:code:resource_pack/texts/en_US.lang,code:resource_pack/texts/zh_CN.lang | A:en_US,zh_CN | S:-
+zh_CN.lang[FL5T]: F:本地化四件物品与飞行实体并区分自伤和他人击杀 | R:code:resource_pack/texts/languages.json | A:death.attack.bedrock_throw.impact.self | S:-
+
+===E:/code/LL3/Plugins/Game/BedrockThrow/resource_pack/textures/===
+item_texture.json[FU6T]: F:为四种热栏图标登记物品图集键及实际纹理路径 | R:code:scripts/build_items.py | A:atlas.items | S:-
+
+===E:/code/LL3/Plugins/Game/BedrockThrow/scripts/===
+bottle.py[XU7M]: F:构造玻璃瓶与打火机骨架、液浪、火焰和双手点火预览 | R:code:scripts/build_items.py | A:model,action,motion,configure | S:第三人称左掌轨迹需换算到右手握点，燃烧预览单独循环
+build.ps1[OV7T]: F:切换双端目标进行 Windows 发布构建并调用打包脚本 | R:code:scripts/package.ps1 | A:Side,OutputRoot | S:双端版本不匹配时中断
+build_effects.py[XU6T]: F:生成烟雾等粒子、整合火焰与拟音并编码耳鸣音频 | R:code:scripts/fire_art.py,code:scripts/foley.py | A:main | S:单独生成的耳鸣需合并到声音事件表
+build_items.py[XU8M]: F:生成扩展道具工程、图标、几何、配方与资源绑定 | R:code:scripts/bottle.py,code:scripts/build_poses.py | A:main,export | S:保留原始破片弹工程，抠图边缘只取不透明邻色
+build_poses.py[XU8S]: F:合并玩家手臂、物品姿势及原生动作，重建其他道具轨道 | R:code:scripts/build_items.py | A:- | S:呼吸位移上移到父骨骼一次，隐藏副手表现时保留库存
+fire_art.py[XU6S]: F:绘制火焰、流火与火池图集并生成帧动画和碎片粒子 | R:code:scripts/build_effects.py | A:build,atlas,effect | S:墙面和水平面需分别指定朝向
+foley.py[XU7M]: F:解码、变速、混合音源生成声音变体与试听合集 | R:code:THIRD_PARTY_NOTICES.md,code:scripts/build_effects.py | A:build,audition,preview | S:直接执行进入试听流程
+join-lab.mjs[OQ6T]: F:通过本地控制通道加入隔离服并处理资源确认按钮 | R:- | A:- | S:验证目标地址和端口，已有其他连接时拒绝接管，超时关闭连接
+package.ps1[OV8T]: F:校验两端版本和资源依赖，按白名单归档并比对包内哈希 | R:code:scripts/build.ps1 | A:OutputRoot | S:临时归档验证后才替换交付件
+
+===E:/code/LL3/Plugins/Game/BedrockThrow/sdk/===
+LICENSE[SE5T]: F:授予 SDK 使用、修改与再分发权限并声明免责 | R:code:docs/SDK.md | A:MIT | S:副本需保留版权和许可声明
+
+===E:/code/LL3/Plugins/Game/BedrockThrow/sdk/examples/===
+menu.c[LE5T]: F:演示动态查询客户端函数表并挂接雪球菜单项 | R:code:sdk/include/bedrock_throw_client_api.h | A:bt_menu_load,bt_menu_unload | S:菜单注册失败回滚展示注册，卸载时逆序清理
+
+===E:/code/LL3/Plugins/Game/BedrockThrow/sdk/include/===
+bedrock_throw_client_api.h[LE8T]: F:定义物品展示注册、图标查询刷新和菜单扩展的版本化 C 函数表 | R:code:src-client/ui/ItemIcons.cpp | A:BtClientApi,GetBedrockThrowClientApiFn | S:跨模块调用前校验结构长度和接口版本
+
+===E:/code/LL3/Plugins/Game/BedrockThrow/src-client/core/===
+Audio.cpp[IU7T]: F:接收声音队列并按维度、会话、本机混音与材质设置播放空间音效 | R:code:src-common/protocol/SoundEvent.h,code:src-common/state/Audio.h | A:play,tick,clear | S:网络入队与玩家线程消费隔离
+Audio.h[IU5T]: F:公开本机混音读写、即时播放及声音队列生命周期 | R:code:src-client/core/Audio.cpp | A:apply,current,tick,play,clear | S:-
+Client.cpp[EU9L]: F:启动客户端与内置服，协调输入捕获、握手、切槽延迟、逐帧姿势和移动光源 | R:code:src-client/ui/Overlay.h,code:src-client/core/FireView.h,code:src-common/protocol/BottlePose.h | A:bt::Client | S:仅在聚焦且可操作的世界捕获投掷，冷却与动作复位共同约束下次按键
+FireView.cpp[IU8M]: F:按会话和维度消费火区快照，渲染地表效果并合并动态灯 | R:code:src-common/protocol/FireArea.h,code:src-client/core/FireView.h | A:tick,clear | S:仅在客户端已加载区域处理空气和自身灯位，同格亮度取最大值
+FireView.h[IU6T]: F:传递临时灯的坐标与亮度，声明火区更新和清理入口 | R:code:src-client/core/FireView.cpp | A:Lamp,tick,clear | S:-
+
+===E:/code/LL3/Plugins/Game/BedrockThrow/src-client/ui/===
+ItemIcons.cpp[IE8S]: F:解析资源包图集与物品覆盖项，缓存纹理并导出附属菜单注册表 | R:code:sdk/include/bedrock_throw_client_api.h,code:resource_pack/textures/item_texture.json | A:GetBedrockThrowClientApi | S:资源重建使图集失效，限制纹理根路径并拒绝目录穿越
+ItemIcons.h[IU6T]: F:向面板提供附属条目列表、物品绘制及缓存生命周期 | R:code:src-client/ui/ItemIcons.cpp | A:entries,draw,refresh,enable,disable | S:-
+Overlay.cpp[AU8L]: F:在游戏渲染上下文绘制规则、声音与火区面板，处理编辑、焦点及权限 | R:code:src-client/ui/ItemIcons.h,code:src-common/protocol/Settings.h | A:open,leave,receive,capturesInput | S:退出期间按场景身份继续遮蔽焦点宿主，避免过渡帧泄露原生界面
+Overlay.h[IU6T]: F:声明控制面板开关、设置回包与键鼠事件接口 | R:code:src-client/ui/Overlay.cpp | A:load,open,leave,key,mouse,capturesInput | S:-
+
+===E:/code/LL3/Plugins/Game/BedrockThrow/src-common/===
+MemoryOperators.cpp[RG7T]: F:启用加载器提供的原生内存操作符 | R:- | A:LL_MEMORY_OPERATORS | S:每个动态库只能编译一份
+
+===E:/code/LL3/Plugins/Game/BedrockThrow/src-common/config/===
+Rules.h[DC9S]: F:统一道具和飞行实体标识、规则字段、面板分组与预设值 | R:code:src-common/protocol/Settings.h | A:Kind,identify,Rules,preset | S:字段顺序关联双端序列化及面板索引，变更需同步
+
+===E:/code/LL3/Plugins/Game/BedrockThrow/src-common/protocol/===
+BottlePose.h[FN7T]: F:向客户端广播持有者、准备时长、道具种类和投掷或取消阶段 | R:code:src-client/core/Client.cpp | A:BottlePose | S:历史瓶子通道由四类共用，载荷固定三十二字节
+FireArea.h[FN8T]: F:编码火区创建、增量、快照与移除消息并验证寿命和格子集合 | R:code:src-common/state/Fire.h | A:FireArea | S:头部包含会话和维度，格数受扩散容量限制
+Hello.h[FN8T]: F:构造并检查双端问候包的标识、版本和操作方向 | R:code:docs/PROTOCOL.md | A:Hello | S:协议字节与通道完整版本各自校验
+Input.h[FN8T]: F:将会话、动作编号、按住时长、槽位和操作编码为投掷请求 | R:code:src-common/state/Action.h | A:Input,Request,Op,millis | S:请求固定十二字节，计时使用单调时钟
+Settings.h[FN8T]: F:定义规则编辑、预设导入导出和带权限的状态回复 | R:code:src-common/config/Rules.h | A:Change,Settings,EditOp,Reply | S:修改携带会话和修订号以识别过期编辑
+SoundEvent.h[FN7T]: F:封装空间音效位置、音量音调与会话维度并校验数值范围 | R:code:src-common/state/Audio.h | A:SoundEvent | S:拒绝无效音色、非有限坐标与越界增益
+
+===E:/code/LL3/Plugins/Game/BedrockThrow/src-common/state/===
+Action.h[DB8T]: F:处理准备、温雷期限、松键锁定和蓄力速度换算 | R:code:src-common/protocol/Input.h | A:Action,prepareTicks,fuseTicks | S:客户端上报时长以实际经过时间为上限
+Audio.h[DU7T]: F:维护音色到事件和声道的映射、默认混音与碰撞材质分类 | R:code:resource_pack/sounds/sound_definitions.json | A:Cue,Mix,defaults,surface | S:音色顺序与事件表对齐，近身掠过可独立关闭
+Bottle.h[KU7T]: F:根据按住时间调整点火姿势，用速度和视角变化驱动液体摆动 | R:code:src-common/protocol/BottlePose.h | A:bottleReady,bottlePose,Slosh | S:短按提前就绪时压缩剩余点火段
+Fire.h[KB8S]: F:从命中面采样邻格并扩散地面、墙面及滴落火区 | R:code:src-common/config/Rules.h,code:src-common/protocol/FireArea.h | A:Cell,Pos,spread | S:单格六字节，区域容量二百五十六，滴落由规则控制
+FirePrefs.h[FC5T]: F:将本机火区特效开关、亮度和质量打包成偏好位域 | R:code:src-client/core/FireView.cpp | A:defaults,brightness,quality | S:亮度和质量分别从第十七与二十一位开始读取
+Presentation.h[KU8T]: F:约束世界输入，计算显示时钟、收回时长、点火亮度和投出复位延迟 | R:code:src-client/core/Client.cpp,code:src-runtime/Game.cpp | A:inWorldInput,recoveryDelay,returnDuration,bottleLight,poseTime | S:挥臂三百毫秒后保留二百二十毫秒复位，冷却只能延长保护
+RingSwing.h[KU6T]: F:把横向速度变化、转身和步伐转换成拉环阻尼摆动 | R:code:src-common/state/Presentation.h | A:RingSwing | S:每刻四个子步，进入拔销阶段或收到非有限输入时清空
+
+===E:/code/LL3/Plugins/Game/BedrockThrow/src-runtime/===
+Effects.cpp[DB9L]: F:结算破片、闪光、烟云和火区，维护耳鸣、余火与死亡归因 | R:code:src-common/state/Fire.h,code:src-runtime/Foley.h,code:src-runtime/Effects.h | A:trigger,tick,installMessages,clear | S:死亡提示只匹配权威受害者和对应伤害来源，区分手中爆炸、自伤和他人投出
+Effects.h[DB7T]: F:定义投掷效果载荷及命中、潮湿检测、标记与持续效果入口 | R:code:src-runtime/Effects.cpp | A:Payload,trigger,marker,wet,tick,clear | S:触发时传入命中面供火区展开
+Foley.cpp[IN7T]: F:按会话向指定玩家或同维度范围内听者传递空间音效 | R:code:src-common/protocol/SoundEvent.h,code:src-runtime/Panel.h | A:send,emit | S:距离达到十二格后爆炸切换远声，未握手者跳过
+Foley.h[IN5T]: F:暴露单人播放和区域广播的音色、增益与音高参数 | R:code:src-runtime/Foley.cpp | A:send,emit | S:-
+Game.cpp[AB9L]: F:管理权威持有状态、蓄力和取消，推进抛射碰撞、反弹、落地与效果结算 | R:code:src-common/state/Action.h,code:src-runtime/Effects.h,code:src-runtime/Foley.h | A:input,leave,step,clear | S:后续输入必须匹配动作号和槽位，已启动引信的道具需单独处理，燃烧瓶保留碰撞面
+Game.h[AB7T]: F:约定按会话提交带时间输入及按世界推进和清理游戏状态 | R:code:src-runtime/Game.cpp | A:TimedInput,input,leave,step,clear | S:-
+Panel.cpp[PC8S]: F:加载迁移世界规则，处理编辑权限、修订冲突、预设文件和结果广播 | R:code:src-common/config/Rules.h,code:src-common/protocol/Settings.h | A:enter,editor,update,sync,protectedTester | S:远程写入需启用编辑并具管理员权限，测试保护限定创造编辑者会话
+Panel.h[AC7T]: F:向运行时提供当前规则、编辑者判定、会话查询与配置同步入口 | R:code:src-runtime/Panel.cpp,code:src-server/core/Server.cpp | A:current,sessionOf,update,sync,forget | S:会话查询由服务端核心实现
+
+===E:/code/LL3/Plugins/Game/BedrockThrow/src-server/core/===
+Server.cpp[EN9M]: F:建立玩家挑战会话，接收输入与设置请求，在权威世界逐刻消费并管理离线清理 | R:code:src-runtime/Game.h,code:src-runtime/Panel.h,code:src-common/protocol/Hello.h | A:bt::Server,startIntegrated,stopIntegrated | S:独立服注册原生模组，客户端构建提供内置服入口，忽略客户端世界和未通过挑战的请求

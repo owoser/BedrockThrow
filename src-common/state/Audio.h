@@ -8,7 +8,7 @@
 namespace bt::audio {
 enum Channel { Master, Gear, Mechanism, Throw, Contact, Blast, Smoke, Fire, Motion, FlyBy, Materials, Count };
 using Mix = std::array<int, Count>;
-constexpr Mix defaults{100, 70, 85, 80, 85, 100, 65, 60, 35, 1, 1};
+constexpr Mix defaults{100, 20, 20, 20, 20, 100, 65, 60, 20, 1, 1};
 enum class Cue : uint32_t {
     DrawFrag,
     DrawSmoke,
@@ -60,17 +60,17 @@ struct Entry {
     Channel category;
 };
 inline constexpr Entry bank[] = {
-    {"draw_frag", Gear}, {"draw_smoke", Gear},  {"draw_flash", Gear},  {"draw_bottle", Gear},
-    {"stow_frag", Gear}, {"stow_smoke", Gear},  {"stow_flash", Gear},  {"stow_bottle", Gear},
-    {"pull", Mechanism}, {"insert", Mechanism}, {"lever", Mechanism},  {"tink", Mechanism},
-    {"jingle", Motion},  {"slosh", Motion},     {"sleeve", Throw},     {"toss", Throw},
-    {"swing", Throw},    {"pass", Throw},       {"stone", Contact},    {"metal", Contact},
-    {"wood", Contact},   {"soft", Contact},     {"bounce", Contact},   {"roll", Contact},
-    {"splash", Contact}, {"blast", Blast},      {"distant", Blast},    {"bang", Blast},
-    {"ring", Blast},     {"vent", Smoke},       {"hiss", Smoke},       {"glass", Contact},
-    {"pour", Contact},   {"spread", Fire},      {"fire", Fire},        {"out", Fire},
-    {"blow", Fire},      {"open", Mechanism},   {"strike", Mechanism}, {"spark", Mechanism},
-    {"ignite", Fire},    {"close", Mechanism},  {"crackle", Fire}};
+    {"draw_frag", Gear},   {"draw_smoke", Gear},  {"draw_flash", Gear},  {"draw_bottle", Gear},
+    {"stow_frag", Gear},   {"stow_smoke", Gear},  {"stow_flash", Gear},  {"stow_bottle", Gear},
+    {"pull", Mechanism},   {"insert", Mechanism}, {"lever", Mechanism},  {"tink", Mechanism},
+    {"jingle", Motion},    {"slosh", Motion},     {"sleeve", Throw},     {"toss", Throw},
+    {"swing", Throw},      {"pass", Throw},       {"stone", Contact},    {"metal", Contact},
+    {"wood", Contact},     {"soft", Contact},     {"bounce", Contact},   {"roll", Contact},
+    {"splash", Contact},   {"blast", Blast},      {"distant", Blast},    {"bang", Blast},
+    {"ring", Blast},       {"vent", Smoke},       {"hiss", Smoke},       {"glass", Contact},
+    {"pour", Contact},     {"spread", Fire},      {"fire", Fire},        {"out", Fire},
+    {"blow", Fire},        {"open", Mechanism},   {"strike", Mechanism}, {"spark", Mechanism},
+    {"ignite", Mechanism}, {"close", Mechanism},  {"crackle", Fire}};
 static_assert(std::size(bank) == unsigned(Cue::Count));
 inline Cue surface(std::string_view block) {
     auto has = [&](std::string_view key) { return block.find(key) != std::string_view::npos; };

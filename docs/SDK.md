@@ -2,7 +2,23 @@
 
 [项目首页](../README.md) · [网络协议](PROTOCOL.md) · [仓库与许可](REPOSITORY.md)
 
-以下为 v1 接口设计，尚未冻结符号表和结构布局。头文件、示例、测试与双端实现同仓维护。第三方只需安装对应端模组并编译自己的扩展。
+## 0.2.5 可用的客户端菜单接口
+
+从 `BedrockThrow.dll` 取出 `GetBedrockThrowClientApi` 并调用，检查 `api_version == 1` 和 `struct_size` 后再使用函数表。参考 [C 头文件](../sdk/include/bedrock_throw_client_api.h) 与[雪球条目示例](../sdk/examples/menu.c)。示例展示挂接函数，编写 LeviLamina 附属时还需提供模组入口、清单和统一内存分配支持，声明对 BedrockThrow 的依赖，在启用时注册、停用前注销。所有调用都在客户端游戏线程执行。
+
+| 函数 | 行为 |
+| --- | --- |
+| `resolve_item_icon(id, path, capacity)` | 进入世界后可查询已有物品，无需预注册。成功时输出无扩展名的资源路径。建议给出 256 字节缓冲区，容量含结尾的零字节。 |
+| `register_presentation(id, key)` | 可选。传空指针或空串时读取物品默认图标。也可传当前资源包的图集键或 `textures/` 下的路径。 |
+| `register_menu_entry(id, name)` | 在四件内置道具下方插入条目，展示名称、图标和物品 ID。条目多时将鼠标放到左栏滚动。 |
+| `unregister_menu_entry(id)`、`unregister_presentation(id)` | 前者单独移除条目。后者注销已注册的表现，同时清理其菜单条目和图标缓存。 |
+| `refresh_item_icons()` | 使解析缓存失效。资源栈重建、退出世界也会自动失效。 |
+
+图标来自默认物品堆的图标键和变体帧，按当前资源栈查找 `textures/item_texture.json`。缺少图标时面板显示问号。解析到路径不保证对应纹理已成功加载。接口复制 UTF-8 输入，使用带命名空间的物品 ID，ID 和键各最多 127 字节，显示名最多 96 字节。表现和菜单分别最多 128 条。重复 ID 或尝试覆盖内置项返回 `BT_DUPLICATE`，其余错误码见头文件。附属负责管理自身的资源、投掷逻辑和参数，这套接口只处理图标和菜单展示。
+
+## 后续设计草案
+
+下文描述目标能力。除上列接口外，服务端注册表、规则托管、输入、HUD 和效果订阅尚未交付。
 
 ## 1. 文件与发现
 
@@ -86,7 +102,7 @@ static inline int bt_can_query(const BtServerApi *api) {
 | `set_input_enabled`、`cancel_local_throw` | 禁用新输入或撤回可取消的预测，不能删除已提交动作 |
 | `trigger_quick_throw` | 走普通请求和库存校验，不接受任意蓄力倍率 |
 | `set_flash_effect_scale` | 调整允许范围内的舒适表现，不修改规则时长和统计 |
-| `register_presentation`、`unregister_presentation` | 为定义绑定资源、动画和回退方案，资源缺失时按握手策略处理 |
+| `register_presentation`、`unregister_presentation` | 当前支持图标选择，将来可扩展动画与握手回退策略 |
 | `register_custom_effect_handler`、`unregister_custom_effect_handler` | 按定义和订阅句柄管理事件，卸载后不再回调 |
 
 首个测试附属建议做无伤害的彩色标记烟团，覆盖注册、生成、效果同步、视线查询和带活跃实例卸载。初版只承诺按定义注册表现和效果处理，通用底层渲染接口留待有实际扩展需求时评估。

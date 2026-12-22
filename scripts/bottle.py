@@ -136,7 +136,7 @@ def motion(flight=False):
     wind = '17' if flight else f'({x} * 1.4 + 11.0 + 8 * math.sin(q.life_time * 152) + 4 * math.sin(q.life_time * 287))'
     tilt = '0' if flight else 'math.sin(math.clamp((v.bt_pose ?? 0.0) * 280,0,180))'
     bones = {
-        'surface':dict(rotation=[z,0,f'math.clamp({x} - 6 * {tilt},-7,7)']),
+        'surface':dict(rotation=[f'1.2 * {z}',0,f'math.clamp(1.2 * ({x} - 6 * {tilt}),-8.4,8.4)']),
         'rag_tail':dict(rotation=[f'{z} * 1.6',0,f'{wind} + 3 * math.sin(q.life_time * 470)']),
         'wisp':dict(position=['0.32 * math.sin(q.life_time * 260)','1.6 + 1.2 * math.sin(q.life_time * 210)',0],
                     scale='0.57 + 0.4 * math.sin(q.life_time * 210 + 80)'),
@@ -152,8 +152,8 @@ def motion(flight=False):
                                     scale=f'math.sin(180 * {u})')
         if not flight:
             bones['wave_'+('back' if i else 'front')]=dict(
-                position=[0,f'0.05 + 0.014 * math.abs({x} + {z}) * math.sin(q.life_time * 650 + {i*180})',0],
-                rotation=[0,0,f'{.3 if i else -.3} * {x}'])
+                position=[0,f'0.05 + 0.0168 * math.abs({x} + {z}) * math.sin(q.life_time * 650 + {i*180})',0],
+                rotation=[0,0,f'{.36 if i else -.36} * {x}'])
     return dict(loop=True,bones=bones)
 
 
@@ -300,6 +300,11 @@ def burn_loop():
         def stretch(t):
             return [1+.12*wave(t,7+i),1+.16*wave(t,4+i,i*1.2)+.075*wave(t,7+i),1]
         result[name]=dict(rotation=track(turn),scale=track(stretch))
+    # Editor preview of the in-game liquid response to a sustained stride.
+    result['surface']=dict(rotation=track(lambda t:[4.2*wave(t,4),0,8.4*wave(t,2)]))
+    for sign,edge in ((-1,'front'),(1,'back')):
+        result['wave_'+edge]=dict(rotation=track(lambda t:[0,0,sign*2.52*wave(t,2)]),
+                                  position=track(lambda t:[0,.05+sign*.1176*wave(t,4),0]))
     result['rag_tail']=dict(rotation=track(lambda t:[0,0,3*wave(t,3)]))
     result['wisp']=dict(position=track(lambda t:[.3*wave(t,2),1.6+1.2*wave(t,1),0]),
                         scale=track(lambda t:[.57+.4*wave(t,1,1.4)]*3))
