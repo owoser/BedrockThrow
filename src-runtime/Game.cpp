@@ -7,6 +7,7 @@
 #include "protocol/BottlePose.h"
 #include "state/Action.h"
 #include "state/Bottle.h"
+#include "state/FlightPhysics.h"
 #include "state/Presentation.h"
 #include "ll/api/mod/NativeMod.h"
 #include "ll/api/service/Bedrock.h"
@@ -59,26 +60,30 @@ float physicsNumber(Json const& j, char const* key, float fallback) {
     float value = it->get<float>();
     return std::isfinite(value) ? value : fallback;
 }
-struct Physics {
-    float gravity = .045f;
-    float drag = 0.f;
-    float bounce = .45f;
-    float friction = .25f;
-    float speed = 1.f;
-};
-Physics physicsFor(pack::Item const& def) {
+using Physics = physics::Config;
+Physics physicsFor(pack::Item const& def, Rules const& rules) {
     Physics result;
-    if (def.kind == Smoke) result.bounce = .2175f;
     auto const& j = def.physics;
     result.gravity = std::clamp(physicsNumber(j, "gravity", result.gravity), 0.f, 1.f);
     result.drag = std::clamp(physicsNumber(j, "drag", result.drag), 0.f, 1.f);
-    result.bounce = std::clamp(physicsNumber(j, "bounce", result.bounce), 0.f, 2.f);
-    result.friction = std::clamp(physicsNumber(j, "friction", result.friction), 0.f, 1.f);
     result.speed = std::clamp(physicsNumber(j, "speed", result.speed), .1f, 4.f);
-    return result;
+    result.bounce = std::clamp(rules[rule::bounce], 0.f, 2.f);
+    result.friction = std::clamp(rules[rule::friction], 0.f, 1.f);
+    result.waterDrag = std::clamp(rules[rule::waterDrag], 0.f, 1.f);
+    result.waterBounce = std::clamp(rules[rule::waterBounce], 0.f, 2.f);
+    result.materialResponse = std::clamp(rules[rule::materialResponse], 0.f, 2.f);
+    result.bounceDecay = std::clamp(rules[rule::bounceDecay], 0.f, 1.f);
+    return physics::normalized(result);
 }
 float soundPitch(Kind kind) { return kind == Smoke ? .88f : kind == Flash ? 1.14f : 1.f; }
 std::string soundFor(pack::Item const& def, Cue cue) { return foley::event(def, cue); }
+bool smokeEffectEnabled(effects::Payload const& item) {
+    auto const& effects = item.def.effects;
+    if (!effects.is_object() || effects.empty()) return item.def.kind == Smoke;
+    auto it = effects.find("smoke");
+    if (it == effects.end() || it->is_null() || (it->is_boolean() && !it->get<bool>())) return false;
+    return true;
+}
 
 struct LeverSound {
     int dimension;
@@ -212,15 +217,17 @@ struct Held {
 struct Flight {
     effects::Payload item;
     Physics physics;
+    physics::BounceState bounceState;
     std::string trigger;
     int dimension = 0;
     Vec3 pos, velocity;
-    Tick end = 0;
-    bool resting = false;
+    Tick end = 0, followUntil = 0, retainUntil = 0;
+    bool resting = false, grounded = false;
+    bool triggered = false, following = false, retained = false, done = false;
     std::optional<ActorUniqueID> model;
     float angle = 0;
     bool attempted = false;
-    bool wet = false, bounced = false;
+    bool wet = false, enteredWater = false, bounced = false;
     Tick contactAt = 0, rollAt = 0;
     std::unordered_set<uint32_t> heard;
 
@@ -245,6 +252,7 @@ struct Flight {
             model.reset();
         }
     }
+    bool live(Level& level) const { return model && level.fetchEntity(*model, false) != nullptr; }
     void render(Level& level, BlockSource& region) {
         if (!attempted) {
             attempted = true;
@@ -275,7 +283,7 @@ std::vector<Flight> flights;
 Flight makeFlight(effects::Payload item, int dimension, Vec3 pos, Vec3 velocity, Tick end) {
     Flight f;
     f.item = std::move(item);
-    f.physics = physicsFor(f.item.def);
+    f.physics = physicsFor(f.item.def, f.item.rules);
     f.trigger = triggerFor(f.item.def);
     f.dimension = dimension;
     f.pos = pos;
@@ -344,70 +352,126 @@ void handle(User& user, Player& p, TimedInput const& cmd, Tick tick) {
     }
 }
 
+physics::Vec3 pure(Vec3 const& value) { return {value.x, value.y, value.z}; }
+Vec3 gameVec(physics::Vec3 const& value) { return {value.x, value.y, value.z}; }
+void offsetFromFace(Vec3& pos, int face) {
+    if (face == 0)
+        pos.y -= .015f;
+    else if (face == 1)
+        pos.y += .015f;
+    else if (face == 2)
+        pos.z -= .015f;
+    else if (face == 3)
+        pos.z += .015f;
+    else if (face == 4)
+        pos.x -= .015f;
+    else if (face == 5)
+        pos.x += .015f;
+}
+
 bool advance(Flight& f, Dimension& dimension, int& impactFace, bool& collided, Level& level, Tick now) {
     auto& region = dimension.getBlockSourceFromMainChunkSource();
-    f.velocity.y -= f.physics.gravity;
-    if (f.physics.drag > 0) f.velocity *= 1.f - f.physics.drag;
-    auto to = f.pos + f.velocity;
-    auto hit = region.clip(
-        f.pos, to, false, ShapeType::Collision, 4, false, false, nullptr,
-        [](BlockSource const&, Block const&, bool) { return true; }, false);
-    if (hit.mType != HitResultType::Tile) {
-        f.pos = to;
-        f.resting = false;
-        return false;
+    bool atWater = effects::wet(region, f.pos);
+    if (atWater && !f.wet) {
+        f.wet = true;
+        f.enteredWater = true;
+    } else if (!atWater && f.wet) {
+        f.wet = false;
     }
-    auto face = hit.mFacing;
-    if (face > 5) return false;
-    impactFace = face;
-    collided = true;
-    float normal = face < 2 ? std::abs(f.velocity.y) : face < 4 ? std::abs(f.velocity.z) : std::abs(f.velocity.x);
-    f.pos = hit.mPos;
-    auto& component = face < 2 ? f.pos.y : face < 4 ? f.pos.z : f.pos.x;
-    component += face % 2 ? 0.015f : -0.015f;
-    if (f.trigger == "impact") return true;
-
-    if (!f.resting) log().debug("Throw bounce id={}", f.item.def.id);
-    if (now >= f.contactAt && normal > .088f) {
-        auto material = audio::surface(region.getBlock(hit.mBlock).getTypeName());
-        float pitch = soundPitch(f.item.def.kind);
-        foley::emit(level, f.dimension, f.pos, material, std::clamp(normal * 1.4f, .17f, .88f), pitch,
-                    soundFor(f.item.def, material));
-        if (f.bounced && normal > .18f)
-            foley::emit(level, f.dimension, f.pos, Cue::Bounce, .24f, pitch, soundFor(f.item.def, Cue::Bounce));
-        f.bounced = true;
-        f.contactAt = now + 3;
-    } else if (face == 1 && normal <= .09f && now >= f.rollAt &&
-               std::hypot(f.velocity.x, f.velocity.z) > .07f) {
-        float pitch = soundPitch(f.item.def.kind);
-        foley::emit(level, f.dimension, f.pos, Cue::Roll, .45f, pitch, soundFor(f.item.def, Cue::Roll));
-        f.rollAt = now + 10;
-    }
-
-    auto& axis = face < 2 ? f.velocity.y : face < 4 ? f.velocity.z : f.velocity.x;
-    float tangent = 1.f - f.physics.friction;
-    float bouncedAxis = -axis * f.physics.bounce;
-    if (face < 2) {
-        axis = bouncedAxis;
-        f.velocity.x *= tangent;
-        f.velocity.z *= tangent;
-    } else if (face < 4) {
-        axis = bouncedAxis;
-        f.velocity.x *= tangent;
-        f.velocity.y *= tangent;
-    } else {
-        axis = bouncedAxis;
-        f.velocity.y *= tangent;
-        f.velocity.z *= tangent;
-    }
-    if (face == 1 && std::abs(axis) < 0.06f) {
-        f.velocity.y = 0;
-        if (std::abs(f.velocity.x) + std::abs(f.velocity.z) < 0.04f) {
+    if (f.resting) {
+        auto support = region.clip(
+            f.pos, Vec3{f.pos.x, f.pos.y - .045f, f.pos.z}, false, ShapeType::Collision, 4, false, false, nullptr,
+            [](BlockSource const&, Block const&, bool) { return true; }, false);
+        if (support.mType == HitResultType::Tile && support.mFacing == 1) {
             f.velocity = Vec3{0.f, 0.f, 0.f};
-            f.resting = true;
+            f.grounded = true;
+            return false;
         }
+        f.resting = false;
+        f.grounded = false;
     }
-    return true;
+    auto velocity = pure(f.velocity);
+    physics::integrate(f.physics, velocity, f.wet);
+    f.velocity = gameVec(velocity);
+    auto waterAt = [&](int x, int y, int z) {
+        return effects::wet(region, Vec3{float(x) + .5f, float(y) + .5f, float(z) + .5f});
+    };
+    float remaining = 1.f;
+    for (int pass = 0; pass < 5 && remaining > 1e-4f; ++pass) {
+        auto velocity = pure(f.velocity);
+        if (physics::length(velocity) < 1e-5f) break;
+        auto from = pure(f.pos);
+        auto toPure = from + velocity * remaining;
+        auto to = gameVec(toPure);
+        auto hit = region.clip(
+            f.pos, to, false, ShapeType::Collision, 4, false, false, nullptr,
+            [](BlockSource const&, Block const&, bool) { return true; }, false);
+        bool tile = hit.mType == HitResultType::Tile && hit.mFacing <= 5;
+        float solidT = 2.f;
+        if (tile) {
+            float len2 = physics::dot(velocity * remaining, velocity * remaining);
+            solidT = len2 > 1e-10f
+                         ? std::clamp(physics::dot(pure(hit.mPos) - from, velocity * remaining) / len2, 0.f, 1.f)
+                         : 0.f;
+        }
+        auto waterHit = physics::firstWater(from, toPure, waterAt, .015f);
+        bool justEntered = waterHit && !f.wet && waterHit->t <= std::min(solidT, 1.f) + .0005f;
+        if (justEntered) {
+            f.wet = true;
+            f.enteredWater = true;
+            physics::dampenWater(f.physics, velocity);
+            f.velocity = gameVec(velocity);
+        }
+        if (justEntered && (!tile || waterHit->t < solidT - .0005f)) {
+            f.pos = gameVec(waterHit->point);
+            f.resting = false;
+            f.grounded = false;
+            break;
+        }
+        if (!tile) {
+            f.pos = to;
+            f.resting = false;
+            f.grounded = false;
+            if (!effects::wet(region, f.pos)) f.wet = false;
+            break;
+        }
+
+        impactFace = hit.mFacing;
+        collided = true;
+        f.pos = hit.mPos;
+        offsetFromFace(f.pos, impactFace);
+        if (f.trigger == "impact" && !f.triggered) {
+            f.resting = false;
+            f.grounded = false;
+            return true;
+        }
+        auto blockName = region.getBlock(hit.mBlock).getTypeName();
+        auto material = physics::surface(blockName, f.physics.materialResponse);
+        int axis = physics::axisOf(impactFace);
+        float normal = std::abs(physics::component(velocity, axis));
+        float pitch = soundPitch(f.item.def.kind);
+        if (!f.resting) log().debug("Throw bounce id={}", f.item.def.id);
+        if (now >= f.contactAt && normal > .088f) {
+            auto soundMaterial = audio::surface(blockName);
+            foley::emit(level, f.dimension, f.pos, soundMaterial, std::clamp(normal * 1.4f, .17f, .88f), pitch,
+                        soundFor(f.item.def, soundMaterial));
+            if (f.bounced && normal > .18f)
+                foley::emit(level, f.dimension, f.pos, Cue::Bounce, .24f, pitch,
+                            soundFor(f.item.def, Cue::Bounce));
+            f.bounced = true;
+            f.contactAt = now + 3;
+        } else if (impactFace == 1 && normal <= .09f && now >= f.rollAt && physics::horizontal(velocity) > .07f) {
+            foley::emit(level, f.dimension, f.pos, Cue::Roll, .45f, pitch, soundFor(f.item.def, Cue::Roll));
+            f.rollAt = now + 10;
+        }
+        auto response = physics::collide(velocity, impactFace, f.physics, material, f.bounceState, f.wet);
+        f.velocity = gameVec(response.velocity);
+        f.resting = response.resting;
+        f.grounded = response.grounded;
+        remaining *= std::max(0.f, 1.f - solidT);
+        if (remaining < 1e-4f) break;
+    }
+    return collided;
 }
 } // namespace
 
@@ -433,7 +497,7 @@ void game::input(Player& p, uint32_t session, Tick now, std::vector<TimedInput> 
     h.present(p, now, spawn ? BottlePose::Throw : BottlePose::Preparing);
     if (spawn) {
         if (!action.deadline) h.consume(p);
-        auto speed = action.speed() * physicsFor(h.item.def).speed;
+        auto speed = action.speed() * physicsFor(h.item.def, h.item.rules).speed;
         auto end = action.deadline ? action.deadline : now + h.item.rules.fuseFor(h.item.def.kind);
         flights.push_back(makeFlight(h.item, h.dimension, h.eye, h.direction * speed + p.getVelocity() * .35f, end));
         log().info("Throw released id={} held_ms={} flight_ticks={}", h.item.def.id, action.lockedMs,
@@ -493,51 +557,119 @@ void game::step(Level& level, Tick now) {
         return true;
     });
     for (auto& f : flights) {
+        if (f.done) continue;
         auto dim = level.getDimension(DimensionType(f.dimension)).lock();
         if (!dim) {
             f.removeModel(level);
-            f.end = 0;
+            f.done = true;
             continue;
         }
         BlockPos at{int(std::floor(f.pos.x)), int(std::floor(f.pos.y)), int(std::floor(f.pos.z))};
         auto& region = dim->getBlockSourceFromMainChunkSource();
         if (!region.hasChunksAt(at, 2, false)) {
             f.removeModel(level);
-            f.end = 0;
+            f.done = true;
             continue;
         }
-        bool expired = f.end <= now;
+
+        if (f.triggered && f.following) {
+            if (!f.live(level)) {
+                log().warn("Smoke emitter expired id={}", f.item.def.id);
+                f.following = false;
+                f.model.reset();
+                f.retained = false;
+                f.done = true;
+                continue;
+            }
+            if (now >= f.followUntil) {
+                f.following = false;
+                Tick extra = f.item.rules[rule::smokeRetain] > .5f ? f.item.rules.ticks(rule::smokeResidual) : 0u;
+                if (extra > 0) {
+                    f.retained = true;
+                    f.retainUntil = now + extra;
+                } else {
+                    f.removeModel(level);
+                    f.done = true;
+                    continue;
+                }
+            }
+        }
+        if (f.triggered && f.retained) {
+            if (!f.live(level)) {
+                f.model.reset();
+                f.retained = false;
+                f.done = true;
+                continue;
+            }
+            if (now >= f.retainUntil) {
+                f.removeModel(level);
+                f.retained = false;
+                f.done = true;
+                continue;
+            }
+        }
+
+        f.enteredWater = false;
+        bool expired = !f.triggered && f.end <= now;
         bool collided = false;
         int face = 1;
         auto before = f.pos;
         if (!expired) advance(f, *dim, face, collided, level, now);
         if (!expired) f.pass(level, before);
-        bool water = effects::wet(region, f.pos);
-        if (water && !f.wet && !expired)
+        if (f.enteredWater) {
+            level.spawnParticleEffect("minecraft:water_splash_particle", f.pos, &*dim);
+            Vec3 bubble = f.pos;
+            bubble.y += .06f;
+            level.spawnParticleEffect("minecraft:bubble_particle", bubble, &*dim);
             foley::emit(level, f.dimension, f.pos, Cue::Splash, .77f, 1.f, soundFor(f.item.def, Cue::Splash));
-        f.wet = water;
-        bool quenched = effects::quenched(f.item, region, f.pos);
-        bool triggerNow = expired || quenched;
-        if (!triggerNow) {
-            if (f.trigger == "impact" && collided) triggerNow = true;
-            else if (f.trigger == "rest" && f.resting) triggerNow = true;
-            else if (f.trigger == "timer" && f.resting && f.item.rules[rule::early]) triggerNow = true;
+        }
+
+        bool quenched = !f.triggered && effects::quenched(f.item, region, f.pos);
+        bool triggerNow = false;
+        if (!f.triggered) {
+            triggerNow = expired || quenched;
+            if (!triggerNow) {
+                if (f.trigger == "impact" && collided)
+                    triggerNow = true;
+                else if (f.trigger == "rest" && f.resting)
+                    triggerNow = true;
+                else if (f.trigger == "timer" && f.resting && f.item.rules[rule::early])
+                    triggerNow = true;
+            }
         }
         if (triggerNow) {
-            if (quenched) level.spawnParticleEffect(effects::quenchParticle(f.item), f.pos, &*dim);
-            else {
-                if (!f.attempted) f.render(level, region);
-                effects::trigger(level, *dim, f.item, f.pos, f.model.value_or(ActorUniqueID{}), now, face);
-            }
-            f.removeModel(level);
+            f.triggered = true;
             f.end = 0;
-        } else {
-            f.render(level, region);
+            if (quenched) {
+                level.spawnParticleEffect(effects::quenchParticle(f.item), f.pos, &*dim);
+                f.removeModel(level);
+                f.done = true;
+            } else {
+                f.render(level, region);
+                effects::trigger(level, *dim, f.item, f.pos, f.model.value_or(ActorUniqueID{}), now, face);
+                bool follow = f.item.def.kind == Smoke && f.item.rules[rule::smokeFollow] > .5f &&
+                              smokeEffectEnabled(f.item) && f.live(level);
+                if (follow) {
+                    f.following = true;
+                    f.followUntil = now + std::max(1u, f.item.rules.ticks(rule::smokeLife));
+                    effects::moveSmoke(*f.model, f.pos);
+                } else {
+                    f.removeModel(level);
+                    f.done = true;
+                }
+            }
+            continue;
+        }
+        if (f.done) continue;
+        f.render(level, region);
+        if (f.triggered && f.following) {
+            effects::moveSmoke(*f.model, f.pos);
+        } else if (!f.triggered) {
             effects::flight(level, *dim, f.item, f.pos, f.resting, now);
             if (f.item.debug && f.item.rules[rule::trail]) effects::marker(level, f.item, f.dimension, f.pos);
         }
     }
     effects::tick(level, now);
-    std::erase_if(flights, [now](Flight const& f) { return f.end <= now; });
+    std::erase_if(flights, [](Flight const& f) { return f.done; });
 }
 } // namespace bt
