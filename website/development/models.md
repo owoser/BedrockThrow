@@ -1,0 +1,125 @@
+# 模型与动画工作流
+
+本页面向需要制作新投掷物或修改内置四件外观的作者。完整建模原则与项目工具见公开的[美术、动画与资源包规范](https://github.com/owoser/BedrockThrow/blob/main/docs/MODELING.md)。
+
+## 资源与命名边界
+
+Throw Pack 资源放在自己的命名空间：
+
+```text
+assets/<namespace>/
+├─ display/<key>.json
+├─ models/
+├─ textures/
+├─ animations/
+├─ sounds/
+├─ particles/
+└─ lang/
+```
+
+- 官方四件沿用 `bedrock_throw` 与 `Kind` 对应的基础资源；其他包使用自己的包 ID。
+- 自定义部件使用自己的资源 ID，不覆盖父包文件。
+- 显示的 `display` 描述支持 `extends`；可继承父模型与动画 profile，再覆写 `icon`、`texture` 或动画项。
+- 资源生成阶段会按类型改写 `smoke_particle` 与 `sounds` 映射；不要手工依赖未生成的内部文件名。
+
+### display 描述示例
+
+以下引用均由资源编译器实际解析。`model` 使用几何 JSON 中的 `description.identifier`，`animation.profile` 会匹配 `animation.test.blue_smoke.*` 片段：
+
+```json
+{
+  "id": "test:blue_smoke",
+  "extends": "bedrock_throw:m18_smoke",
+  "icon": "test:icon/blue_smoke",
+  "texture": "test:entity/blue_smoke",
+  "model": {
+    "held": "geometry.test.blue_smoke",
+    "flight": "geometry.test.blue_smoke_flight"
+  },
+  "animation": {
+    "profile": "test:blue_smoke"
+  },
+  "sounds": {
+    "equip": "test.blue_smoke.equip",
+    "throw": "test.blue_smoke.throw",
+    "vent": "test.blue_smoke.vent",
+    "impact": "test.blue_smoke.impact"
+  }
+}
+```
+
+| 输入位置（`packs/test/assets/test/` 下） | 手动输出目录中的结果 | `display` / 资源标识 |
+| --- | --- | --- |
+| `models/blue_smoke.geo.json` | `resource_pack/models/entity/test_blue_smoke.geo.json` | 几何 ID `geometry.test.blue_smoke` |
+| `models/blue_smoke_flight.geo.json` | `resource_pack/models/entity/test_blue_smoke_flight.geo.json` | 几何 ID `geometry.test.blue_smoke_flight` |
+| `textures/items/blue_smoke.png` | `resource_pack/textures/test/items/blue_smoke.png` | `icon: test:icon/blue_smoke` |
+| `textures/entity/blue_smoke.png` | `resource_pack/textures/test/entity/blue_smoke.png` | `texture: test:entity/blue_smoke` |
+| `animations/blue_smoke.animation.json` | `resource_pack/animations/test_blue_smoke.animation.json` | `profile: test:blue_smoke` |
+| `sounds/blue_smoke/vent.ogg` | `resource_pack/sounds/test/blue_smoke/vent.ogg` | 自动事件 `test.blue_smoke.vent` |
+
+完整可复制的几何、图标/贴图、动画和声音 JSON 与文件路径见[资源替换完整示例](/development/resources)。
+
+## 建模前：确认模型身份与动作
+
+1. 从 `rules` 与 `effects` 确认 `kind`、触发方式（`timer` / `impact` / `rest`）、是否温雷和是否有特殊部件。
+2. 查看四个内置工程与 `docs/MODELING.md`，明确当前任务是“全新模型”“只改贴图”“继承并替换手持模型”还是“仅做资源覆盖”。
+3. 先备份 Blockbench 工程和生成器输入。两个用户已修改的 `.bbmodel` 文件在其他工作流中可能正被编辑，不要覆盖别人的未保存工程。
+4. 确定资源命名空间、显示 ID、模型 ID、动画 ID 与材质名，保证它们在 `display` 描述中可追踪。
+
+## Blockbench 中的结构建议
+
+| 用途 | 推荐骨骼 / 部件 | 注意事项 |
+| --- | --- | --- |
+| 握点与手掌贴合 | `bt_grip`、主手附件父级 | 只让手部轨迹控制握点，物品跟随父骨骼 |
+| 拉环与销 | `safety_pin`、`pull_ring` | 按视角确认方向、旋转正负号与可见侧面 |
+| 握片 / 压柄 | `spoon` / 对应部件 | 准备末弹出，R 温雷时保持已移除状态 |
+| 透明容器 | `bt_shell`、`glass_body`、`liquid` | 拆材质；透明外壳 `render_order` 设为 `in_front` |
+| 瓶内布条 | `rag_inside` | 固定在瓶身，分段穿过瓶颈并进入液面 |
+| 外部布条 | `rag_tail`、`rag_base`、`rag_tip` | 独立摆动，不在飞行几何中残留 |
+| 发光部件 | `emissive_part` 或独立贴图 | 确认引擎光照与资源声明能力 |
+
+只保留影响轮廓、遮挡或运动所需的组件。分层弹体要逐层检查相邻切片的覆盖：中间最宽的切片通常必须保留两侧面。
+
+## 动画配对与时钟
+
+- 使用 Blockbench 内置的基岩玩家预览，分别配对 `first_person_player` 与 `first_person_item`、`third_person_player` 与 `third_person_item`。
+- 动画片段建议覆盖：`idle`、`equip`、`charging`、`throw_release`、`air_spin`、`rest_ground`；有销类另有 `pull_pin`、`cook_hold`；燃烧瓶使用 `ignite` 与循环 `burn_hold`。
+- 显示时钟与权威时钟分开：弯曲/火焰/打火机循环不能随静止的蓄满动画一起冻结。
+- 自定义管线与原生 attachable 按视角互斥；只有自定义显示成功接管后才抑制原生绘制，失败时同帧恢复回退路径。
+- 未获授权的皮肤、玩家贴图与本地私有素材不要进入公开资源。
+
+## 透明、发光与视角
+
+- 透明玻璃与不透明液体拆材质；玻璃只使用透明混合，燃料/火焰使用透明度测试。
+- 检查玻璃后面的液体、布条和火焰是否会因深度写入消失。
+- 第三人称检查动作同步与握点，第一人称检查手持模型不挡住准星/提示；切换视角时重新核对播放列表。
+- 火焰、烟、打火机光属于表现层，应受本机火焰质量、亮度与 LOD 开关影响，不改变服务端伤害和时长。
+
+## 最小验证流程
+
+```powershell
+Set-Location .\mods\BedrockThrow
+.\btpack.exe validate --root . --json
+.\btpack.exe compile --root . --output .\cache\manual-model-check --json
+```
+
+检查输出中的 `attachables`、`entity`、`models/entity`、`textures`、`animations`、`sounds` 和 `registry.json` 是否指向自定义 `test:*` 资源。需要运行仓库资源检查时可使用 `python -B tests/check_assets.py` 等维护者脚本。
+
+然后在隔离的本地世界与独立服测试：
+
+1. 准备、蓄力、松手、R 温雷、切槽与取消。
+2. 第一/第三人称姿态、透明排序、拉环方向、布条接触和光照。
+3. 贴图在深浅背景、快捷栏和小尺寸下的辨识度。
+4. 自定义烟色/声音/粒子是否存在，资源包缺失时是否有明确回退。
+5. 将该定义导出并重新导入 Blockbench / 资源校验器，确认无丢失引用。
+
+## Throw Pack 接入清单
+
+- [ ] `pack.json` 的 `requires` 覆盖当前宿主，包 ID 与命名空间一致。
+- [ ] `data/<ns>/throwables/<key>.json` 的 `id`、`kind`、`extends` 合法，且没有沿用父 `id`/`flight`。
+- [ ] `display` 资源均位于 `assets/<ns>/...`，没有绝对路径、目录穿越或私有文件。
+- [ ] 新资源的模型、贴图、动画、声音和粒子 ID 与生成输出一致。
+- [ ] `menu.fields` 只引用当前 kind 的规范规则 Key；若不在 `menu.fields` 声明，面板仍会补齐该 kind 的模块属性。
+- [ ] 编译后检查 `registry.json` 的 `display`、`flight`、`smoke_particle`、`sounds`。
+- [ ] 客户端本地包放入 `mods/BedrockThrow/packs/` 后完全重启客户端；独立服只更新服务端包并重启服务端，客户端重新连接接收资源。
+- [ ] 未指定烟色的 M18 可切换 `tint` 预设；填写 `effects.smoke.color` 或显式 `smoke_particle` 后烟色行显示真实固定色并锁定预设。

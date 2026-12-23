@@ -1,0 +1,154 @@
+# 第一个 Throw Pack：蓝色烟雾弹
+
+本教程从空目录开始，制作一个继承 M18 烟雾弹、带自定义烟色和半径属性的测试包。命令示例假设当前目录是带 `btpack.exe` 的模组根目录（发行包解压后的目录或源码环境中的工具目录）；独立工具不需要 Python。
+
+::: tip 完整示例与脚手架不同
+仓库的 `examples/packs/test/` 是完整演示包：`test:blue_smoke` 为**钴蓝烟雾弹**，含自制图标/实体贴图、固定钴蓝烟色粒子，以及 `M18 烟雾弹 + 蓝色染料（minecraft:blue_dye）` 的无序合成配方。`btpack.exe create` 只生成脚手架，默认复用 M18 官方贴图，不生成配方和自定义 PNG。
+:::
+
+## 1. 创建脚手架
+
+```powershell
+.\btpack.exe create --root . --id test --name "测试投掷包" --from bedrock_throw:m18_smoke
+```
+
+若 `packs/test` 已存在，命令会拒绝覆盖。确认要重建时才使用 `--force`，且先备份手工修改。此命令生成的是三文件脚手架：`pack.json`、`data/test/throwables/blue_smoke.json` 与 `assets/test/display/blue_smoke.json`。它复用 M18 官方贴图，没有配方与自定义 PNG；要直接查看完整钴蓝示例，可复制仓库的 `examples/packs/test/` 到测试模组根目录的 `packs/test/`。
+
+生成目录大致如下：
+
+```text
+packs/test/
+├─ pack.json
+├─ data/test/throwables/blue_smoke.json
+└─ assets/test/display/blue_smoke.json
+```
+
+## 2. 检查包清单
+
+`pack.json` 声明包身份与宿主版本范围：
+
+```json
+{
+  "format_version": 1,
+  "id": "test",
+  "name": "测试投掷包",
+  "version": "1.0.0",
+  "authors": ["BedrockThrow"],
+  "type": "content",
+  "requires": { "bedrock_throw": ">=0.3.0 <0.4.0" },
+  "dependencies": { "default": "^1.0.0" }
+}
+```
+
+- `id` 决定默认命名空间。若使用 `test`，所有内容 ID 应以 `test:` 开头。
+- `requires` 不匹配时不应静默降级；更新宿主或调整范围后重编译。
+
+## 3. 编写物品定义
+
+编辑 `packs/test/data/test/throwables/blue_smoke.json`。继承定义通常只需要身份和差异：
+
+```json
+{
+  "id": "test:blue_smoke",
+  "extends": "bedrock_throw:m18_smoke",
+  "name": "蓝色烟雾弹",
+  "kind": "smoke",
+  "item": {
+    "max_stack_size": 8,
+    "creative_group": "equipment"
+  },
+  "rules": {
+    "smokeRadius": 6,
+    "smokeLife": 18
+  },
+  "trigger": "impact",
+  "effects": {
+    "smoke": {
+      "radius": 6,
+      "duration": 18,
+      "color": "#438AFF"
+    }
+  },
+  "display": "test:blue_smoke",
+  "menu": {
+    "visible": true,
+    "order": 10,
+    "fields": [
+      {
+        "path": "effects.smoke.radius",
+        "label": "半径",
+        "control": "slider",
+        "min": 1,
+        "max": 12,
+        "step": 0.5
+      }
+    ]
+  }
+}
+```
+
+### 烟色是保留还是自定义？
+
+上面的 `effects.smoke.color: "#438AFF"` 会让编译器生成固定彩色粒子并锁定 Alt+B 的烟色预设，面板显示“自定义色 #438AFF”与色块。如果删除 `color` 且不指定 `smoke_particle`，M18 的 `tint` 仍可在灰白、红、绿、紫之间切换。两种方式都合法，按你要的是固定钴蓝还是可调预设选择。
+
+### 为什么不要写 `flight`？
+
+编译器会为自定义定义生成独立飞行 ID（`test:blue_smoke_flight`），并确保它不与父定义或内置四件冲突。只有内置四件保留历史飞行 ID。
+
+### 为什么不能覆盖全局规则？
+
+`rules` 只允许当前 `kind` 模块字段。通用全局、Debug 与测试保护字段由权威端设置控制，包规则会拒绝篡改。
+
+## 4. 声明显示与资源
+
+脚手架会生成 `assets/test/display/blue_smoke.json`。默认复用 M18 的图标、贴图与动画 profile，只把显示目标解析为 `test:blue_smoke`：
+
+```json
+{
+  "id": "test:blue_smoke",
+  "extends": "bedrock_throw:m18_smoke",
+  "icon": "bedrock_throw:icon/m18_smoke",
+  "texture": "bedrock_throw:entity/m18_smoke"
+}
+```
+
+若你提供自己的模型、贴图、动画或声音，可覆盖 `icon`、`texture`、`model.held` / `model.flight`、`animation.profile` 与 `sounds`。完整的可复制文件路径、几何 JSON、动画 ID、贴图命名和 OGG 声音映射见[资源替换完整示例](/development/resources)。所有文件放在 `assets/test/` 对应子目录；不要写本机绝对路径。
+
+如果要替换现成定义而不复制整套物品，使用补丁包并在 `patches/*.json` 写 `target` 与 `replace`，详见[覆盖与优先级](/reference/overrides)。
+
+## 5. 验证与编译
+
+```powershell
+.\btpack.exe validate --root . --json
+.\btpack.exe compile --root . --output .\cache\manual-tutorial --json
+```
+
+检查输出的 `registry.json`：
+
+- `packs` 中有 `test`，`items` 中存在 `test:blue_smoke`；
+- `pack` 为 `test`，`flight` 为 `test:blue_smoke_flight`；
+- `rules` 与规范化后的 `menu.fields` 存在；
+- `warnings` 为空，或至少理解每条警告。
+
+## 6. 在 Alt+B 中看到它
+
+手动 `compile` 输出仅用于检查。实际生效位置取决于运行方式：
+
+- **客户端本地存档**：把包放入客户端 `mods/BedrockThrow/packs/`，然后**完全退出并重启客户端**。只退出存档再重进世界不会重新运行客户端 `host::prepare()`，因此不会应用新增、启停、扫描或资源变更。
+- **独立服**：只把包放入服务端 `mods/BedrockThrow/packs/` 并重启服务端。客户端保持同版核心并重新连接即可接收目录与资源，不需要把 `test` 复制到客户端；仅安装默认包的客户端也能接收服务端 `test` 并投掷。
+- 仅规则/菜单兼容更新且资源树未变时，管理员可使用 `/bt packs validate` 查看预览，再用 `/bt packs reload` 热重载规则。模型、贴图、动画、声音、粒子或物品集合变化会被 `sameResources()` 拒绝热重载。
+
+生效后：
+
+1. 进入世界按 `Alt+B`。
+2. 左侧搜索 `blue`、`蓝色` 或 `test`，应看到烟雾弹条目。
+3. 打开物品页，确认“半径”标签和 `1–12 / 0.5` 滑条来自定义。
+4. 拖动滑条并点击“应用并保存”，确认状态栏显示已同步。
+5. 退出后再次打开，值应保持；修改冲突时应看到重新加载提示。
+6. 替换贴图/模型后按相应进程方式重启或重连，确认输出中的 `display`、`sounds` 和自定义资源生效。
+
+## 下一步
+
+- 添加自己的贴图与模型：[模型与动画工作流](/development/models)。
+- 用补丁覆盖已有定义：[覆盖与优先级](/reference/overrides)。
+- 了解编译与资源生成内部：[架构与生命周期](/development/architecture)。

@@ -1,0 +1,21 @@
+{
+  "name": "bedrock-throw-docs",
+  "private": true,
+  "version": "0.3.0",
+  "type": "module",
+  "description": "BedrockThrow 中文技术文档与 Throw Pack 开发指南",
+  "scripts": {
+    "gen:data": "node scripts/generate-data.mjs",
+    "predev": "npm run gen:data",
+    "dev": "vitepress dev",
+    "prebuild": "npm run gen:data",
+    "build": "vitepress build",
+    "prepreview": "npm run gen:data",
+    "preview": "vitepress preview",
+    "check": "npm run gen:data && vitepress build && node scripts/check-site.mjs"
+  },
+  "devDependencies": {
+    "vitepress": "1.6.4",
+    "vue": "3.5.48"
+  }
+}

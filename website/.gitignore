@@ -1,0 +1,9 @@
+node_modules/
+dist/
+cache/
+data/properties.json
+.vitepress/cache/
+.vitepress/dist/
+.vitepress/.temp/
+*.local
+.DS_Store

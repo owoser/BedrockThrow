@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="BedrockThrow">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0f1b24"/>
+      <stop offset="1" stop-color="#122c2a"/>
+    </linearGradient>
+    <linearGradient id="trail" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#58d6ad" stop-opacity=".2"/>
+      <stop offset="1" stop-color="#83f2ca"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="30" fill="url(#bg)"/>
+  <path d="M18 91c23 10 45 2 63-21 11-14 20-21 30-23" fill="none" stroke="url(#trail)" stroke-width="7" stroke-linecap="round" stroke-dasharray="2 13"/>
+  <path d="M32 68c9 18 26 27 34 25" fill="none" stroke="#f6b96b" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="68" cy="64" r="24" fill="#233d46" stroke="#89efca" stroke-width="4"/>
+  <path d="M56 47h24M58 57h20M57 67h22M61 77h14" stroke="#89efca" stroke-width="4" stroke-linecap="round" opacity=".85"/>
+  <rect x="60" y="27" width="16" height="16" rx="4" fill="#f6b96b"/>
+  <circle cx="82" cy="31" r="10" fill="none" stroke="#f6b96b" stroke-width="4"/>
+  <path d="M87 24l8-7" stroke="#f6b96b" stroke-width="4" stroke-linecap="round"/>
+</svg>
