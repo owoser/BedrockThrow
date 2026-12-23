@@ -127,3 +127,48 @@ M67 先做灰模正侧背和斜视检查，再确定体块、UV、色板和机�
 4. 新增事件时同步音库、生成器、许可和测试。私有细节按惯性限频，权威事件按距离和会话分发。检查录音的解码峰值、变体、静止静音、持续音收尾和开关。引擎句柄、原始试听和多人实听分别记录。
 5. 对 M84、M18 这类分层弹体逐层比较相邻切片的覆盖范围。中间最宽的一片在前后两侧都会露出肩部，必须保留 north 和 south 两面。单侧完全覆盖才允许剔除该面。对照拉环侧和背侧的斜视图，运行 `tests/check_items.py` 同时检查手持和飞行几何。
 6. 燃烧瓶使用对应视角的 `*_player_burn` 和 `*_item_burn` 成对循环。检查 0.25 和 0.75 秒的相反倾角、玻璃边缘和瓶内布条。液面与波峰在显示层放大 1.2 倍，倾角上限 8.4°，布条与声音保留原始物理输入。暗处观察打火机 3 级、瓶口及飞行 5 级、吹灭回收、落地交给火区的全过程。
+
+## 6. Throw Pack 模型与资源工作流
+
+0.3.0 起，自定义投掷物外观通过 Throw Pack 分发。本节与项目级建模技能保持同步，公开作者按同一流程操作。
+
+### 6.1 身份与继承
+
+- 先读 `pack.json` 与 `data/<namespace>/throwables/<key>.json`，确认包 ID、命名空间、`kind`、触发方式、继承目标和是否已有同名资源。
+- 官方四件保留 `bedrock_throw` 命名空间和历史飞行 ID；其他包使用自己的包 ID。自定义定义不得沿用父 `id` 或父 `flight`，应由编译器生成独立飞行 ID（通常为 `<id>_flight`）。
+- 在 `assets/<namespace>/display/<key>.json` 中通过 `extends` 继承对应 `kind` 的基础显示描述，只覆写实际变化的 `icon`、`model.held` / `model.flight`、`texture`、`animation.profile` 或声音映射。不要复制整套基础模板制造多个维护源。
+- 模型和动画不定义权威伤害、引信时长或权限判断。需要可调属性时，应在 `src-common/config/Rules.h` 及规范化工具中新增规范字段，由面板自动生成控件。
+
+### 6.2 结构与材质
+
+- 使用独立骨骼。手持握点绑定到 `bt_grip` / 主手附件父级；第一人称和第三人称分别配对玩家与物品动画。
+- 按结构选择销、拉环、握片、容器外壳、液体、内部/外部布条和发光件。透明玻璃与不透明液体分材质；需要透视内部时检查工程绘制顺序（如将 `glass_body` 设置为 `in_front`），不要只在临时预览中调整网格顺序。
+- 持续效果使用独立时钟：循环 `burn_hold`、火舌、火星与余烟不得随静置的蓄满动画冻结；吹灭、取消或切槽后停止并清理。
+- 飞行几何移除手部绑定、销、拉环、握片、打火机和纯手持部件。分层弹体逐层检查相邻切片的覆盖关系，只移除真正被完全遮挡的面。
+
+### 6.3 资源落点
+
+- 资源仅放入 `assets/<namespace>/{display,models,textures,animations,sounds,particles,lang}/` 及对应数据目录。所有资源 ID 使用本包命名空间，不覆盖其他包的私有文件。
+- `display` 声明解析后的 `icon`、`model`、`texture`、`animation.profile` 与声音映射。图标路径遵循资源编译器约定并省略扩展名；声音和粒子引用最终以编译回写的 `sounds` / `smoke_particle` 为准。
+- 自定义烟色由 `effects.smoke.color` 等字段描述，资源编译器生成粒子并回写 `item.smoke_particle`；不要手写本机绝对路径或伪内部引用。
+- 检查透明边缘、深浅背景、快捷栏小图、UV 重叠、空腔与重复面。公开资源不得包含用户皮肤、私有参考图、账号数据或测试密钥。
+- 源码工程中保留原创 `.bbmodel` 与贴图；修改前备份，不覆盖正在编辑或用户已手工调整的工程文件。
+
+### 6.4 属性与菜单衔接
+
+- `menu.fields` 使用当前 `kind` 模块的规范 Rule Key。通用全局、Debug 与连接级测试保护字段禁止包篡改。
+- Alt+B 由注册表生成物品页：物品 ID、显示名称、顺序和字段来自编译后的 `Catalog`，图标从资源包解析。SDK 菜单项继续显示在独立分组，不改变 v1 ABI。
+- 模型作者不得绕过 `pack::view()` 直接改客户端配置；客户端只读当前同步快照。
+
+### 6.5 构建与验收
+
+```powershell
+python -m tools.btpack validate --root <MOD_ROOT> --json
+python -m tools.btpack compile --root <MOD_ROOT> --output <OUTPUT_DIR> --json
+```
+
+1. 检查 `registry.json` 中目标项的 `id`、`pack`、`flight`、`rules`、`display`、`sounds`、`smoke_particle` 与 `menu.fields`，确认不含本机路径、密钥或测试人员数据。
+2. 检查输出 `behavior_pack/` 与 `resource_pack/` 中模型、贴图、动画、粒子和声音完整，ZIP 不包含越界条目。
+3. 运行仓库资源与壳层检查（如 `tests/check_assets.py`、`tests/check_items.py`、`tests/check_shell.py`）。
+4. 在隔离世界和独立服验收：Alt+B 图标与物品页、手持/飞行切换、第一/第三人称、透明排序、温雷/取消、自定义烟色/声音/粒子及资源缺失回退。
+5. 编译失败保留上次完整输出仅用于排错；不得把失败输出当新版本部署。区分离线校验、隔离实机验证与生产发布。

@@ -1,114 +1,146 @@
 # 架构与构建
 
-[项目首页](../README.md) · [技术规范](TECHNICAL_SPEC.md)
+[项目首页](../README.md) · [网络协议](PROTOCOL.md) · [进度与决策](PROGRESS.md)
+
+本文描述 **0.3.0 开发版** 的当前代码结构。0.3.0 尚处于集成阶段，模块边界和离线检查已经建立，游戏内多人、资源回退与独立服联合验收仍以主集成会话记录为准。
 
 ## 1. 模块依赖
 
-0.2.4 的两端均编译 `src-common/`、`src-runtime/` 和 `src-server/core/Server.cpp`。纯规则、动作与协议在共享层，协议适配依赖 LL。游戏逻辑、效果和配置分别由 `Game.cpp`、`Effects.cpp`、`Panel.cpp` 管理。只有客户端编译 `src-client/`。它在本地世界运行内置服务端，在远程世界只发送操作并消费权威快照。服务端 Tick 忽略客户端 Level。
-
-Alt+B 由 `src-client/ui/Overlay.cpp` 在游戏渲染上下文中绘制。独立场景负责焦点、鼠标与退出。面板的滑块、开关、数值输入、分页和预设共用 `src-common/config/Rules.h` 的字段定义。权威端落盘成功后递增修订并广播。已有动作保留开始时的规则。
-
-装备、衣袖、液体和拉环的轻响由本机触发。权威端的 `Foley.cpp` 负责向附近兼容玩家发送动作和碰撞事件。投掷过程按碰撞前的法向速度选择音量，按方块名区分软地、木材、金属与石面。连续撞击间隔至少 3 Tick，滚动至少 10 Tick。握片落地用脱离点下方的延时声模拟，无独立碰撞实体。近身掠过按单次飞行、接收者会话去重，排除投掷者本人。
-
-客户端的 `Audio.cpp` 在游戏线程按听者的音量播放短音。M67 在 12 格开始切换远爆，最大通知范围 64 格。M84 爆响与个人耳鸣分开处理。M18 泄压后每 29 Tick 续接短音，最后一段按剩余时长衰减。瓶口小火用间隔 17 至 32 Tick 的短录音，地面火区沿用客户端区域时钟。短音播完自然结束，停止触发后可能听到上一个片段的尾音。
-
-客户端在游戏图形更新时采样同一条玩家和物品时间轴。拉环仍在客户端 Tick 以四个固定子步积分，显示时在相邻结果之间插值。飞行小模型按添加实体通知跟踪 ID，客户端仅在引擎缺少连续历史位置或朝向时补上上一帧数据。超过四格的位置跳变不参与补间。服务器的投掷速度、碰撞和时间步保持原值。
-
-输入按下和松开都校验焦点、鼠标捕获、菜单状态、顶层 HUD、事件取消及自绘面板占用。中途失去操作权发送 Cancel。服务端只接受匹配会话、槽位、动作号且尚未释放的取消。已启动引信的动作沿用强制脱手逻辑。
-
-效果筛选同时考虑通用配置、道具配置和目标身份。创造受击仅在本模组一次同步原生伤害调用期间临时调整无敌能力，作用域结束后重新解析玩家并恢复。燃烧瓶单独跟踪创造玩家的余燃，离线、切换维度、模式变化和进入水中按规则清理。测试免伤以连接为单位，服务端实时检查编辑权限和创造状态。
-
-伤害来源保留原有护甲和必杀分支。同步调用期间只为特定目标及伤害原因提供死亡消息。生存余燃沿用原版计时，根据点燃记录、连接、维度和火焰余时判断归属。燃烧瓶仅在开启撞击击退时允许撞击产生原生击退。爆炸和灼烧关闭原生击退，仅当 M67 倍率大于零时额外施加一次可配置的冲量。M18 只发场景粒子并保留宿主遮挡查询，原来的个人烟幕字段只为预设兼容保留。
-
-[Fire.h](../src-common/state/Fire.h) 以撞击面为起点，缓存碰撞采样，生成有限个地表、附壁、顶面和下落单元。权威端在 Effects.cpp 分批复核支撑，按实体碰撞箱和遮挡结算。静态火区不逐格广播粒子。真实火焰仍由独立规则控制。
-
-[FireView.cpp](../src-client/core/FireView.cpp) 在客户端世界消费快照，每个客户端 Tick 最多创建 112 个粒子效果，重叠光源合并，最多 48 个。仅向已加载的无液体空气格放置本地原版光源。撤销前核对方块类型，避免覆盖服务端后续下发的地形。换维度或退出清空对应状态。火焰贴图由 [fire_art.py](../scripts/fire_art.py) 生成。
-
-下图和目标目录包含后续规划。
+两端都编译 `src-common/`、`src-runtime/` 和 `src-server/core/Server.cpp`；只有客户端编译 `src-client/`。共享协议、规则、动作与注册表不依赖客户端代码。客户端在本地世界启动内置服务端，在独立服中只提交输入并读取权威结果。
 
 ```text
-玩家输入 → 客户端预测 → 动作请求 → 服务端动作与库存 → 世界实例 → 效果结算
-              ↑                         ↓              ↓          ↓
-          确认或纠正 ←──────────── 动作确认        实体同步    定向或范围事件
-
-宿主 / 附属 → C SDK → 服务端规则和注册表 / 客户端 HUD 与效果订阅
-可选 TaCZ 桥接 → 投掷动作生命周期与输入协调接口
+packs/<id>/ ──tools/btpack──► behavior_pack + resource_pack + registry.json
+                                      │
+                   ┌──────────────────┴──────────────────┐
+                   ▼                                     ▼
+            Server / host::prepare                Client / host::prepare
+                   │                                     │
+          pack::authority()                     Settings + pack::receive()
+                   │                                     │
+       Game / Effects / Panel                 Client / Audio / FireView / UI
+                   │                                     ▲
+                   └──── BottlePose / SoundEvent / FireArea / Settings ─────┘
 ```
 
-世界、库存、注册表与宿主回调由游戏线程串行处理。网络线程只解码、记录接收时间并提交有界队列。渲染线程读取不可变快照。跨线程传 ID 和值对象，不保存玩家、区块或外部 DLL 栈对象指针。清场先失效范围代号，再回收对象并通知客户端。
+当前源码职责：
 
-## 2. 目标目录
-
-以下为开发规划，目录随首个实际文件建立。
-
-```text
-BedrockThrow/
-├── README.md  CHANGELOG.md  CONTRIBUTING.md  AGENTS.md
-├── LICENSE  THIRD_PARTY_NOTICES.md
-├── xmake.lua  version.lua
-├── manifest-client.json  manifest-server.json
-├── sdk/
-│   ├── include/                # common、server_api、client_api 三个 C 头
-│   ├── examples/               # 最小宿主、附属、客户端订阅
-│   └── LICENSE
-├── src-common/
-│   ├── protocol/  state/  types/
-│   └── math/  config/
-├── src-server/
-│   ├── core/  action/  inventory/  network/
-│   ├── physics/  registry/  builtin/
-│   ├── effects/               # damage、smoke、flash、fire
-│   └── survival/  api/
-├── src-client/
-│   ├── core/  input/  prediction/  network/
-│   ├── animation/  hud/  audio/  api/
-│   └── render/                # viewmodel、world、effects
-├── integrations/tacz/
-│   ├── client/
-│   └── server/
-├── assets/                    # blockbench、textures、icons、audio 源文件
-├── resource_pack/             # 玩家运行资源
-├── behavior_pack/             # 物品、配方、必要的实体定义
-├── config/                    # 可公开的默认配置与校验规则
-├── tests/                     # unit、protocol、sdk、addon、integration
-├── scripts/                   # build、package、validate
-├── docs/
-└── .github/workflows/
-```
-
-## 3. 构建目标和资源归属
-
-| 目标 | 输入 | 职责 |
-| --- | --- | --- |
-| 共享逻辑与离线测试 | 纯 C++、测试夹具 | 不启动游戏便可验证时序、数值、编解码 |
-| 客户端 | 共享层、客户端代码、客户端清单 | 采集输入、显示手持与世界模型、音效与反馈 |
-| 服务端 | 共享层、服务端代码、服务端清单 | 物品注册、配置、规则、模拟、清场和资源包分发 |
-| 可选桥接 | 独立构建开关及匹配的上游 SDK | 各端按需构建，关闭时核心编译和加载均不依赖 TaCZ |
-| SDK | 三个公共头文件、示例、许可 | C11 和 C++20 消费者均可使用，无引擎头文件依赖 |
-
-客户端包在模组根附带行为包和资源包。独立服从世界目录加载相同内容并分发资源。四种物品由行为包注册。权威端的 `Flight` 保存位置、速度、到期 Tick 与可选显示实体 ID。每 Tick 先扫掠碰撞，再移动无重力、无碰撞的显示实体。结算后移除实体，失效区块和卸载路径也会清理。行为包另设 12 秒超时。
-
-## 4. 可选 TaCZ 桥接
-
-针对 `MRUIAW/TACZ-Bedrock@v1.2.0-beta.3` 的 `docs/API-SDK.md` 和 `xmake.lua`，上游示例使用可选依赖、对应端的 `tacz.lib` 和 `/DELAYLOAD:tacz.dll`。将这部分约束限制在可选桥接构建目标。核心不得在静态初始化时访问 TaCZ。首轮验证其独立装载形式、版本探测和接口可用性，再决定实际包布局。
-
-1. 双端各自探测模块、版本和能力。缺失时跳过桥接并保持全部独立玩法。
-2. 仅在投掷动作获准且相应能力可用时协调开镜、换弹和输入。宿主只读动作状态，避免重复处理。
-3. 记录原槽位和动作代号。动作结束时仅在玩家未主动切换、仍持有原物品且范围有效时恢复。死亡、清场或切维度时废弃恢复请求。
-4. 枪匠台配方只在能力确认、独立模式且配置开启时注册。无联动时保留原生工作台配方。
-
-打断换弹、恢复开镜状态以及桥接独立卸载均待实机验证。缺少能力时禁用对应联动并报告一次原因，不依赖未确认的内部符号。
-
-## 5. 配置、负载和诊断
-
-| 配置组 | 关键字段与约束 |
+| 路径 | 职责 |
 | --- | --- |
-| 动作 | `threshold_ms` 默认 180，`full_charge_ms > 0`，准备时长、出手标记、恢复时间、快投速度 |
-| 物理 | 速度以方块/秒计，距离以方块计，重力缩放、材质反弹和摩擦使用有限非负值，最小速度不超过最大速度 |
-| 效果 | 引信、作用半径、持续时间、伤害间隔、烟雾增长与火焰扩散上限 |
-| 容量 | 单维度实例、烟团、火格，单 Tick 扫掠与视线检测预算，单玩家动作频率和队列深度 |
-| 表现 | 本地键位、默认 HUD、音量、闪光舒适选项、原生回退和各模型渲染参数 |
+| `src-common/config/Rules.h` | 75 个扁平规则字段、类型页、范围/步长、默认物理与效果计算基础 |
+| `src-common/pack/Registry.h/.cpp` | `Catalog`、`Item`、`Info`、权威/视图快照、二进制目录编解码、`Settings` 回写 |
+| `src-common/protocol/` | 当前网络包：`Hello`、`Input`、`Settings/Change`、`BottlePose`、`SoundEvent`、`FireArea` |
+| `src-runtime/pack/Host.cpp` | 读取本地 `packs/`，调用 Python 编译器，维护隔离缓存、部署目标与资源回退 |
+| `src-runtime/pack/Commands.cpp` | `/bt` 管理命令、权限检查、验证/重载/发放入口 |
+| `src-runtime/Game.cpp` | 权威动作、持有状态、库存提交、飞行物理、触发与清场 |
+| `src-runtime/Effects.cpp` | 逐物品规则结算、组合效果、伤害、烟区、闪光、耳鸣、火区、状态效果与事件 |
+| `src-runtime/Foley.cpp` | 权威端空间音效路由、距离衰减、每物品声音事件覆盖 |
+| `src-runtime/Panel.cpp` | schema 5 规则保存、全局与每物品编辑、预设导入导出、权威目录发布与同步 |
+| `src-client/core/Client.cpp` | 输入采集、动作预测、视角/姿态插值、注册表视图消费、光束与移动光照 |
+| `src-client/core/Audio.cpp` | 本机短音播放、分组音量、事件名覆盖和音效队列 |
+| `src-client/ui/` | Alt+B 原生绘制面板、动态菜单字段、图标解析与包状态展示 |
+| `tools/btpack/` | 标准库 Python 编译器：发现、继承、补丁、规范化、资源生成、ZIP 与校验 |
 
-启动时校验配置，错误报告字段名和原因。热更新先构造完整新版本，失败保留旧值。已有动作、实例和效果持有旧定义直至结束。需要更新资源或网络字典的变更在安全边界重新握手。
+## 2. 注册表与生命周期
 
-容量不足时在扣物前拒绝新动作。为已提交动作预留结算额度，优先处理到期和清场。超预算时降低非关键同步频率、延后普通运动并记录积压，避免以无碰撞的移动补帧。记录维度内活跃数、扫掠次数、网络字节、处理耗时、拒绝原因和清场残留。验收见 [测试计划](TESTING.md)。
+### 编译与加载
+
+`tools/btpack compile` 从 `packs/`、基础 BP/RP 模板和 `config/packs.json` 解析包。默认包命名空间固定为 `bedrock_throw`；其他包的物品和飞行 ID 必须使用自身命名空间。规范输出包含 `registry.json`、`behavior_pack/` 和 `resource_pack/`。
+
+- 官方四件保留历史飞行 ID：`bedrock_throw:m67_flight`、`bedrock_throw:m18_flight`、`bedrock_throw:m84_flight`、`bedrock_throw:molotov_flight`。
+- 自定义物品默认生成 `<namespace>:<key>_flight`，并拒绝与父物品复用同一飞行 ID。
+- 全局与 Debug 规则不能被包定义或补丁改写；每件物品只允许设置其 `kind` 对应的规则页字段。
+- 菜单字段路径在编译时规范为规则 Key，运行时以有效 `Rules` 为准；粒子颜色、独立粒子 ID、声音事件和状态效果等不属于规则页的参数保留在效果配置中。
+
+`host::prepare()` 在客户端或独立服启动时确保编译结果并部署到目标目录；`host::validate()` 只编译到隔离的 `cache/preview`，不替换 `cache/compiled`，不改活动世界。`host::sameResources()` 比较预览与当前编译结果的 BP/RP 树，用来判定是否能够进行规则热重载。
+
+### 双快照
+
+权威端读取 `pack::authority()`，客户端的物品页与动作读取 `pack::view()`，本机包管理页始终使用本机内置服的 `pack::authority()` 与本机启停记录。两者都返回 `std::shared_ptr<Catalog const>`，未加载时返回非空的空目录。
+
+- 服务端启动或客户端内置服通过 `pack::activate()`/`pack::prepare()` 获得权威目录，并保留最近一次完整有效结果。
+- 注册表通过 `Settings` 发送有界编码快照；客户端在会话校验通过后调用 `pack::receive(data)` 原子替换视图，再交给 UI 更新。
+- 每个动作在 `Begin`/`Arm` 时保存物品定义与有效规则快照。规则更改只影响后续动作，正在飞行或生效的对象保持开始时的规则。
+- 客户端退出世界调用 `pack::clearView()`，避免下一个世界复用上一个存档的目录。
+
+### 规则编辑与热更新
+
+`Panel` 把全局字段和每物品字段合并为有效规则，落盘后发布新的权威目录并广播 `Settings`。每件物品使用自身 `defaults` 与规则页覆盖，通用和 Debug 字段来自全局规则。配置保存使用 schema 5，可迁移旧 schema 1–4 并在写入前备份旧文件。
+
+`/bt packs reload` 的安全顺序固定为：
+
+```text
+host::validate()
+  && host::sameResources()
+  && panel::reload()
+  → 成功后向在线兼容会话重新发送 Settings
+```
+
+`validate()` 只写 `cache/preview`。`sameResources()` 为假时拒绝热重载，因为资源或物品结构变化不能通过当前运行中的目录热替换；这包括模型、贴图、声音、粒子及注册物品集合变化。`panel::reload()` 读取预览注册表，检查结构兼容性，迁移/清理规则状态并重新发布有效规则。失败路径保留当前权威规则和目录。
+
+## 3. 运行时数据流
+
+### 动作与飞行
+
+`game::input()` 只接受与当前连接会话、动作号、槽位匹配的输入。`Begin` 校验真实物品 ID、玩家状态、权限页和容量，保存 `pack::Item` 与有效 `Rules`。`Arm` 只在 `trigger=timer` 且规则允许温雷时启动；`Release` 锁定力度并等待前摇；`Cancel` 只撤销尚未启动引信的动作。已经启动引信的道具在脱手/清场时保留已消耗状态与截止 Tick。
+
+`Flight` 使用物品定义中的 `flight`，每 Tick 进行扫掠碰撞。默认物理参数由规则/定义归一化：
+
+| 参数 | 默认或含义 |
+| --- | --- |
+| `gravity` | 每 Tick 向下加速度，默认 `0.045` |
+| `drag` | 每 Tick 速度保留率 `1 - drag`，默认 `0` |
+| `bounce` | 法向反弹系数；官方默认 M67/M84/燃烧瓶 `0.45`，M18 `0.2175` |
+| `friction` | 碰撞后切向速度损失比例；默认 `0.25`，即保留 `0.75` |
+| `speed` | 与动作蓄力速度相乘的发射倍率，默认 `1` |
+
+M67/M84/燃烧瓶的 `0.45` 与 M18 的 `0.2175` 分别还原旧版 `0.6 × 0.75` 与 `0.29 × 0.75` 的整速度阻尼结果；切向速度按 `1 - friction` 保留。运行时对每项参数再做边界约束，避免无效定义破坏碰撞。
+
+### 触发与组合效果
+
+触发模式来自物品定义并允许 `timer`、`impact`、`rest`。到期时的定时器路径作为兜底存在；`trigger=impact` 在首次碰撞结算，`trigger=rest` 在稳定落定后结算。旧 M18 的 `early` 行为保留在有效规则中。
+
+`effects::trigger()` 根据规范化 `effects` 对象逐项执行组合组件：
+
+- `damage`：M67 规则页的距离衰减、掩体、护甲和必杀；燃烧瓶默认走独立的 1.6 格 `impact` 撞击路径，不继承 M67 必杀/衰减。
+- `explosion`：仅在规则允许且权威规则打开破坏时才调用原版爆炸组件负责方块。
+- `knockback`：M67 使用 `push` 冲量；燃烧瓶 `bottlePush` 保留原有原生撞击击退路径。
+- `smoke`：按有效规则生成有限烟区，优先使用编译器生成的 `smoke_particle`，保留场景遮挡查询。
+- `flash`/`tinnitus`：按半径、距离、朝向、墙体和有效规则结算致盲与耳鸣，耳鸣停止事件跟随自定义声音映射。
+- `fire_area`：使用 `Fire.h` 的有限火格模型，包规则不能越过全局火焰/方块权限。
+- `status_effect`：解析规范化效果 ID、持续时间、倍率与可见性，在目标上应用原版 `MobEffectInstance`。
+- `particle`/`sound`/`light`：支持触发粒子/声音、状态粒子轨迹、事件覆盖与光照覆盖；独立粒子/声音名称不参与 Alt+B 规则覆盖。
+- `knockback`、`damage` 等规则页字段在 Alt+B 修改后只读新的有效 `Rules`，不再直接读取过期的效果对象数值。
+
+## 4. 网络与表现边界
+
+当前网络协议以 [PROTOCOL.md](PROTOCOL.md) 为准。`Hello` 检查实际连接和完整版本；动作请求只携带会话、动作号、槽位、按住时长与操作码。服务端不信任客户端提供的伤害、命中或效果结果。`Settings` 携带全局规则和最多 256 KiB 的注册表快照，`Change` 携带单个物品 ID 或全局编辑。`BottlePose`、`SoundEvent` 和 `FireArea` 是当前展示同步包，不改变权威物理。
+
+客户端 `Client.cpp` 以本地动作时钟做表现插值，提交输入后等待权威结果。`SampleFlights` 追踪已注册飞行实体 ID，只为已知物品的飞行模型补间；`Audio.cpp` 从 `SoundEvent` 读取可选事件名，无法使用时回退到默认 `bedrock_throw.*` 音色。服务端 `Foley.cpp` 在声音映射查找时同时处理近距离爆炸与远距离音色。
+
+`FireView.cpp` 消费 `FireArea` 快照并生成客户端火焰/光照，保持每 Tick 粒子和光照预算；`InGame` 服务端不清空客户端自己的视觉队列，退出世界与切换维度会清理。
+
+## 5. 限制与安全边界
+
+| 边界 | 当前值/规则 |
+| --- | --- |
+| 物品数量 | 64 |
+| 包/目录数量 | 包 64，运行时编码目录最大 256 KiB |
+| 每物品菜单字段 | 256 |
+| 每物品声音映射 | 128 |
+| 字符串 | 物品/飞行 ID 最多 127 字节，显示名 128，声音事件最多 256 |
+| 输入队列 | 每连接有界，超出丢弃并保留动作号 |
+| 效果/粒子 | 每 Tick 有界生成，烟区与火格有容量上限 |
+| 资源/路径 | 编译器拒绝路径穿越、符号链接和未声明依赖；运行时不访问任意外部路径 |
+| 权限 | 修改类命令和面板写入都要求管理员/本机房主，且服从 `disable-remote-edit` |
+| 清场 | 退出、断线、服务器停止按会话/维度/范围失效，清空队列、飞行模型和持续效果 |
+
+运行数据绝不保存玩家、区域或外部 DLL 栈对象指针。跨线程只传 ID、值类型与不可变快照；清场先使范围失效，再释放对象和通知客户端。
+
+## 6. 构建与文档站
+
+- 根构建入口：`scripts/build.ps1`（xmake、clang-cl、双端目标与归档校验）。当前 0.3.0 的构建版本以 `version.lua` 和主构建记录为准。
+- Throw Pack 编译器：`python -B -m tools.btpack <compile|build|validate|inspect|create>`，仅依赖 Python 标准库。
+- 文档站：`website/` 下的 VitePress 工程，命令为 `npm ci`、`npm run dev`、`npm run build`、`npm run check`。站点构建只验证文档与数据页，不等同于游戏模组构建。
+- 机器可读参考由 `website/scripts/generate-data.mjs` 从 `src-common/config/Rules.h` 和版本文件生成；不要手改生成文件来掩盖源码差异。
+
+内置服在每个世界的服务端命令注册事件中重新绑定 `/bt`，独立服在启用时注册。修改包目录或资源后须重启对应进程。已验证场景见[验收记录](TESTING.md)。
