@@ -30,6 +30,11 @@ def particle(name, rgb, width, speed, life, n, material='particles_blend'):
             'uv': {'texture_width': 32, 'texture_height': 32, 'uv': [0, 0], 'uv_size': [32, 32]}},
         'minecraft:particle_appearance_tinting': {'color': [*rgb, alpha]},
     }
+    if name.startswith('vent_'):
+        components['minecraft:emitter_shape_sphere'] = {'radius': .046, 'direction': [0, 1, 0]}
+        components['minecraft:particle_motion_dynamic']['linear_acceleration'] = [.09, .24, -.07]
+        billboard = components['minecraft:particle_appearance_billboard']
+        billboard['size'] = ['0.07 + 0.38 * variable.particle_age'] * 2
     desc = {'identifier': 'bedrock_throw:'+name,
             'basic_render_parameters': {'material': material, 'texture': 'textures/particle/bt_soft'}}
     write(RP/f'particles/{name}.particle.json',
@@ -47,9 +52,14 @@ def main():
     for color,rgb in [('white',[.72,.74,.73]),('red',[.69,.17,.1]),
                       ('green',[.21,.53,.24]),('purple',[.51,.24,.61])]:
         particle('smoke_'+color,rgb,1.65,.52,1.7,4)
+        particle('vent_'+color,rgb,.1,1.25,.65,3)
     import foley
     import fire_art
+    import blast_art
+    import ceiling_art
     fire_art.build()
+    blast_art.build()
+    ceiling_art.build()
     particle('flash',[1,.94,.72],1.6,2,.28,5,'particles_add')
     particle('steam',[.87,.91,.95],.24,.65,.62,6)
     particle('cinder',[1,.56,.12],.045,.23,.29,2,'particles_add')
