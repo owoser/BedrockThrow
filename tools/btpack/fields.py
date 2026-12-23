@@ -95,6 +95,20 @@ RULES: tuple[tuple[str, str, str, float, float, float, float], ...] = (
     ('range', 'Debug', '范围标记', 0.0, 0.0, 1.0, 1.0),
     ('testShield', 'Debug', '测试免伤（仅自己，本次连接）', 0.0, 0.0, 1.0, 1.0),
     ('numbers', 'Debug', '实际扣血提示', 0.0, 0.0, 1.0, 1.0),
+    ('bounce', 'Physics', '反弹系数', 0.24, 0.0, 2.0, 0.01),
+    ('friction', 'Physics', '表面摩擦', 0.38, 0.0, 1.0, 0.01),
+    ('waterDrag', 'Physics', '水中阻力', 0.35, 0.0, 1.0, 0.01),
+    ('waterBounce', 'Physics', '水下反弹系数', 0.0, 0.0, 2.0, 0.01),
+    ('materialResponse', 'Physics', '材质影响倍率', 1.0, 0.0, 2.0, 0.01),
+    ('bounceDecay', 'Physics', '连续反弹保留比例', 0.65, 0.0, 1.0, 0.01),
+    ('smokeFollow', 'M18', '烟雾释放模式', 0.0, 0.0, 1.0, 1.0),
+    ('smokeEmitter', 'M18', '喷口烟流', 1.0, 0.0, 1.0, 1.0),
+    ('smokeRetain', 'M18', '放烟结束后保留弹体', 1.0, 0.0, 1.0, 1.0),
+    ('smokeResidual', 'M18', '弹体残留时间（秒）', 3.0, 0.0, 15.0, 0.5),
+    ('ceilingFire', 'Molotov', '方块底面燃烧', 1.0, 0.0, 1.0, 1.0),
+    ('ceilingRadius', 'Molotov', '底面扩散半径（格）', 2.0, 0.0, 4.0, 1.0),
+    ('ceilingLife', 'Molotov', '底面燃烧时间（秒）', 4.0, 0.5, 45.0, 0.5),
+    ('ceilingLight', 'Molotov', '底面火光', 1.0, 0.0, 1.0, 1.0),
 )
 
 RULE_KEYS: tuple[str, ...] = tuple(row[0] for row in RULES)
@@ -138,17 +152,21 @@ DEFAULT_EFFECTS: dict[str, dict[str, Any]] = {
 }
 
 DEFAULT_PHYSICS: dict[str, dict[str, float]] = {
-    "frag": {"gravity": .045, "drag": 0.0, "bounce": .45, "friction": .25, "speed": 1.0},
-    "smoke": {"gravity": .045, "drag": 0.0, "bounce": .2175, "friction": .25, "speed": 1.0},
-    "flash": {"gravity": .045, "drag": 0.0, "bounce": .45, "friction": .25, "speed": 1.0},
+    "frag": {"gravity": .045, "drag": 0.0, "bounce": 0.24, "friction": 0.38, "speed": 1.0},
+    "smoke": {"gravity": .045, "drag": 0.0, "bounce": 0.12, "friction": 0.48, "speed": 1.0},
+    "flash": {"gravity": .045, "drag": 0.0, "bounce": 0.18, "friction": 0.42, "speed": 1.0},
     "bottle": {"gravity": .045, "drag": 0.0, "bounce": .45, "friction": .25, "speed": 1.0},
 }
+
+PHYSICS_RULES = tuple(key for key, page, *_ in RULES if page == "Physics")
+for _profile in DEFAULT_PHYSICS.values():
+    for _key in PHYSICS_RULES:
+        _profile.setdefault(_key, DEFAULT_RULES[_key])
 
 PHYSICS_LIMITS = {
     "gravity": (0.0, 1.0),
     "drag": (0.0, 1.0),
-    "bounce": (0.0, 2.0),
-    "friction": (0.0, 1.0),
+    **{key: RULES_BY_KEY[key][4:6] for key in PHYSICS_RULES},
     "speed": (0.1, 4.0),
 }
 
@@ -254,6 +272,8 @@ MODULE_PARAM_RULES: dict[str, dict[str, str | dict[str, str]]] = {
     },
     "smoke": {
         "radius": "smokeRadius",
+        "releasemode": "smokeFollow", "emitter": "smokeEmitter",
+        "retainmodel": "smokeRetain", "residualtime": "smokeResidual",
         "duration": "smokeLife",
         "life": "smokeLife",
         "grow": "grow",
@@ -285,6 +305,8 @@ MODULE_PARAM_RULES: dict[str, dict[str, str | dict[str, str]]] = {
     },
     "fire_area": {
         "radius": "burnRadius",
+        "ceilingfire": "ceilingFire", "ceilingradius": "ceilingRadius",
+        "ceilinglife": "ceilingLife", "ceilinglight": "ceilingLight",
         "duration": "burnLife",
         "life": "burnLife",
         "damage": "burnDamage",
@@ -315,6 +337,8 @@ _LOWER_KEYS = {key.lower(): key for key in RULE_KEYS}
 
 def _snap_rule(path: str, value: Any, spec: tuple[str, str, str, float, float, float, float]) -> int | float:
     key, _page, _title, _initial, lo, hi, step = spec
+    if _page == "Physics":
+        return _number(path, value, lo, hi)
     if isinstance(value, bool):
         number = 1.0 if value else 0.0
     else:
@@ -398,13 +422,15 @@ def _resolve_menu_key(source: str, kind: str, path: str) -> str:
     if not key or key not in RULES_BY_KEY:
         _fail(path, f"unknown menu field path {source!r}")
     page = RULES_BY_KEY[key][1]
-    if page != PAGE_BY_KIND[kind]:
+    if page != PAGE_BY_KIND[kind] and not (page == "Physics" and kind != "bottle"):
         _fail(path, f"menu field {key} belongs to {page}, not {PAGE_BY_KIND[kind]}")
     return key
 
 
 def _normalize_control(path: str, value: Any, spec: tuple[str, str, str, float, float, float, float]) -> str:
     if value is None or value == "":
+        if spec[0] == "smokeFollow":
+            return "choice"
         return "toggle" if spec[4] == 0.0 and spec[5] == 1.0 and spec[6] == 1.0 else "slider"
     if not isinstance(value, str) or not CONTROL_RE.fullmatch(value.strip().lower()):
         _fail(path, "must be a short control identifier")
@@ -486,6 +512,7 @@ EFFECT_NUMBER_PARAMS: dict[str, dict[str, tuple[float, float, bool]]] = {
     "smoke": {
         "radius": (0.5, 64.0, False), "duration": (0.1, 120.0, False),
         "grow": (0.0, 120.0, False), "fade": (0.0, 120.0, False),
+        "residualTime": (0.0, 15.0, False),
         "density": (1.0, 100.0, False), "tint": (0.0, 3.0, True),
     },
     "flash": {
@@ -500,6 +527,7 @@ EFFECT_NUMBER_PARAMS: dict[str, dict[str, tuple[float, float, bool]]] = {
         "damage": (0.0, 200.0, False), "interval": (0.01, 60.0, False),
         "splashUp": (0.0, 64.0, False), "flowDown": (0.0, 64.0, False),
         "afterburn": (0.0, 120.0, False),
+        "ceilingRadius": (0.0, 4.0, True), "ceilingLife": (0.5, 45.0, False),
     },
     "light": {
         "level": (0.0, 15.0, True), "low": (0.0, 15.0, True), "flight": (0.0, 15.0, True),
@@ -511,17 +539,17 @@ EFFECT_BOOL_PARAMS: dict[str, frozenset[str]] = {
     "damage": frozenset({"armor", "kill", "pierce", "cover"}),
     "explosion": frozenset({"breaksBlocks"}),
     "knockback": frozenset({"cover"}),
-    "smoke": frozenset({"cover"}),
+    "smoke": frozenset({"cover", "emitter", "retainModel"}),
     "flash": frozenset({"walls", "facing", "distance"}),
     "tinnitus": frozenset({"walls", "facing", "distance"}),
     "fire_area": frozenset({
-        "wallFire", "drip", "ignitePlayer", "igniteMob", "igniteBlocks", "destroy", "water",
+        "ceilingFire", "ceilingLight", "wallFire", "drip", "ignitePlayer", "igniteMob", "igniteBlocks", "destroy", "water",
     }),
 }
 
 EFFECT_STRING_PARAMS: dict[str, dict[str, tuple[int, bool]]] = {
     "explosion": {"particle": (128, True), "sound": (256, True)},
-    "smoke": {"particle": (128, True), "color": (9, False)},
+    "smoke": {"particle": (128, True), "color": (9, False), "releaseMode": (32, False)},
     "tinnitus": {"event": (256, True)},
     "fire_area": {"particle": (128, True)},
 }
@@ -591,6 +619,8 @@ def _normalize_simple_effect(module: str, value: Any, path: str) -> Any:
         elif canonical in strings:
             limit, identifier = strings[canonical]
             normalized = _text(f"{path}.{canonical}", raw_value, limit=limit, identifier=identifier)
+            if canonical == "releaseMode" and normalized not in ("fixed", "follow_projectile"):
+                _fail(f"{path}.releaseMode", "expected fixed or follow_projectile")
             if canonical == "color" and not COLOR_RE.fullmatch(normalized):
                 _fail(f"{path}.color", "must be #RGB, #RRGGBB, or #RRGGBBAA")
         elif module == "light" and canonical == "levels":
@@ -838,7 +868,7 @@ def normalize_physics(raw: Any, kind: str) -> dict[str, int | float]:
         _fail("physics", "must be an object")
     _reject_unknown("physics", raw, PHYSICS_LIMITS)
     result: dict[str, int | float] = {}
-    for name in ("gravity", "drag", "bounce", "friction", "speed"):
+    for name in PHYSICS_LIMITS:
         value = raw.get(name, defaults[name])
         lo, hi = PHYSICS_LIMITS[name]
         result[name] = _number(f"physics.{name}", value, lo, hi)
@@ -945,6 +975,11 @@ def _sync_effect_rules(effects: Mapping[str, Any], rules: dict[str, int | float]
             if page in GLOBAL_OR_DEBUG_PAGES:
                 _fail(f"effects.{module}.{param}", "cannot modify global or debug rules")
             original = config[param]
+            if param == "releaseMode":
+                rules[rule] = int(original == "follow_projectile")
+                if defaults is not None:
+                    defaults[rule] = rules[rule]
+                continue
             snapped = _snap_rule(f"effects.{module}.{param}", original, spec)
             rules[rule] = snapped
             if defaults is not None:
@@ -1013,7 +1048,15 @@ def normalize(item: dict[str, Any]) -> None:
     }
     if defaults is not None:
         result["defaults"] = defaults
-    result["physics"] = normalize_physics(item.get("physics"), kind)
+    physics = normalize_physics(item.get("physics"), kind)
+    for key in PHYSICS_RULES:
+        # Pack physics takes precedence over its numeric alias in rules.
+        if key not in (item.get("physics") or {}) and key in (item.get("rules") or {}):
+            physics[key] = rules[key]
+        rules[key] = physics[key]
+        if defaults is not None:
+            defaults[key] = physics[key]
+    result["physics"] = physics
     result["effects"] = effects
     result["display"] = normalize_display(item.get("display"))
     result["menu"] = normalize_menu(item.get("menu"), kind)

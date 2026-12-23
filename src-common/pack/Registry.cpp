@@ -143,7 +143,7 @@ bool parseKind(std::string_view name, Kind& output) {
 }
 
 bool isItemPage(rule::Page page) {
-    return page >= rule::M67 && page <= rule::Molotov;
+    return (page >= rule::M67 && page <= rule::Molotov) || page == rule::Physics;
 }
 
 bool parseMenuField(nlohmann::json const& object, MenuField& output, std::string* error) {
@@ -450,9 +450,7 @@ void writeRules(Writer& out, Rules const& rules) {
 bool readRules(Reader& in, Rules& rules) {
     for (auto const& field : rule::fields) {
         float value = in.f32();
-        if (!in.ok || !std::isfinite(value) || value < field.lo || value > field.hi ||
-            std::abs(value / field.step - std::round(value / field.step)) > .001f)
-            return false;
+        if (!in.ok) return false; // Rules::error below owns ranges, precision and relations.
         rules[field.key] = value;
     }
     return !rules.error();

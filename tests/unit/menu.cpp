@@ -65,7 +65,9 @@ int main() {
         fragmentsHaveGeneral |= rule::fields[size_t(field.key)].page == rule::General;
     }
     assert(!fragmentsHaveSmoke && !fragmentsHaveGeneral);
-    assert(fragFields.size() == moduleFieldCount(rule::M67));
+    assert(fragFields.size() == moduleFieldCount(rule::M67) + moduleFieldCount(rule::Physics));
+    frag.trigger = "impact";
+    assert(editorFields(frag).size() == moduleFieldCount(rule::M67));
 
     auto smoke = item("test:blue_smoke", "蓝色烟雾弹", "test", Smoke, 5);
     smoke.fields.push_back({"smokeRadius", "半径", "slider", 1, 12, .5});
@@ -74,11 +76,13 @@ int main() {
     assert(smokeFields[0].key == rule::smokeRadius && smokeFields[0].label == "半径");
     assert(smokeFields[0].lo == 1 && smokeFields[0].hi == 12 && smokeFields[0].step == .5);
     assert(smokeFields[0].kind == Control::Slider);
-    assert(smokeFields.size() == moduleFieldCount(rule::M18) - 2);
+    assert(smokeFields.size() == moduleFieldCount(rule::M18) + moduleFieldCount(rule::Physics) - 2);
     bool hasSmokeLife = false;
     for (auto const& field : smokeFields) {
         assert(field.key != rule::selfSmoke && field.key != rule::creativeSmoke);
-        assert(rule::fields[size_t(field.key)].page == rule::M18);
+        auto page = rule::fields[size_t(field.key)].page;
+        assert(page == rule::M18 || page == rule::Physics);
+        if (field.key == rule::smokeFollow) assert(field.choice());
         hasSmokeLife |= field.key == rule::smokeLife;
     }
     assert(hasSmokeLife);

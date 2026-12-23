@@ -23,7 +23,7 @@ import zipfile
 
 FORMAT_VERSION = 1
 COMPILER_CACHE_TAG = "btpack-compiler-v4"
-DEFAULT_CONTENT_VERSION = "0.3.0"
+DEFAULT_CONTENT_VERSION = "0.3.1"
 
 # Limits mirrored from src-common/pack/Registry.cpp and protocol/Settings.h.
 MAX_REGISTRY_ITEMS = 64
@@ -1333,6 +1333,12 @@ def _resolve_catalog(definitions: dict[str, Any], label: str, bag: DiagnosticBag
         if parent is not None:
             parent = deepcopy(parent)
             if is_item:
+                # Older children of the built-in M18 used a fixed release point.
+                # Explicit modes on third-party parents are inherited normally.
+                if parent_id == "bedrock_throw:m18_smoke" and isinstance(parent.get("effects"), dict):
+                    smoke = parent["effects"].get("smoke")
+                    if isinstance(smoke, dict):
+                        smoke.pop("releaseMode", None)
                 for inherited_key in ("id", "extends", "pack", "flight", "sounds", "smoke_particle"):
                     parent.pop(inherited_key, None)
             else:
@@ -1839,7 +1845,7 @@ def _validate_registry_menu(item: Mapping[str, Any], base: str) -> None:
     if not isinstance(raw_fields, list) or len(raw_fields) > MAX_REGISTRY_FIELDS:
         raise RegistryLimitError(f"{base}.menu.fields", f"must be an array of at most {MAX_REGISTRY_FIELDS} fields")
     from .fields import RULES_BY_KEY
-    item_pages = frozenset({"M67", "M18", "M84", "Molotov"})
+    item_pages = frozenset({"M67", "M18", "M84", "Molotov", "Physics"})
     seen: set[str] = set()
     for index, field in enumerate(raw_fields):
         path = f"{base}.menu.fields[{index}]"
@@ -1928,6 +1934,8 @@ def _validate_registry_item(item: Any, index: int) -> dict[str, int]:
 
 
 def _catalog_encoded_size(registry: Mapping[str, Any], item_sizes: Sequence[Mapping[str, Any]]) -> int:
+    from .fields import RULE_KEYS
+
     def text_size(value: str) -> int:
         return 4 + len(value.encode("utf-8"))
     total = 4 + 4 + 4 + 4  # magic, pack count, warning count, item count
@@ -1942,7 +1950,7 @@ def _catalog_encoded_size(registry: Mapping[str, Any], item_sizes: Sequence[Mapp
         for field in ("id", "flight", "name", "pack", "trigger", "smoke_particle"):
             total += text_size(item.get(field, "") or "")
         total += 1 + 1 + 4  # kind, visible, order
-        total += 75 * 4 * 2  # rules + defaults
+        total += len(RULE_KEYS) * 4 * 2  # rules + defaults
         total += 4 + 4  # menu field count + sound count
         for field in (item.get("menu") or {}).get("fields", []):
             total += text_size(field["key"]) + text_size(field.get("label", "")) + text_size(field.get("control", "")) + 12
@@ -2006,7 +2014,7 @@ def _stable_cache_value(value: Any, depth: int = 0) -> str:
     if isinstance(value, bytes):
         return "bytes:" + hashlib.sha256(value).hexdigest()
     if isinstance(value, types.CodeType):
-        return "code:" + hashlib.sha256(marshal.dumps(value, 4)).hexdigest()
+        return "code:" + hashlib.sha256(marshal.dumps(value, 2)).hexdigest()
     if isinstance(value, tuple):
         return "tuple:(" + ",".join(_stable_cache_value(v, depth + 1) for v in value) + ")"
     if isinstance(value, list):
@@ -2021,6 +2029,8 @@ def _stable_cache_value(value: Any, depth: int = 0) -> str:
     return f"{type(value).__module__}.{type(value).__qualname__}"
 
 
+# Marshal v3+ may emit a back-reference depending on transient CPython
+# refcounts. v2 serializes code by value, including constants and nested code.
 def _callable_fingerprint(function: Any) -> str:
     digest = hashlib.sha256()
     target = getattr(function, "__func__", function)
@@ -2030,7 +2040,7 @@ def _callable_fingerprint(function: Any) -> str:
     digest.update(b"\0")
     code = getattr(target, "__code__", None)
     if isinstance(code, types.CodeType):
-        digest.update(marshal.dumps(code, 4))
+        digest.update(marshal.dumps(code, 2))
     digest.update(b"\0")
     digest.update(_stable_cache_value(getattr(target, "__defaults__", None)).encode("utf-8"))
     digest.update(b"\0")
@@ -2074,7 +2084,7 @@ def _module_cache_fingerprint(module: types.ModuleType) -> str:
             module_code = None
     if isinstance(module_code, types.CodeType):
         digest.update(b"module-code\0")
-        digest.update(marshal.dumps(module_code, 4))
+        digest.update(marshal.dumps(module_code, 2))
     # Include nested function code and data constants. This is the PyInstaller
     # path where __file__ points into an archive and no .py file is on disk.
     for attr_name, value in sorted(vars(module).items()):
@@ -2214,6 +2224,7 @@ def compile_project(root: str | os.PathLike[str], output: str | os.PathLike[str]
         return CompilationResult(False, prep.root, output_path, None, prep.diagnostics, prep.packs, prep.items)
     normalize = normalize_fn or _load_normalize()
     generate = generate_fn or _load_generate()
+    from . import fields  # include validation metadata before the first cache lookup
     cache_key = _cache_key(prep, normalize, generate)
     cache_root = Path(cache_dir) if cache_dir is not None else None
     cached = cache_root / "v1" / cache_key if cache_root is not None else None

@@ -59,7 +59,7 @@ constexpr std::array channels{"总音量",     "取出与收回", "拔销、握�
                               "液体与拉环", "近身掠过声", "区分碰撞材质"};
 static_assert(channels.size() == audio::Count);
 constexpr std::array options{"原版光照",     "玻璃碎片",       "火星",     "淡烟",    "燃液滴落特效",
-                             "环境燃烧音效", "按距离降低特效", "光照亮度", "火焰质量"};
+                             "环境燃烧音效", "按距离降低特效", "光照亮度", "特效质量"};
 constexpr std::array qualities{"低", "中", "高"};
 constexpr std::array presets{"默认平衡", "战术竞技", "硬核模式", "娱乐模式", "导出当前设置到 preset.json",
                              "从 preset.json 导入并应用", "保存为新存档默认模板"};
@@ -258,7 +258,7 @@ struct Window {
         nav.insert(nav.end(), built.begin(), built.end());
         addPage(Page::Local, "表现与按键", "local");
         if (writable()) addPage(Page::Presets, "配置预设", "presets");
-        addPage(Page::Fire, "火焰表现", "fire");
+        addPage(Page::Fire, "火焰与爆炸", "fire");
         addPage(Page::Audio, "音效设置", "audio");
         addPage(Page::Packs, "包管理", "packs");
         navOffset = std::clamp(navOffset, 0, std::max(0, int(nav.size()) - int(navRows)));
@@ -820,7 +820,7 @@ std::string pageTitle() {
     case Page::Debug: return "创造测试";
     case Page::Local: return "表现与按键";
     case Page::Presets: return "配置预设";
-    case Page::Fire: return "火焰表现";
+    case Page::Fire: return "火焰与爆炸";
     case Page::Audio: return "音效设置";
     case Page::Packs: return "Throw Pack 包管理";
     case Page::Item: {
@@ -865,6 +865,7 @@ std::string pageGlyph(Page p) {
 }
 std::string displayValue(ui::EditorField const& field, float v) {
     if (field.choice()) {
+        if (field.key == smokeFollow) return v >= .5f ? "跟随弹体" : "固定爆点";
         if (field.key == curve) {
             int i = std::clamp(int(std::lround(v)), 0, int(curves.size()) - 1);
             return curves[size_t(i)];

@@ -23,13 +23,22 @@
   "physics": {
     "gravity": 0.045,
     "drag": 0.0,
-    "bounce": 0.2175,
-    "friction": 0.25,
-    "speed": 1.0
+    "bounce": 0.12,
+    "friction": 0.48,
+    "speed": 1.0,
+    "waterDrag": 0.35,
+    "waterBounce": 0,
+    "materialResponse": 1,
+    "bounceDecay": 0.65
   },
   "trigger": "timer",
   "effects": {
-    "smoke": true,
+    "smoke": {
+      "releaseMode": "follow_projectile",
+      "emitter": true,
+      "retainModel": true,
+      "residualTime": 3
+    },
     "particle": true,
     "sound": true
   },

@@ -45,7 +45,8 @@ EditorField makeField(pack::Item const& item, rule::Key key, pack::MenuField con
     }
     auto const& c = f.control;
     bool shapeToggle = same(f.lo, 0.f) && same(f.hi, 1.f) && same(f.step, 1.f);
-    if (contains(c, "toggle") || contains(c, "switch") || contains(c, "bool") || contains(c, "check") || shapeToggle)
+    if (key == rule::smokeFollow) f.kind = Control::Choice;
+    else if (contains(c, "toggle") || contains(c, "switch") || contains(c, "bool") || contains(c, "check") || shapeToggle)
         f.kind = Control::Toggle;
     else if (c == "number" || c == "input" || c == "text")
         f.kind = Control::Number;
@@ -121,13 +122,14 @@ std::vector<EditorField> editorFields(pack::Item const& item) {
         if (keyFromName(mf.key, key) && !meta[size_t(key)]) meta[size_t(key)] = &mf;
     }
     int page = kindPage(item.kind);
+    bool showPhysics = page >= 0 && item.kind != Bottle && item.trigger != "impact";
     std::array<bool, rule::count> seen{};
     std::vector<EditorField> result;
     auto add = [&](rule::Key key) {
         if (seen[size_t(key)]) return;
         auto const& spec = rule::fields[size_t(key)];
         if (spec.page == rule::General || spec.page == rule::Debug || legacyHidden(key)) return;
-        if (page >= 0 && int(spec.page) != page) return;
+        if (int(spec.page) != page && !(showPhysics && spec.page == rule::Physics)) return;
         seen[size_t(key)] = true;
         result.push_back(makeField(item, key, meta[size_t(key)]));
     };
@@ -138,6 +140,9 @@ std::vector<EditorField> editorFields(pack::Item const& item) {
     if (page >= 0)
         for (auto const& f : rule::fields)
             if (int(f.page) == page) add(f.key);
+    if (showPhysics)
+        for (auto const& f : rule::fields)
+            if (f.page == rule::Physics) add(f.key);
     return result;
 }
 

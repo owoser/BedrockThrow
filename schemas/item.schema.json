@@ -681,6 +681,84 @@
         },
         "numbers": {
           "const": 0
+        },
+        "bounce": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 2.0
+        },
+        "friction": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0
+        },
+        "waterDrag": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0
+        },
+        "waterBounce": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 2.0
+        },
+        "materialResponse": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 2.0
+        },
+        "bounceDecay": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0
+        },
+        "smokeFollow": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0,
+          "multipleOf": 1.0
+        },
+        "smokeEmitter": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0,
+          "multipleOf": 1.0
+        },
+        "smokeRetain": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0,
+          "multipleOf": 1.0
+        },
+        "smokeResidual": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 15.0,
+          "multipleOf": 0.5
+        },
+        "ceilingFire": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0,
+          "multipleOf": 1.0
+        },
+        "ceilingRadius": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 4.0,
+          "multipleOf": 1.0
+        },
+        "ceilingLife": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 45.0,
+          "multipleOf": 0.5
+        },
+        "ceilingLight": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0,
+          "multipleOf": 1.0
         }
       },
       "additionalProperties": false,
@@ -759,7 +837,21 @@
         "trail",
         "range",
         "testShield",
-        "numbers"
+        "numbers",
+        "bounce",
+        "friction",
+        "waterDrag",
+        "waterBounce",
+        "materialResponse",
+        "bounceDecay",
+        "smokeFollow",
+        "smokeEmitter",
+        "smokeRetain",
+        "smokeResidual",
+        "ceilingFire",
+        "ceilingRadius",
+        "ceilingLife",
+        "ceilingLight"
       ]
     },
     "defaults": {
@@ -1363,6 +1455,84 @@
         },
         "numbers": {
           "const": 0
+        },
+        "bounce": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 2.0
+        },
+        "friction": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0
+        },
+        "waterDrag": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0
+        },
+        "waterBounce": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 2.0
+        },
+        "materialResponse": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 2.0
+        },
+        "bounceDecay": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0
+        },
+        "smokeFollow": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0,
+          "multipleOf": 1.0
+        },
+        "smokeEmitter": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0,
+          "multipleOf": 1.0
+        },
+        "smokeRetain": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0,
+          "multipleOf": 1.0
+        },
+        "smokeResidual": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 15.0,
+          "multipleOf": 0.5
+        },
+        "ceilingFire": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0,
+          "multipleOf": 1.0
+        },
+        "ceilingRadius": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 4.0,
+          "multipleOf": 1.0
+        },
+        "ceilingLife": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 45.0,
+          "multipleOf": 0.5
+        },
+        "ceilingLight": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0,
+          "multipleOf": 1.0
         }
       },
       "additionalProperties": false,
@@ -1441,7 +1611,21 @@
         "trail",
         "range",
         "testShield",
-        "numbers"
+        "numbers",
+        "bounce",
+        "friction",
+        "waterDrag",
+        "waterBounce",
+        "materialResponse",
+        "bounceDecay",
+        "smokeFollow",
+        "smokeEmitter",
+        "smokeRetain",
+        "smokeResidual",
+        "ceilingFire",
+        "ceilingRadius",
+        "ceilingLife",
+        "ceilingLight"
       ]
     },
     "physics": {
@@ -1471,6 +1655,26 @@
           "type": "number",
           "minimum": 0.1,
           "maximum": 4.0
+        },
+        "waterDrag": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0
+        },
+        "waterBounce": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 2.0
+        },
+        "materialResponse": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 2.0
+        },
+        "bounceDecay": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0
         }
       },
       "additionalProperties": false,
@@ -1479,7 +1683,11 @@
         "drag",
         "bounce",
         "friction",
-        "speed"
+        "speed",
+        "waterDrag",
+        "waterBounce",
+        "materialResponse",
+        "bounceDecay"
       ],
       "x-maxJsonBytes": 65536
     },
@@ -1628,6 +1836,24 @@
                   "minLength": 1,
                   "maxLength": 9,
                   "pattern": "^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$"
+                },
+                "releaseMode": {
+                  "enum": [
+                    "fixed",
+                    "follow_projectile"
+                  ]
+                },
+                "emitter": {
+                  "type": "boolean"
+                },
+                "retainModel": {
+                  "type": "boolean"
+                },
+                "residualTime": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 15,
+                  "multipleOf": 0.5
                 }
               },
               "additionalProperties": false
@@ -1786,6 +2012,23 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 128
+                },
+                "ceilingFire": {
+                  "type": "boolean"
+                },
+                "ceilingLight": {
+                  "type": "boolean"
+                },
+                "ceilingRadius": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4
+                },
+                "ceilingLife": {
+                  "type": "number",
+                  "minimum": 0.5,
+                  "maximum": 45,
+                  "multipleOf": 0.5
                 }
               },
               "additionalProperties": false
@@ -2441,7 +2684,21 @@
                   "trail",
                   "range",
                   "testShield",
-                  "numbers"
+                  "numbers",
+                  "bounce",
+                  "friction",
+                  "waterDrag",
+                  "waterBounce",
+                  "materialResponse",
+                  "bounceDecay",
+                  "smokeFollow",
+                  "smokeEmitter",
+                  "smokeRetain",
+                  "smokeResidual",
+                  "ceilingFire",
+                  "ceilingRadius",
+                  "ceilingLife",
+                  "ceilingLight"
                 ],
                 "maxLength": 64,
                 "x-maxUtf8Bytes": 64

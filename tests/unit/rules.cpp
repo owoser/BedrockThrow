@@ -8,6 +8,12 @@
 int main() {
     using namespace bt;
     using namespace bt::rule;
+    static_assert(count == 89 && bounce == 75);
+    Rules precision;
+    precision[bounce] = .2175f;
+    assert(!precision.error());
+    precision[waterDrag] = 1.01f;
+    assert(precision.error());
     static_assert(ids.size() == Unknown && actors.size() == ids.size());
     for (int i = 0; i < Unknown; ++i) {
         assert(identify(ids[i]) == i);
@@ -49,7 +55,8 @@ int main() {
                           std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity()}) {
             auto invalid = r;
             invalid[f.key] = bad;
-            assert(invalid.error());
+            if (f.page == Physics && bad >= f.lo && bad <= f.hi) assert(!invalid.error());
+            else assert(invalid.error());
         }
     }
     auto invalid = r;

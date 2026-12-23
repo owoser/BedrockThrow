@@ -15,7 +15,7 @@ inline Kind identify(std::string_view id) { return Kind(std::find(ids.begin(), i
 namespace rule {
 // The editor, disk format and network snapshot use this single field table.
 // Seconds use 0.05 s units at the simulation boundary.
-enum Page { General, M67, M18, M84, Molotov, Debug };
+enum Page { General, M67, M18, M84, Molotov, Debug, Physics };
 // clang-format off
 #define BT_FIELDS(X) \
  X(enabled,General,"启用投掷物",1,0,1,1) \
@@ -92,7 +92,21 @@ enum Page { General, M67, M18, M84, Molotov, Debug };
  X(trail,Debug,"轨迹标记",0,0,1,1) \
  X(range,Debug,"范围标记",0,0,1,1) \
  X(testShield,Debug,"测试免伤（仅自己，本次连接）",0,0,1,1) \
- X(numbers,Debug,"实际扣血提示",0,0,1,1)
+ X(numbers,Debug,"实际扣血提示",0,0,1,1) \
+ X(bounce,Physics,"反弹系数",0.24,0,2,0.01) \
+ X(friction,Physics,"表面摩擦",0.38,0,1,0.01) \
+ X(waterDrag,Physics,"水中阻力",0.35,0,1,0.01) \
+ X(waterBounce,Physics,"水下反弹系数",0,0,2,0.01) \
+ X(materialResponse,Physics,"材质影响倍率",1,0,2,0.01) \
+ X(bounceDecay,Physics,"连续反弹保留比例",0.65,0,1,0.01) \
+ X(smokeFollow,M18,"烟雾释放模式",0,0,1,1) \
+ X(smokeEmitter,M18,"喷口烟流",1,0,1,1) \
+ X(smokeRetain,M18,"放烟结束后保留弹体",1,0,1,1) \
+ X(smokeResidual,M18,"弹体残留时间（秒）",3,0,15,0.5) \
+ X(ceilingFire,Molotov,"方块底面燃烧",1,0,1,1) \
+ X(ceilingRadius,Molotov,"底面扩散半径（格）",2,0,4,1) \
+ X(ceilingLife,Molotov,"底面燃烧时间（秒）",4,0.5,45,0.5) \
+ X(ceilingLight,Molotov,"底面火光",1,0,1,1)
 
 // clang-format on
 #define BT_ENUM(key, ...) key,
@@ -139,7 +153,8 @@ struct Rules {
     char const* error() const {
         for (auto f : fields) {
             auto x = value[f.key];
-            if (!std::isfinite(x) || x < f.lo || x > f.hi || std::abs(x / f.step - std::round(x / f.step)) > .001f)
+            if (!std::isfinite(x) || x < f.lo || x > f.hi ||
+                (f.page != Physics && std::abs(x / f.step - std::round(x / f.step)) > .001f))
                 return f.title;
         }
         if (value[minDamage] > value[maxDamage]) return "边缘伤害不能高于最大伤害";

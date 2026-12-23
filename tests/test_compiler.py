@@ -293,17 +293,17 @@ class CompileTests(unittest.TestCase):
 
         bp = json.loads((self.output / "behavior_pack" / "manifest.json").read_text(encoding="utf-8"))
         rp = json.loads((self.output / "resource_pack" / "manifest.json").read_text(encoding="utf-8"))
-        self.assertEqual(bp["header"]["version"], [0, 3, 0])
-        self.assertEqual(rp["header"]["version"], [0, 3, 0])
-        self.assertEqual(bp["modules"][0]["version"], [0, 3, 0])
-        self.assertEqual(rp["dependencies"][0]["version"], [0, 3, 0])
+        self.assertEqual(bp["header"]["version"], [0, 3, 1])
+        self.assertEqual(rp["header"]["version"], [0, 3, 1])
+        self.assertEqual(bp["modules"][0]["version"], [0, 3, 1])
+        self.assertEqual(rp["dependencies"][0]["version"], [0, 3, 1])
 
     def test_resource_content_change_updates_and_syncs_both_manifests(self) -> None:
         result = self.compile(generate=changed_generate)
         self.assertTrue(result.success, [d.format() for d in result.diagnostics])
         bp = json.loads((self.output / "behavior_pack" / "manifest.json").read_text(encoding="utf-8"))
         rp = json.loads((self.output / "resource_pack" / "manifest.json").read_text(encoding="utf-8"))
-        self.assertNotEqual(bp["header"]["version"], [0, 3, 0])
+        self.assertNotEqual(bp["header"]["version"], [0, 3, 1])
         digest = _payload_digest_pair(self.output / "behavior_pack", self.output / "resource_pack")
         fingerprint = int(digest[:8], 16)
         expected = [0, 4 + (((fingerprint >> 16) & 0xFFFF) % 65531), fingerprint & 0xFFFF]
@@ -334,7 +334,7 @@ class CompileTests(unittest.TestCase):
         result = self.compile()
         self.assertTrue(result.success, [d.format() for d in result.diagnostics])
         bp = json.loads((self.output / "behavior_pack" / "manifest.json").read_text(encoding="utf-8"))
-        self.assertEqual(bp["header"]["version"], [0, 3, 0])
+        self.assertEqual(bp["header"]["version"], [0, 3, 1])
 
     def test_content_digest_ignores_json_formatting_and_locale_order(self) -> None:
         behavior = self.sandbox.path / "b"
@@ -596,6 +596,21 @@ class CompileTests(unittest.TestCase):
         self.assertEqual((self.output / "registry.json").read_bytes(), registry_before)
         self.assertEqual(_payload_digest_pair(self.output / "behavior_pack", self.output / "resource_pack"), before)
 
+    def test_m18_release_mode_is_opt_in_for_inherited_items(self) -> None:
+        parent = self.packs / "default/data/bedrock_throw/throwables/m18_smoke.json"
+        child = self.packs / "test/data/test/throwables/blue_smoke.json"
+        for file, expected in [(parent, 0), (child, 1)]:
+            data = json.loads(file.read_text(encoding="utf-8"))
+            data["effects"]["smoke"]["releaseMode"] = "follow_projectile"
+            write_json(file, data)
+            result = compile_project(self.root, self.output, base=self.base, host_version="0.3.1",
+                                     generate_fn=stub_generate)
+            self.assertTrue(result.success, [d.format() for d in result.diagnostics])
+            reg = json.loads((self.output / "registry.json").read_text(encoding="utf-8"))
+            items = {d["id"]: d for d in reg["items"]}
+            self.assertEqual(items["bedrock_throw:m18_smoke"]["rules"]["smokeFollow"], 1)
+            self.assertEqual(items["test:blue_smoke"]["rules"]["smokeFollow"], expected)
+
     def test_cache_reuse_produces_same_tree(self) -> None:
         cache = self.sandbox.path / "cache"
         first = compile_project(
@@ -606,7 +621,7 @@ class CompileTests(unittest.TestCase):
             self.root, self.sandbox.path / "out2", base=self.base, host_version="0.3.0", cache_dir=cache,
             normalize_fn=stub_normalize, generate_fn=stub_generate,
         )
-        self.assertTrue(first.success and second.success)
+        self.assertTrue(first.success and second.success, [d.format() for r in (first, second) for d in r.diagnostics])
         self.assertFalse(first.cache_hit)
         self.assertTrue(second.cache_hit)
         self.assertEqual(first.cache_key, second.cache_key)
@@ -649,7 +664,7 @@ class CompileTests(unittest.TestCase):
             first = self.compile(output=self.sandbox.path / "impl-out-a", cache=cache)
         with patch.object(compiler_module, "_implementation_digest", return_value="b" * 64):
             second = self.compile(output=self.sandbox.path / "impl-out-b", cache=cache)
-        self.assertTrue(first.success and second.success)
+        self.assertTrue(first.success and second.success, [d.format() for r in (first, second) for d in r.diagnostics])
         self.assertFalse(first.cache_hit)
         self.assertFalse(second.cache_hit)
         self.assertNotEqual(first.cache_key, second.cache_key)

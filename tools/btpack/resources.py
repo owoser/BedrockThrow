@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Compile BedrockThrow 0.3.0 Throw Pack definitions into Bedrock BP/RP files.
+"""Compile BedrockThrow 0.3.1 Throw Pack definitions into Bedrock BP/RP files.
 
 Only Python's standard library is used. The caller supplies the base BP/RP
 template, extracted pack roots keyed by namespace, and normalized item
@@ -950,7 +950,7 @@ class _Compiler:
                     "minecraft:pushable": {"is_pushable": False, "is_pushable_by_piston": False},
                     "minecraft:damage_sensor": {"triggers": [{"cause": "all", "deals_damage": "no"}]},
                     "minecraft:timer": {
-                        "time": 12,
+                        "time": 100 if item["kind"] == "smoke" else 12,
                         "looping": False,
                         "time_down_event": {"event": expire_event, "target": "self"},
                     },

@@ -194,6 +194,7 @@ class ResourceCompilerTests(unittest.TestCase):
             flight = read_json(bp / "entities/test_blue_smoke_flight.json")["minecraft:entity"]
             self.assertEqual(flight["description"]["identifier"], "test:blue_smoke_flight")
             self.assertIn("test:expire", flight["events"])
+            self.assertGreater(flight["components"]["minecraft:timer"]["time"], 10 + 60 + 15)
 
             attach = read_json(rp / "attachables/test_blue_smoke.json")["minecraft:attachable"]["description"]
             self.assertEqual(attach["identifier"], "test:blue_smoke")
@@ -331,9 +332,15 @@ class ResourceCompilerTests(unittest.TestCase):
         for key, (page, effects, order) in expected.items():
             data = read_json(ROOT / f"packs/default/data/bedrock_throw/throwables/{key}.json")
             self.assertNotIn("defaults", data)
-            self.assertEqual(set(data["rules"]), {row[0] for row in RULES if row[1] == page})
+            mapped = {"M18": {"smokeFollow", "smokeRetain", "smokeEmitter", "smokeResidual"},
+                      "Molotov": {"ceilingFire", "ceilingLight", "ceilingLife", "ceilingRadius"}}
+            self.assertEqual(set(data["rules"]), {row[0] for row in RULES if row[1] == page} - mapped.get(page, set()))
             modules = {name: True for name in effects}
+            if key == "m18_smoke":
+                modules["smoke"] = {"releaseMode": "follow_projectile", "emitter": True,
+                                    "retainModel": True, "residualTime": 3}
             if key == "molotov":
+                modules["fire_area"] = {"ceilingFire": True, "ceilingLight": True, "ceilingLife": 4, "ceilingRadius": 2}
                 modules["light"] = {"low": 10, "level": 15, "flight": 15}
             self.assertEqual(data["effects"], modules)
             self.assertEqual(data["menu"], {"order": order})

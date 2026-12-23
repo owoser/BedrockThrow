@@ -36,6 +36,7 @@ struct State {
     Rules global;
     std::map<std::string, ItemState> items;
     bool legacy = false;
+    bool schema5 = false;
 };
 
 State live;
@@ -93,7 +94,8 @@ bool number(nlohmann::json const& value, float& output) {
     return std::isfinite(output);
 }
 void roundRule(nlohmann::json& object, Field const& field, float value) {
-    object[field.name] = std::round(double(value) * 100) / 100;
+    // Physics sliders step by hundredths, but pack coefficients may be more precise.
+    object[field.name] = field.page == Physics ? double(value) : std::round(double(value) * 100) / 100;
 }
 
 bool readLegacyGlobal(nlohmann::json const& obj, Rules& result) {
@@ -101,7 +103,7 @@ bool readLegacyGlobal(nlohmann::json const& obj, Rules& result) {
     if (schema < 1 || schema > 4) return false;
     Rules r;
     for (auto const& field : fields) {
-        if (field.key == testShield) continue;
+        if (field.key == testShield || field.key >= bounce) continue;
         if (schema != 4 && field.key >= splashUp && field.key <= bottlePush && !obj.contains(field.name)) continue;
         if (schema == 1 && !obj.contains(field.name) && introducedInV2(field.key)) continue;
         auto it = obj.find(field.name);
@@ -156,9 +158,10 @@ bool readState(fs::path const& src, State& output) {
     if (obj.is_discarded() || !obj.is_object() || !obj.contains("schema") || !obj["schema"].is_number_integer())
         return false;
     auto schemaValue = obj["schema"].get<int64_t>();
-    if (schemaValue < 1 || schemaValue > 5) return false;
+    if (schemaValue < 1 || schemaValue > 6) return false;
     int schema = static_cast<int>(schemaValue);
     State result;
+    result.schema5 = schema == 5;
     if (schema < 5) {
         if (!readLegacyGlobal(obj, result.global)) return false;
         result.legacy = true;
@@ -188,7 +191,7 @@ bool readState(fs::path const& src, State& output) {
 
 bool saveState(fs::path const& dst, State const& state) {
     if (dst.empty() || state.global.error()) return false;
-    nlohmann::json obj = {{"schema", 5}, {"rules", nlohmann::json::object()}, {"items", nlohmann::json::object()}};
+    nlohmann::json obj = {{"schema", 6}, {"rules", nlohmann::json::object()}, {"items", nlohmann::json::object()}};
     for (auto const& field : fields) {
         if (!isGlobal(field) || field.key == testShield) continue;
         roundRule(obj["rules"], field, state.global[field.key]);
@@ -303,7 +306,7 @@ bool validateReloadCatalog(pack::Catalog const& catalog, std::string* reason = n
 
 bool migrateAndPrune(State& state, pack::Catalog const& catalog) {
     if (catalog.items.empty()) return false;
-    bool changed = false;
+    bool changed = state.schema5;
     if (state.legacy) {
         std::map<std::string, ItemState> migrated;
         Rules defaults;
@@ -333,7 +336,8 @@ bool migrateAndPrune(State& state, pack::Catalog const& catalog) {
         }
         Rules normalized = item->defaults;
         for (auto const& field : fields)
-            if (!isGlobal(field)) normalized[field.key] = it->second.rules[field.key];
+            if (!isGlobal(field) && !(state.schema5 && field.key >= bounce))
+                normalized[field.key] = it->second.rules[field.key];
         if (normalized.error() || sameItemRules(normalized, item->defaults)) {
             it = state.items.erase(it);
             changed = true;
@@ -345,6 +349,7 @@ bool migrateAndPrune(State& state, pack::Catalog const& catalog) {
         }
         ++it;
     }
+    state.schema5 = false;
     return changed;
 }
 

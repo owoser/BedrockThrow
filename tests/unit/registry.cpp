@@ -29,6 +29,7 @@ int main() {
     static_assert(!std::is_trivially_copyable_v<Settings::Data>);
     static_assert(sizeof(Settings::Data) < 1024);
     static_assert(sizeof(decltype(Change::Data::itemId)) == 128);
+    static_assert(sizeof(Change::Data) == 496);
     static_assert(pack::MaxItems == 64);
     assert(pack::authority() != nullptr && pack::view() != nullptr);
 
@@ -66,7 +67,7 @@ int main() {
           "id": "test:blue_smoke", "flight": "test:blue_smoke_flight",
           "name": "蓝色烟雾弹", "pack": "test", "kind": "smoke", "trigger": "timer",
           "smoke_particle": "test:blue_smoke",
-          "rules": {"smokeRadius": 7, "smokeLife": 22, "tint": 2, "creativeSmoke": 0},
+          "rules": {"smokeRadius": 7, "smokeLife": 22, "bounce": 0.2175, "tint": 2, "creativeSmoke": 0},
           "physics": {"gravity": 0.04, "drag": 0.02},
           "effects": {"smoke": {"radius": 7, "duration": 22}},
           "menu": {"visible": true, "order": 10, "fields": [
@@ -129,6 +130,7 @@ int main() {
     assert(first && !first->items.empty());
     auto* synced = pack::find(*first, "test:blue_smoke");
     assert(synced && synced->rules[smokeRadius] == 8 && synced->rules[smokeLife] == 20);
+    assert(synced->rules[bounce] == .2175f && synced->defaults[bounce] == .2175f);
     assert(synced->defaults[smokeRadius] == 7 && synced->defaults[smokeLife] == 22);
     assert(synced->rules[enabled] == 0 && synced->rules[cooldown] == 1.25f);
     assert(synced->rules[numbers] == 1 && synced->rules[testShield] == 1);

@@ -37,7 +37,12 @@
   "effects": {
     "damage": true,
     "explosion": true,
-    "fire_area": true,
+    "fire_area": {
+      "ceilingFire": true,
+      "ceilingRadius": 2,
+      "ceilingLife": 4,
+      "ceilingLight": true
+    },
     "particle": true,
     "sound": true,
     "light": {

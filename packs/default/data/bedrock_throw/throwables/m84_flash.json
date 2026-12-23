@@ -22,9 +22,13 @@
   "physics": {
     "gravity": 0.045,
     "drag": 0.0,
-    "bounce": 0.45,
-    "friction": 0.25,
-    "speed": 1.0
+    "bounce": 0.18,
+    "friction": 0.42,
+    "speed": 1.0,
+    "waterDrag": 0.35,
+    "waterBounce": 0,
+    "materialResponse": 1,
+    "bounceDecay": 0.65
   },
   "trigger": "timer",
   "effects": {

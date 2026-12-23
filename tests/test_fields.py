@@ -51,7 +51,7 @@ class RulesSourceTests(unittest.TestCase):
             if match:
                 key, page, title, initial, lo, hi, step = match.groups()
                 parsed.append((key, page, title, float(initial), float(lo), float(hi), float(step)))
-        self.assertEqual(len(parsed), 75)
+        self.assertEqual(len(parsed), 89)
         self.assertEqual(parsed, list(fields.RULES))
         self.assertEqual(len(fields.RULE_KEYS), len(set(fields.RULE_KEYS)))
         self.assertEqual(fields.RULES_SOURCE, "src-common/config/Rules.h")
@@ -59,7 +59,7 @@ class RulesSourceTests(unittest.TestCase):
     def test_rules_schema_is_public_standalone_table(self) -> None:
         rules_doc = json.loads((REPO / "schemas/rules.json").read_text(encoding="utf-8"))
         self.assertEqual(rules_doc["source"], fields.RULES_SOURCE)
-        self.assertEqual(len(rules_doc["rules"]), 75)
+        self.assertEqual(len(rules_doc["rules"]), 89)
         by_key = {row["key"]: row for row in rules_doc["rules"]}
         for key, page, title, initial, lo, hi, step in fields.RULES:
             row = by_key[key]
@@ -77,12 +77,13 @@ class RuleValidationTests(unittest.TestCase):
             "min": 1, "max": 12, "step": .5,
         }]}
         fields.normalize(item)
-        self.assertEqual(len(item["rules"]), 75)
+        self.assertEqual(len(item["rules"]), 89)
         self.assertEqual(set(item["rules"]), set(fields.RULE_KEYS))
         self.assertEqual(item["rules"]["smokeRadius"], 6)
         self.assertEqual(item["rules"]["smokeLife"], 18)
         self.assertEqual(item["physics"], {
-            "gravity": .045, "drag": 0, "bounce": .2175, "friction": .25, "speed": 1,
+            "gravity": .045, "drag": 0, "bounce": .12, "friction": .48, "speed": 1,
+            "waterDrag": .35, "waterBounce": 0, "materialResponse": 1, "bounceDecay": .65,
         })
         self.assertTrue(item["effects"]["smoke"])
         self.assertTrue(item["effects"]["particle"])
@@ -336,6 +337,36 @@ class EffectAndPhysicsTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, message):
                     fields.normalize(item)
 
+    def test_surface_rules_and_menu_aliases(self) -> None:
+        item = base_item()
+        item["physics"] = {"bounce": .2175, "waterBounce": 0, "materialResponse": 0, "bounceDecay": .39}
+        item["effects"] = {"smoke": {"releaseMode": "follow_projectile", "emitter": False,
+                                     "retainModel": False, "residualTime": 0}}
+        item["menu"] = {"fields": [{"path": "effects.smoke.releaseMode"}, {"path": "physics.bounce"}]}
+        item["defaults"] = {}
+        fields.normalize(item)
+        for group in ("rules", "defaults"):
+            for k, value in {"bounce": .2175, "materialResponse": 0, "bounceDecay": .39,
+                             "smokeFollow": 1, "smokeEmitter": 0, "smokeRetain": 0, "smokeResidual": 0}.items():
+                self.assertEqual(item[group][k], value)
+        self.assertEqual(item["menu"]["fields"][0]["control"], "choice")
+        self.assertEqual(item["menu"]["fields"][1]["key"], "bounce")
+        bottle = base_item("bottle")
+        bottle["effects"] = {"fire_area": {"ceilingFire": False, "ceilingLight": False,
+                                              "ceilingLife": 2.5, "ceilingRadius": 0}}
+        fields.normalize(bottle)
+        self.assertEqual([bottle["rules"][k] for k in ("ceilingFire", "ceilingLight", "ceilingLife", "ceilingRadius")],
+                         [0, 0, 2.5, 0])
+        for group, value in [("physics", {"waterDrag": 1.01}), ("physics", {"bounceDecay": True}),
+                             ("effects", {"smoke": {"releaseMode": "oops"}}),
+                             ("effects", {"smoke": {"residualTime": 16}}),
+                             ("effects", {"fire_area": {"ceilingRadius": 2.2}}),
+                             ("effects", {"fire_area": {"ceilingLife": 0}})]:
+            invalid = base_item()
+            invalid[group] = value
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                fields.normalize(invalid)
+
     def test_physics_defaults_and_bounds(self) -> None:
         for kind in fields.KINDS:
             item = base_item(kind, f"test:{kind}")
@@ -399,7 +430,7 @@ class ItemAndSchemaTests(unittest.TestCase):
             loaded[name] = value
         item_schema = loaded["item.schema.json"]
         self.assertEqual(set(item_schema["properties"]["rules"]["properties"]), set(fields.RULE_KEYS))
-        self.assertEqual(len(item_schema["properties"]["rules"]["required"]), 75)
+        self.assertEqual(len(item_schema["properties"]["rules"]["required"]), 89)
         self.assertEqual(set(item_schema["properties"]["effects"]["properties"]), set(fields.EFFECT_ORDER))
         self.assertEqual(set(item_schema["properties"]["physics"]["properties"]), set(fields.PHYSICS_LIMITS))
         self.assertEqual(item_schema["properties"]["rules"]["properties"]["enabled"], {"const": 1})

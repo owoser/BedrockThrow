@@ -94,7 +94,7 @@ std::string shortened(std::string text, size_t limit = 512) {
     return text;
 }
 void status(CommandOrigin const&, CommandOutput& out) {
-    out.success("§6BedrockThrow 0.3.0 Throw Pack");
+    out.success("§6BedrockThrow {} Throw Pack", BT_VERSION);
     out.success("§e/bt packs list|info|validate|reload");
     out.success("§e/bt items list|info");
     out.success("§e/bt give <id> [count]");

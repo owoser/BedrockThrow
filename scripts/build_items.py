@@ -317,7 +317,10 @@ def export(item,atlas,animations):
     save(RP/f'attachables/bedrock_throw_{item}.json',attach)
     save(RP/f'entity/{flight}.entity.json',actor)
     save(BP/f'items/{item}.json',template(BP/'items/m67_frag.json',item,flight))
-    save(BP/f'entities/{flight}.json',template(BP/'entities/m67_flight.json',item,flight))
+    entity=template(BP/'entities/m67_flight.json',item,flight)
+    if item=='m18_smoke':
+        entity['minecraft:entity']['components']['minecraft:timer']['time']=100
+    save(BP/f'entities/{flight}.json',entity)
     atlas['texture_data']['bedrock_throw_'+item]=dict(textures='textures/items/bedrock_throw/'+item)
 
 

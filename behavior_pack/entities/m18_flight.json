@@ -34,7 +34,7 @@
         ]
       },
       "minecraft:timer": {
-        "time": 12,
+        "time": 100,
         "looping": false,
         "time_down_event": {
           "event": "bedrock_throw:expire",
