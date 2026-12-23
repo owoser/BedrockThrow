@@ -1,0 +1,164 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Production-header offline tests for the Alt+B menu model. No runtime or
+// private include stub is used: -DBT_UNIT_TEST selects Settings.h's plain C++
+// layout so the real pack/Registry.h and production MenuModel.cpp compile
+// without LeviLamina linkage.
+#ifndef BT_UNIT_TEST
+#define BT_UNIT_TEST
+#endif
+
+#include "pack/Registry.h"
+#include "MenuModel.h"
+#include <algorithm>
+#include <cassert>
+#include <cmath>
+#include <cstdio>
+#include <map>
+#include <utility>
+
+namespace {
+using namespace bt;
+
+pack::Item item(std::string id, std::string name, std::string pack, Kind kind, int order = 10) {
+    pack::Item result;
+    result.id = std::move(id);
+    result.name = std::move(name);
+    result.pack = std::move(pack);
+    result.kind = kind;
+    result.order = order;
+    return result;
+}
+
+size_t moduleFieldCount(rule::Page page) {
+    size_t count = 0;
+    for (auto const& field : rule::fields)
+        if (field.page == page) ++count;
+    return count;
+}
+} // namespace
+
+int main() {
+    using namespace bt::ui;
+    namespace rule = bt::rule;
+
+    rule::Key key = rule::enabled;
+    assert(keyFromName("smokeRadius", key) && key == rule::smokeRadius);
+    assert(keyFromName("rules.curve", key) && key == rule::curve);
+    assert(keyFromName("tab title", key) == false);
+    assert(!keyFromName("not_a_field", key));
+
+    // Per-kind fields are generated from the real Registry Item and Rules.h
+    // schema, with author metadata first and the complete module appended.
+    auto frag = item("bedrock_throw:m67_frag", "M67 破片手榴弹", "default", Frag);
+    frag.fields.push_back({"maxDamage", "主伤害", "input", 10, 50, 2});
+    frag.fields.push_back({"smokeRadius", "错误模块", "slider", 1, 12, .5});
+    frag.defaults[rule::maxDamage] = 28;
+    auto fragFields = editorFields(frag);
+    assert(!fragFields.empty());
+    assert(fragFields[0].key == rule::maxDamage && fragFields[0].label == "主伤害");
+    assert(fragFields[0].lo == 10 && fragFields[0].hi == 50 && fragFields[0].step == 2);
+    assert(fragFields[0].kind == Control::Number);
+    bool fragmentsHaveSmoke = false;
+    bool fragmentsHaveGeneral = false;
+    for (auto const& field : fragFields) {
+        fragmentsHaveSmoke |= field.key == rule::smokeRadius;
+        fragmentsHaveGeneral |= rule::fields[size_t(field.key)].page == rule::General;
+    }
+    assert(!fragmentsHaveSmoke && !fragmentsHaveGeneral);
+    assert(fragFields.size() == moduleFieldCount(rule::M67));
+
+    auto smoke = item("test:blue_smoke", "蓝色烟雾弹", "test", Smoke, 5);
+    smoke.fields.push_back({"smokeRadius", "半径", "slider", 1, 12, .5});
+    smoke.defaults[rule::smokeRadius] = 6;
+    auto smokeFields = editorFields(smoke);
+    assert(smokeFields[0].key == rule::smokeRadius && smokeFields[0].label == "半径");
+    assert(smokeFields[0].lo == 1 && smokeFields[0].hi == 12 && smokeFields[0].step == .5);
+    assert(smokeFields[0].kind == Control::Slider);
+    assert(smokeFields.size() == moduleFieldCount(rule::M18) - 2);
+    bool hasSmokeLife = false;
+    for (auto const& field : smokeFields) {
+        assert(field.key != rule::selfSmoke && field.key != rule::creativeSmoke);
+        assert(rule::fields[size_t(field.key)].page == rule::M18);
+        hasSmokeLife |= field.key == rule::smokeLife;
+    }
+    assert(hasSmokeLife);
+    assert(defaultValue(smoke, smokeFields[0]) == 6);
+
+    // Control aliases, toggle stepping and numeric parsing all stay in the
+    // production model rather than being duplicated by Overlay.cpp.
+    auto toggle = smokeFields[0];
+    toggle.label = "允许";
+    toggle.control = "switch";
+    toggle.lo = 0;
+    toggle.hi = 1;
+    toggle.step = 1;
+    smoke.fields.insert(smoke.fields.begin(), {"smokeCook", "允许", "switch", 0, 1, 1});
+    auto switchFields = editorFields(smoke);
+    auto switched = std::find_if(switchFields.begin(), switchFields.end(),
+                                 [](auto const& field) { return field.key == rule::smokeCook; });
+    assert(switched != switchFields.end() && switched->toggle());
+    toggle.kind = Control::Toggle;
+    assert(stepValue(toggle, 0, 1) == 1 && stepValue(toggle, 1, 1) == 0);
+
+    auto choice = smokeFields[0];
+    choice.kind = Control::Choice;
+    choice.lo = 0;
+    choice.hi = 3;
+    choice.step = 1;
+    assert(stepValue(choice, 3, 1) == 0);
+    assert(stepValue(choice, 0, -1) == 3);
+
+    float parsed = 0;
+    assert(parseNumber(smokeFields[0], "6.5", parsed) && std::abs(parsed - 6.5f) < .001f);
+    assert(parseNumber(smokeFields[0], "+6.5", parsed) && std::abs(parsed - 6.5f) < .001f);
+    assert(!parseNumber(smokeFields[0], "6.3", parsed));
+    assert(!parseNumber(smokeFields[0], "13", parsed));
+    assert(!parseNumber(smokeFields[0], "nan", parsed));
+    assert(!parseNumber(smokeFields[0], "", parsed));
+    assert(formatNumber(3.5f).find("3.5") != std::string::npos);
+
+    // Navigation is grouped by pack (default first), ordered inside a group,
+    // filters hidden items, and appends legacy SDK entries separately.
+    pack::Catalog catalog;
+    catalog.packs.push_back({"test", "测试包", "1.2.0", "测试", {"A"}});
+    catalog.packs.push_back({"default", "官方默认包", "1.0.0", "内置", {"BedrockThrow"}});
+    auto defItem = item("bedrock_throw:m67_frag", "M67 破片手榴弹", "default", Frag);
+    auto hidden = item("test:hidden", "隐藏烟", "test", Smoke, 1);
+    hidden.visible = false;
+    auto second = item("test:blue_smoke_2", "蓝色烟雾弹二号", "test", Smoke, 20);
+    catalog.items = {smoke, hidden, second, defItem};
+    std::vector<ExtraEntry> extras{{"minecraft:snowball", "Snowball"}};
+    auto nav = buildNavigation(catalog, extras, "");
+    assert(nav[0].kind == NavKind::Header && nav[0].id == "default" && nav[0].count == 1);
+    assert(nav[1].kind == NavKind::Item && nav[1].id == defItem.id);
+    assert(nav[2].kind == NavKind::Header && nav[2].id == "test" && nav[2].count == 2);
+    assert(nav[3].kind == NavKind::Item && nav[3].id == smoke.id);
+    assert(nav[4].kind == NavKind::Item && nav[4].id == second.id);
+    assert(nav.back().kind == NavKind::Extra && nav.back().id == "minecraft:snowball");
+    auto chinese = buildNavigation(catalog, extras, "蓝色");
+    assert(chinese.size() == 3 && chinese[0].kind == NavKind::Header && chinese[0].id == "test" &&
+           chinese[1].id == smoke.id && chinese[2].id == second.id);
+    auto packSearch = buildNavigation(catalog, extras, "TEST 蓝色");
+    assert(packSearch.size() == 3);
+    auto sdk = buildNavigation(catalog, extras, "snow");
+    assert(sdk.size() == 2 && sdk[0].kind == NavKind::Header && sdk[1].kind == NavKind::Extra);
+    assert(buildNavigation(catalog, extras, "no-match-anywhere").empty());
+
+    PackConfig config;
+    assert(parsePackConfig(R"({"disabled":["test","test",""],"order":["default","test","test"]})", config));
+    assert(config.valid && config.disabled.size() == 1 && config.order.size() == 2);
+    auto states = packStates(catalog, config);
+    assert(states.size() == 2);
+    std::map<std::string, bool> enabled;
+    for (auto const& state : states) enabled.emplace(state.id, state.enabled);
+    assert(enabled.at("default") && !enabled.at("test"));
+    config.disabled = {"default"};
+    states = packStates(catalog, config);
+    enabled.clear();
+    for (auto const& state : states) enabled.emplace(state.id, state.enabled);
+    assert(enabled.at("default") && enabled.at("test"));
+    assert(!parsePackConfig("[1,2,3]", config));
+    assert(!parsePackConfig("{bad", config));
+
+    std::puts("PASS: MenuModel production-header navigation, grouping, search, editors, controls, parsing and pack state");
+}
