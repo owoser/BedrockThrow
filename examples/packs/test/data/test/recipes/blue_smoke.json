@@ -9,12 +9,12 @@
     ],
     "unlock": [
       {
-        "item": "minecraft:gunpowder"
+        "item": "bedrock_throw:m18_smoke"
       }
     ],
     "ingredients": [
       {
-        "item": "minecraft:gunpowder"
+        "item": "bedrock_throw:m18_smoke"
       },
       {
         "item": "minecraft:blue_dye"
@@ -22,7 +22,7 @@
     ],
     "result": {
       "item": "test:blue_smoke",
-      "count": 2
+      "count": 1
     }
   }
 }

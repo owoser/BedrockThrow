@@ -328,6 +328,127 @@ class ResourceCompilerTests(unittest.TestCase):
             self.assertEqual(data["effects"], {name: True for name in effects})
             self.assertEqual(data["menu"], {"order": order})
 
+    def test_example_palettes_preserve_metal_alpha_and_recipe(self) -> None:
+        import colorsys
+        import hashlib
+        import math
+        import statistics
+        from PIL import Image
+
+        recipe = read_json(ROOT / "examples/packs/test/data/test/recipes/blue_smoke.json")["minecraft:recipe_shapeless"]
+        self.assertEqual(recipe["description"]["identifier"], "test:blue_smoke")
+        self.assertEqual(recipe["unlock"], [{"item": "bedrock_throw:m18_smoke"}])
+        self.assertEqual(recipe["ingredients"], [
+            {"item": "bedrock_throw:m18_smoke"},
+            {"item": "minecraft:blue_dye"},
+        ])
+        self.assertEqual(recipe["result"], {"item": "test:blue_smoke", "count": 1})
+
+        readme = (ROOT / "examples/packs/README.md").read_text(encoding="utf-8")
+        for phrase in ("bedrock_throw:m18_smoke", "minecraft:blue_dye",
+                       "钴蓝主体/浅蓝识别带", "靛紫主体/青绿识别带"):
+            self.assertIn(phrase, readme)
+
+        sources = {
+            "icon": ROOT / "resource_pack/textures/items/bedrock_throw/m18_smoke.png",
+            "skin": ROOT / "resource_pack/textures/entity/bedrock_throw/m18_smoke_default.png",
+        }
+        outputs = {
+            "blue_icon": ROOT / "examples/packs/test/assets/test/textures/items/blue_smoke.png",
+            "blue_skin": ROOT / "examples/packs/test/assets/test/textures/entity/blue_smoke.png",
+            "teal_icon": ROOT / "examples/packs/resource_override/assets/resource_override/textures/items/blue_alt.png",
+            "teal_skin": ROOT / "examples/packs/resource_override/assets/resource_override/textures/entity/blue_alt.png",
+        }
+        digest = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
+        source_hashes = {digest(path) for path in sources.values()}
+        output_hashes = [digest(path) for path in outputs.values()]
+        self.assertEqual(len(set(output_hashes)), 4)
+        self.assertTrue(set(output_hashes).isdisjoint(source_hashes))
+
+        original = {kind: Image.open(path).convert("RGBA") for kind, path in sources.items()}
+
+        def hsv(rgb):
+            return colorsys.rgb_to_hsv(*(channel / 255.0 for channel in rgb))
+
+        def painted(rgb):
+            return max(rgb) - min(rgb) >= 6 and 45.0 <= hsv(rgb)[0] * 360.0 <= 95.0
+
+        def summarize(image, y0, y1, source, keep=None):
+            hues, sats, vals, colours, src_luma, out_luma = [], [], [], set(), [], []
+            for y in range(y0, y1):
+                for x in range(image.width):
+                    rgb = image.getpixel((x, y))[:3]
+                    src_rgb = source.getpixel((x, y))[:3]
+                    if keep is not None and not keep(src_rgb):
+                        continue
+                    h, s, v = hsv(rgb)
+                    hues.append(h * 360.0)
+                    sats.append(s)
+                    vals.append(v)
+                    colours.add(rgb)
+                    src_luma.append(sum(src_rgb))
+                    out_luma.append(sum(rgb))
+            sm = sum(src_luma) / len(src_luma)
+            om = sum(out_luma) / len(out_luma)
+            cov = sum((a - sm) * (b - om) for a, b in zip(src_luma, out_luma))
+            corr = cov / math.sqrt(sum((a - sm) ** 2 for a in src_luma) *
+                                    sum((b - om) ** 2 for b in out_luma))
+            return {"hue_med": statistics.median(hues), "hue_min": min(hues), "hue_max": max(hues),
+                    "sat_med": statistics.median(sats), "val_med": statistics.median(vals),
+                    "val_min": min(vals), "val_max": max(vals), "unique": len(colours), "corr": corr}
+
+        summary = {}
+        for name, path in outputs.items():
+            image = Image.open(path).convert("RGBA")
+            kind = "icon" if name.endswith("icon") else "skin"
+            source = original[kind]
+            self.assertEqual(image.size, (64, 64))
+            self.assertEqual(image.getchannel("A").tobytes(), source.getchannel("A").tobytes())
+            if kind == "icon":
+                unchanged = 0
+                for y in range(64):
+                    for x in range(64):
+                        src = source.getpixel((x, y))
+                        dst = image.getpixel((x, y))
+                        if src[3] == 255 and not painted(src[:3]):
+                            self.assertEqual(dst, src)
+                            unchanged += 1
+                self.assertEqual(unchanged, 371)
+                summary[name] = {
+                    "body": summarize(image, 0, 64, source, lambda rgb: painted(rgb) and hsv(rgb)[0] * 360.0 >= 60.0),
+                    "band": summarize(image, 0, 64, source, lambda rgb: painted(rgb) and hsv(rgb)[0] * 360.0 < 60.0),
+                }
+            else:
+                self.assertEqual(image.crop((0, 32, 64, 64)).tobytes(),
+                                 source.crop((0, 32, 64, 64)).tobytes())
+                summary[name] = {"body": summarize(image, 0, 16, source),
+                                 "band": summarize(image, 16, 32, source)}
+            for region in summary[name].values():
+                self.assertGreater(region["unique"], 30)
+                self.assertGreater(region["val_max"] - region["val_min"], 0.30)
+                self.assertGreater(region["corr"], 0.95)
+
+        blue_icon = summary["blue_icon"]
+        self.assertTrue(210 <= blue_icon["body"]["hue_min"] and blue_icon["body"]["hue_max"] <= 225)
+        self.assertTrue(190 <= blue_icon["band"]["hue_min"] and blue_icon["band"]["hue_max"] <= 210)
+        self.assertGreaterEqual(blue_icon["body"]["sat_med"], 0.65)
+        self.assertGreaterEqual(blue_icon["band"]["val_med"], 0.75)
+        self.assertGreaterEqual(summary["blue_skin"]["body"]["val_med"], 0.55)
+        self.assertGreaterEqual(summary["blue_skin"]["band"]["val_med"], 0.65)
+
+        teal_icon = summary["teal_icon"]
+        self.assertTrue(270 <= teal_icon["body"]["hue_min"] and teal_icon["body"]["hue_max"] <= 295)
+        self.assertTrue(165 <= teal_icon["band"]["hue_min"] and teal_icon["band"]["hue_max"] <= 180)
+        self.assertGreaterEqual(teal_icon["body"]["sat_med"], 0.60)
+        self.assertGreaterEqual(teal_icon["band"]["val_med"], 0.80)
+
+        for pack in ("blue", "teal"):
+            for part in ("body", "band"):
+                self.assertLess(abs(summary[f"{pack}_icon"][part]["hue_med"] -
+                                    summary[f"{pack}_skin"][part]["hue_med"]), 6.0)
+        self.assertGreater(abs(blue_icon["body"]["hue_med"] - teal_icon["body"]["hue_med"]), 40.0)
+        self.assertGreater(abs(blue_icon["band"]["hue_med"] - teal_icon["band"]["hue_med"]), 20.0)
+
     def test_invalid_inputs_raise_without_registry(self) -> None:
         with tempfile.TemporaryDirectory(dir=TEMP_PARENT) as td:
             t = Path(td)

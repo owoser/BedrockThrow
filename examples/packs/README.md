@@ -4,9 +4,9 @@
 
 | 目录 | 类型 | 作用 |
 | --- | --- | --- |
-| `test/` | `content` | `test:blue_smoke` 蓝色烟雾弹，继承 `bedrock_throw:m18_smoke`，含真实图标、贴图、配方、蓝色烟雾粒子与独立手持/飞行身份 |
+| `test/` | `content` | `test:blue_smoke` 蓝色烟雾弹，继承 `bedrock_throw:m18_smoke`，含钴蓝主体/浅蓝识别带图标与实体贴图、M18 烟雾弹加蓝色染料配方、蓝色烟雾粒子与独立手持/飞行身份 |
 | `rule_override/` | `patch` | 覆盖蓝色烟雾弹的引信、烟量和持续时长，演示规则与效果参数覆盖 |
-| `resource_override/` | `resource` | 只覆盖 `display.icon` 与 `display.texture`，演示资源包不能修改规则 |
+| `resource_override/` | `resource` | 只覆盖 `display.icon` 与 `display.texture`，提供靛紫主体/青绿识别带的第二套图标与实体贴图，演示资源包不能修改规则 |
 
 ## 直接使用
 
@@ -31,9 +31,10 @@ python -m tools.btpack compile --root MOD --output build/example
 ## 各示例要点
 
 - `test/data/test/throwables/blue_smoke.json`：继承时只写差异。`rules` 只写本物品的 M18 字段，其余规则由 `fields.normalize` 补全。`effects.smoke.color` 会让资源编译器生成 `test:blue_smoke_smoke`，并把粒子身份回写到注册表。
-- `test/assets/test/display/blue_smoke.json`：继承默认烟雾弹的模型与动画，只覆盖图标和实体贴图。文件位于 `assets/test/textures/...`，编译后对应 `textures/test/...`。
+- `test/data/test/recipes/blue_smoke.json`：工作台无序配方为 `bedrock_throw:m18_smoke`（M18 烟雾弹）加 `minecraft:blue_dye`（蓝色染料），产出 1 个 `test:blue_smoke`，不与原版烟火之星的配方冲突。
+- `test/assets/test/display/blue_smoke.json`：继承默认烟雾弹的模型与动画，只覆盖图标和实体贴图。源文件位于 `assets/test/textures/...`，编译后对应 `textures/test/...`。两套自制贴图均以 M18 贴图为底稿，保留金属灰硬件、透明通道、阴影与高光。
+- `resource_override/patches/blue_smoke.json`：类型为 `resource`，只能写 `display.*`。包内 `blue_alt.png` 使用与 `test` 明显不同的靛紫主体与青绿识别带，图标和实体皮肤共用同一套配色，便于直接核对覆盖是否生效。
 - `rule_override/patches/blue_smoke.json`：只修改允许覆盖的 `rules.*` 与 `effects.*`，不能改 ID、父级、包归属、飞行身份或 Debug 规则。
-- `resource_override/patches/blue_smoke.json`：类型为 `resource`，只能写 `display.*`，同时用包内 PNG 提供新图标和新实体贴图。
 
 ## 验证
 
