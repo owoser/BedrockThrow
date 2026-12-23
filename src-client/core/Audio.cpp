@@ -7,7 +7,9 @@
 #include "mc/client/game/ClientInstance.h"
 #include "mc/client/player/LocalPlayer.h"
 #include "mc/client/sound/SoundEngine.h"
+#include <cmath>
 #include <mutex>
+#include <string>
 namespace bt::audio {
 namespace {
 std::mutex guard;
@@ -36,13 +38,13 @@ void clear() {
     queue.clear();
     trace = false;
 }
-void play(Cue cue, Vec3 const& pos, float volume, float pitch) {
+void play(Cue cue, Vec3 const& pos, float volume, float pitch, std::string_view event) {
     auto settings = current();
     auto ci = ll::service::getClientInstance();
     auto* p = ci ? ci->getLocalPlayer() : nullptr;
     volume *= gain(settings, cue);
-    if (!p || volume <= 0) return;
-    if (!settings[Materials] && cue >= Cue::Metal && cue <= Cue::Soft) cue = Cue::Stone;
+    if (!p || volume <= 0 || cue >= Cue::Count) return;
+    if (!settings[Materials] && cue >= Cue::Stone && cue <= Cue::Soft) cue = Cue::Stone;
     auto source = pos;
     if (cue == Cue::Distant || cue == Cue::Bang) {
         // Keep the bearing inside the engine's normal 16-block attenuation radius.
@@ -54,7 +56,7 @@ void play(Cue cue, Vec3 const& pos, float volume, float pitch) {
         source = eye + d * (16.f / range);
         if (cue == Cue::Distant) volume *= .56f;
     }
-    auto name = std::string("bedrock_throw.") + bank[unsigned(cue)].name;
+    auto name = event.empty() ? std::string("bedrock_throw.") + bank[unsigned(cue)].name : std::string(event);
     auto handle = ci->getSoundEngine()->play(name, source, volume, pitch, std::nullopt);
     if (trace)
         ll::mod::NativeMod::current()->getLogger().info("BT audio {} gain={:.2f} handle={}", name, volume, handle);
@@ -68,6 +70,6 @@ void tick(Player& player, uint32_t session, bool debug) {
     trace = debug;
     for (auto const& e : batch)
         if (e.session == session && int(player.getDimensionId()) == e.dimension)
-            play(e.cue, {e.x, e.y, e.z}, e.gain, e.pitch);
+            play(e.cue, {e.x, e.y, e.z}, e.gain, e.pitch, e.soundId());
 }
 } // namespace bt::audio

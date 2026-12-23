@@ -1,39 +1,48 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "protocol/Input.h"
 #include "protocol/Settings.h"
-#include "../ui/Overlay.h"
-#include <mutex>
-#include <Windows.h>
-#include "state/Action.h"
-#include "state/RingSwing.h"
-#include "state/Presentation.h"
-#include "state/Bottle.h"
 #include "protocol/BottlePose.h"
-#include "ll/api/memory/Hook.h"
-#include "mc/client/game/MinecraftGame.h"
-#include "mc/util/Timer.h"
-#include "mc/client/network/LegacyClientNetworkHandler.h"
-#include "mc/network/packet/AddActorPacket.h"
-#include "mc/world/level/Level.h"
-#include <unordered_map>
+#include "pack/Host.h"
+#include <nlohmann/json.hpp>
+#include "pack/Registry.h"
+#include "state/Action.h"
+#include "state/Bottle.h"
+#include "state/FirePrefs.h"
+#include "state/Presentation.h"
+#include "state/RingSwing.h"
+#include "Audio.h"
+#include "FireView.h"
+#include "../ui/Overlay.h"
+#include "Foley.h"
 #include "ll/api/event/EventBus.h"
 #include "ll/api/event/client/ClientExitLevelEvent.h"
 #include "ll/api/event/input/KeyInputEvent.h"
 #include "ll/api/event/input/MouseInputEvent.h"
 #include "ll/api/event/world/ClientLevelTickEvent.h"
+#include "ll/api/memory/Hook.h"
+#include "ll/api/mod/NativeMod.h"
 #include "ll/api/mod/RegisterHelper.h"
 #include "ll/api/service/TargetedBedrock.h"
 #include "mc/client/game/ClientInstance.h"
+#include "mc/client/game/MinecraftGame.h"
+#include "mc/client/network/LegacyClientNetworkHandler.h"
 #include "mc/client/player/LocalPlayer.h"
-#include "mc/world/item/ItemStack.h"
-#include "mc/util/MolangScriptArg.h"
-#include <atomic>
-
-#include "FireView.h"
-#include "Audio.h"
 #include "mc/deps/input/MouseAction.h"
+#include "mc/network/packet/AddActorPacket.h"
+#include "mc/util/MolangScriptArg.h"
+#include "mc/util/Timer.h"
 #include "mc/world/actor/player/PlayerInventory.h"
-#include "state/FirePrefs.h"
+#include "mc/world/item/ItemStack.h"
+#include "mc/world/level/Level.h"
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <unordered_map>
+#include <Windows.h>
+
 namespace bt {
 bool startIntegrated();
 void stopIntegrated();
@@ -44,6 +53,77 @@ bool defer(PlayerInventory&, int);
 // Limit deferral to a local HUD keyboard/wheel intent on the input thread.
 // Network inventory updates, containers and the integrated server pass through.
 thread_local uint64_t hotbarIntent = 0;
+
+Rules effectiveRules(Rules global, pack::Item const& def) {
+    Rules result = def.rules;
+    for (auto field : rule::fields)
+        if (field.page == rule::General || field.page == rule::Debug) result[field.key] = global[field.key];
+    return result;
+}
+struct Chosen {
+    std::shared_ptr<pack::Catalog const> catalog;
+    pack::Item const* item = nullptr;
+    Rules rules{};
+    explicit operator bool() const { return item != nullptr; }
+};
+Chosen choose(Player& p, Rules const& global) {
+    Chosen result;
+    result.catalog = pack::view();
+    auto const& stack = p.getSelectedItem();
+    if (!result.catalog || stack.isNull()) return result;
+    result.item = pack::find(*result.catalog, stack.getTypeName());
+    if (result.item) result.rules = effectiveRules(global, *result.item);
+    return result;
+}
+pack::Item const* findFlight(pack::Catalog const& catalog, std::string_view name) {
+    for (auto const& item : catalog.items)
+        if (item.flight == name) return &item;
+    return nullptr;
+}
+bool canCook(pack::Item const& def, Rules const& rules) {
+    auto trigger = def.trigger.empty() ? (def.kind == Bottle ? "impact" : "timer") : def.trigger;
+    return trigger == "timer" && rules.canCook(def.kind);
+}
+float lightNumber(nlohmann::json const& j, char const* key, float fallback) {
+    if (!j.is_object()) return fallback;
+    auto it = j.find(key);
+    if (it == j.end() || !it->is_number()) return fallback;
+    float value = it->get<float>();
+    return std::isfinite(value) ? value : fallback;
+}
+int lightLevel(pack::Item const& def, Rules const&, float pose, float cancel, bool flight) {
+    auto vanilla = [&](float p, float c) {
+        if (def.kind != Bottle || p >= 1.f || c < 0.f || c >= .59f) return 0;
+        return p >= .365f ? 5 : p >= .25f ? 3 : 0;
+    };
+    auto const& effects = def.effects;
+    if (!effects.is_object() || effects.empty()) return flight && def.kind == Bottle ? 5 : vanilla(pose, cancel);
+    auto it = effects.find("light");
+    if (it == effects.end() || it->is_null() || (it->is_boolean() && !it->get<bool>())) return 0;
+    float high = 5.f, low = 3.f;
+    float offAt = .25f, highAt = .365f, cancelOff = .59f;
+    if (it->is_number()) {
+        high = low = it->get<float>();
+    } else if (it->is_object()) {
+        high = lightNumber(*it, "level", lightNumber(*it, "high", lightNumber(*it, "intensity", 5.f)));
+        low = lightNumber(*it, "low", lightNumber(*it, "lowLevel", std::min(high, 3.f)));
+        offAt = lightNumber(*it, "lowAt", offAt);
+        highAt = lightNumber(*it, "highAt", highAt);
+        cancelOff = lightNumber(*it, "cancelAt", cancelOff);
+        if (auto levels = it->find("levels"); levels != it->end() && levels->is_array() && levels->size() >= 3) {
+            if ((*levels)[1].is_number()) low = (*levels)[1].get<float>();
+            if ((*levels)[2].is_number()) high = (*levels)[2].get<float>();
+        }
+        if (flight) high = lightNumber(*it, "flight", high);
+    }
+    if (flight) return std::clamp(int(std::lround(high)), 0, 15);
+    if (pose >= 1.f || cancel < 0.f || cancel >= cancelOff) return 0;
+    if (pose >= highAt) return std::clamp(int(std::lround(high)), 0, 15);
+    if (pose >= offAt) return std::clamp(int(std::lround(low)), 0, 15);
+    return 0;
+}
+std::string soundOverride(pack::Item const* def, audio::Cue cue) { return def ? foley::event(*def, cue) : std::string{}; }
+
 LL_TYPE_INSTANCE_HOOK(Hotbar, ll::memory::HookPriority::Normal, PlayerInventory, &PlayerInventory::selectSlot,
                       bool, int slot, ContainerID container) {
     if (container == ContainerID::Inventory && slot >= 0 && slot < 9 && hotbarIntent && millis() <= hotbarIntent &&
@@ -71,24 +151,34 @@ bool playable(IClientInstance& ci) {
     return !overlay::capturesInput() && inWorldInput(focused, ci.isInGameInputEnabled(), ci.getMouseGrabbed(),
                                                      ci.isShowingMenu(), ci.getTopScreenName());
 }
-// Queue only BT spawn IDs, never actor pointers. The local integrated world
-// also goes through the client add-actor handler.
+struct PendingFlight {
+    ActorUniqueID id;
+    pack::Item item;
+};
+// Queue only known BT flight IDs and immutable item definitions, never actor pointers.
 std::mutex spawnMutex;
-std::vector<ActorUniqueID> pendingSpawns;
+std::vector<PendingFlight> pendingSpawns;
 using SpawnHandler = void (LegacyClientNetworkHandler::*)(NetworkIdentifier const&, AddActorPacket const&);
 LL_TYPE_INSTANCE_HOOK(ObserveFlight, ll::memory::HookPriority::Normal, LegacyClientNetworkHandler,
                       static_cast<SpawnHandler>(&LegacyClientNetworkHandler::$handle), void,
                       NetworkIdentifier const& source, AddActorPacket const& pkt) {
     origin(source, pkt);
+    auto catalog = pack::view();
+    if (!catalog) return;
     auto const& name = pkt.mActorType.get();
-    if (std::find(actors.begin(), actors.end(), name) == actors.end()) return;
-    std::lock_guard guard(spawnMutex);
-    if (pendingSpawns.size() < 256) pendingSpawns.push_back(pkt.mEntityId.get());
+    if (auto* item = findFlight(*catalog, name)) {
+        std::lock_guard guard(spawnMutex);
+        if (pendingSpawns.size() < 256) pendingSpawns.push_back({pkt.mEntityId.get(), *item});
+    }
 }
 struct FlightSample {
     Vec3 pos;
     Vec2 rotation;
     bool ready = false;
+};
+struct FlightTrack {
+    FlightSample sample;
+    pack::Item item;
 };
 } // namespace
 class Client {
@@ -96,6 +186,8 @@ class Client {
     Input current;
     std::mutex lock;
     Rules rules, heldRules;
+    pack::Item heldItem;
+    std::string itemId;
     Kind kind = Unknown;
     bool bDown = false;
     std::atomic<unsigned> preferences{'B' + 256 + 512 + visual::defaults};
@@ -124,20 +216,20 @@ class Client {
         int target = std::exchange(switchTo, -1);
         hotbarIntent = 0;
         if (target >= 0 && session.load() == current.session && p.isAlive() &&
-            p.getSelectedItemSlot() == current.slot && identify(p.getSelectedItem().getTypeName()) == kind)
+            p.getSelectedItemSlot() == current.slot && p.getSelectedItem().getTypeName() == itemId)
             p.mInventory->selectSlot(target, ContainerID::Inventory);
         cancelAt = 0;
     }
     struct Remote {
         BottlePose::Data data;
-        uint64_t received;
+        uint64_t received = 0;
+        pack::Item item;
+        Rules rules;
     };
     std::unordered_map<ActorUniqueID, Remote> pending, observers;
     RingSwing ring;
     SwingSamples swingSamples;
-    std::unordered_map<ActorUniqueID, FlightSample> samples;
-    // Use the engine's partial-tick interpolation. Only repair snapped samples
-    // for our display entities. Never change a current position or server physics.
+    std::unordered_map<ActorUniqueID, FlightTrack> samples;
     void clearFlights() {
         std::lock_guard guard(spawnMutex);
         pendingSpawns.clear();
@@ -147,25 +239,28 @@ class Client {
         if (!level.isClientSide() || !session.load()) return;
         {
             std::lock_guard guard(spawnMutex);
-            for (auto id : pendingSpawns)
-                if (samples.size() < 256) samples.try_emplace(id);
+            for (auto const& pending : pendingSpawns)
+                if (samples.size() < 256) samples.insert_or_assign(pending.id, FlightTrack{{}, pending.item});
             pendingSpawns.clear();
         }
+        auto global = snapshot();
         for (auto it = samples.begin(); it != samples.end();) {
             auto* a = level.fetchEntity(it->first, false);
-            if (!a || std::find(actors.begin(), actors.end(), a->getTypeName()) == actors.end()) {
+            auto const& item = it->second.item;
+            if (!a || a->getTypeName() != item.flight) {
                 it = samples.erase(it);
                 continue;
             }
             auto pos = a->getPosition();
-            if (a->getTypeName() == actors[Bottle] && !a->mRemoved && int(a->getDimensionId()) == dimension)
-                lamps.push_back({pos.x, pos.y + .25f, pos.z, 5});
+            auto brightness = lightLevel(item, effectiveRules(global, item), 0.f, 0.f, true);
+            if (brightness > 0 && !a->mRemoved && int(a->getDimensionId()) == dimension)
+                lamps.push_back({pos.x, pos.y + .25f, pos.z, brightness});
             auto rot = a->getRotation();
-            auto& sample = (it++)->second;
+            auto& sample = (it++)->second.sample;
             if (!sample.ready) {
                 sample = {pos, rot, true};
-                if (snapshot()[rule::numbers])
-                    ll::mod::NativeMod::current()->getLogger().info("BT test flight tracked");
+                if (global[rule::numbers])
+                    ll::mod::NativeMod::current()->getLogger().info("BT test flight tracked id={}", item.id);
                 continue;
             }
             auto last = sample;
@@ -188,6 +283,7 @@ class Client {
         press = armAt = releaseAt = 0;
     }
     unsigned displayFrames = 0;
+    std::string previousId;
     Kind previousKind = Unknown;
     int previousSlot = -1;
 
@@ -217,18 +313,19 @@ class Client {
     void others(Player& local, bool simulation) {
         {
             std::lock_guard guard(lock);
-            for (auto& [id, r] : pending)
-                observers.insert_or_assign(id, r);
+            for (auto& [id, remote] : pending) observers.insert_or_assign(id, std::move(remote));
             pending.clear();
         }
         auto now = millis();
         for (auto it = observers.begin(); it != observers.end();) {
-            auto& [data, arrival] = it->second;
+            auto& remote = it->second;
+            auto& data = remote.data;
+            auto& arrival = remote.received;
             auto* p = local.getLevel().getPlayer(it->first);
             auto age = now - arrival;
             auto phase = data.phase;
             auto elapsed = data.age + (phase == BottlePose::Preparing ? unsigned(age) : 0u);
-            bool bottle = data.kind == Bottle;
+            bool bottle = remote.item.kind == Bottle;
             auto pose = bottle ? bottlePose(elapsed, data.held)
                                : poseTime(elapsed + 1, 1, data.armed ? data.armed + 1 : 0, 0);
             unsigned duration = returnDuration(pose, bottle);
@@ -236,13 +333,13 @@ class Client {
                         (phase == BottlePose::Throw && age >= recoveryMs) ||
                         (phase == BottlePose::Cancel && age >= duration);
             if (p && (p->getDimensionId() != local.getDimensionId() || !p->isAlive() ||
-                      identify(p->getSelectedItem().getTypeName()) != Kind(data.kind)))
+                      p->getSelectedItem().getTypeName() != remote.item.id))
                 done = true;
-            if (simulation && !done && p && bottle && phase != BottlePose::Throw) {
+            if (simulation && !done && p && phase != BottlePose::Throw) {
                 float cancel = phase == BottlePose::Cancel ? (pose < .365f ? -1.f : float(age) / duration) : 0.f;
-                auto brightness = bottleLight(pose, cancel);
+                auto brightness = lightLevel(remote.item, remote.rules, pose, cancel, false);
                 auto at = p->getEyePos() + p->getViewVector(1.f) * .36f;
-                if (brightness) lamps.push_back({at.x, at.y - .25f, at.z, int(brightness)});
+                if (brightness) lamps.push_back({at.x, at.y - .25f, at.z, brightness});
             }
             // An observer can expire on a game tick before its next render frame.
             // Reset its published pose before dropping the record in either path.
@@ -274,39 +371,50 @@ class Client {
             return;
         }
         others(*p, simulation);
-        if (simulation && session.load()) audio::tick(*p, session.load(), snapshot()[rule::numbers]);
+        auto global = snapshot();
+        if (simulation && session.load()) audio::tick(*p, session.load(), global[rule::numbers]);
         if (switchTo >= 0 && (millis() >= cancelAt + returnMs() || !playable(*ci))) completeSwitch(*p);
         if (focusInterrupted.exchange(false) || (holding && !playable(*ci))) interrupt();
-        auto selected = identify(p->getSelectedItem().getTypeName());
+        auto chosen = choose(*p, global);
+        auto selectedId = chosen ? chosen.item->id : std::string{};
+        auto selectedKind = chosen ? chosen.item->kind : Unknown;
         // The authority consumes the last item on Arm. Keep accepting Release
         // on that empty slot until the fuse expires or the player changes slots.
         bool lastArmed =
             armAt && !releaseAt && p->getSelectedItem().isNull() && p->getSelectedItemSlot() == current.slot;
-        bool active = session.load() && (selected != Unknown || lastArmed);
+        bool active = session.load() && (chosen || lastArmed);
         if (!active && !equipped && !press) return;
         auto now = millis();
         bool committed = armAt || releaseAt;
-        if (!active || (press && ((!lastArmed && selected != kind) || p->getSelectedItemSlot() != current.slot)) ||
+        if (!active || (press && !lastArmed && (!chosen || selectedId != itemId)) ||
             (armAt && now >= armAt + heldRules.fuseFor(kind) * 50 && !releaseAt) ||
             (press && now > press + 30000 && !releaseAt)) {
             interrupt();
         }
         if (releaseAt && now >= releaseAt + recoveryMs) press = armAt = releaseAt = 0;
         float frame = poseTime(now, press, armAt, releaseAt);
-        if (selected != kind || now >= cancelAt + returnMs()) cancelAt = 0;
+        Kind shownKind = chosen ? selectedKind : kind;
+        if ((!chosen || selectedId != itemId) || now >= cancelAt + returnMs()) cancelAt = 0;
         float cancel = cancelAt ? float(now - cancelAt) / returnMs() : 0;
         if (cancelAt)
-            frame = retract(cancelFrom, cancel, selected == Bottle);
-        else if (selected == Bottle && press && (!releaseAt || now < releaseAt))
+            frame = retract(cancelFrom, cancel, shownKind == Bottle);
+        else if (chosen && selectedKind == Bottle && press && (!releaseAt || now < releaseAt))
             frame = bottlePose(unsigned(now - press), releasedMs);
         static const HashedString swing("variable.bt_ring");
         static const HashedString swingShort("bt_ring");
-        if (previousSlot != p->getSelectedItemSlot() || selected != previousKind) {
+        if (previousSlot != p->getSelectedItemSlot() || selectedId != previousId) {
             using audio::Cue;
-            if (session.load() && previousKind != Unknown && !lastArmed && !committed && p->isAlive())
-                audio::play(Cue(unsigned(Cue::StowFrag) + previousKind), p->getEyePos(), .47f);
-            if (active && selected != Unknown && p->isAlive())
-                audio::play(Cue(unsigned(Cue::DrawFrag) + selected), p->getEyePos(), .64f);
+            if (session.load() && !previousId.empty() && previousKind != Unknown && !lastArmed && !committed &&
+                p->isAlive()) {
+                Kind old = previousKind;
+                Cue cue = Cue(unsigned(Cue::StowFrag) + old);
+                auto const* oldDef = chosen.catalog ? pack::find(*chosen.catalog, previousId) : nullptr;
+                audio::play(cue, p->getEyePos(), .47f, 1.f, soundOverride(oldDef, cue));
+            }
+            if (chosen && p->isAlive()) {
+                Cue cue = Cue(unsigned(Cue::DrawFrag) + selectedKind);
+                audio::play(cue, p->getEyePos(), .64f, 1.f, soundOverride(chosen.item, cue));
+            }
             drawnAt = now;
             nextMotion = now + 360;
             motion = {};
@@ -315,15 +423,16 @@ class Client {
             swingSamples = {};
             liquid = {};
         }
-        previousKind = selected;
+        previousId = selectedId;
+        previousKind = selectedKind;
         previousSlot = p->getSelectedItemSlot();
-        bool showRing = active && selected != Bottle && (preferences.load() & 256);
+        bool showRing = active && selectedKind != Bottle && (preferences.load() & 256);
         if (simulation) {
             const auto velocity = p->getVelocity();
             prevLift = motion.lift;
             prevSway = motion.sway;
             motion.step(velocity.x, velocity.y, velocity.z, p->getRotation().y, p->isSprinting(), p->isSneaking());
-            if (active && selected == Bottle)
+            if (active && selectedKind == Bottle)
                 liquid.step(velocity.x, velocity.y, velocity.z, p->getRotation().y, p->getRotation().x);
             if (showRing)
                 swingSamples.push(ring.step(velocity.x, velocity.z, p->getRotation().y, frame));
@@ -333,14 +442,18 @@ class Client {
             }
             if (holding && !sleeve && now >= press + thresholdMs) {
                 sleeve = true;
-                audio::play(audio::Cue::Sleeve, p->getEyePos(), .37f);
+                auto const* soundItem = chosen ? chosen.item : (itemId.empty() ? nullptr : &heldItem);
+                audio::play(audio::Cue::Sleeve, p->getEyePos(), .37f, 1.f,
+                            soundOverride(soundItem, audio::Cue::Sleeve));
             }
             if (active && p->isAlive() && now >= nextMotion && !cancelAt && !releaseAt && playable(*ci)) {
-                bool bottle = selected == Bottle;
+                bool bottle = selectedKind == Bottle;
                 float impulse = bottle ? std::hypot(liquid.side.rate, liquid.forward.rate) : std::abs(ring.rate);
                 if ((bottle || showRing) && impulse > (bottle ? 16.f : 19.f)) {
-                    audio::play(bottle ? audio::Cue::Slosh : audio::Cue::Jingle, p->getEyePos(),
-                                std::min(.8f, impulse * .012f));
+                    auto cue = bottle ? audio::Cue::Slosh : audio::Cue::Jingle;
+                    auto const* soundItem = chosen ? chosen.item : (itemId.empty() ? nullptr : &heldItem);
+                    audio::play(cue, p->getEyePos(), std::min(.8f, impulse * .012f), 1.f,
+                                soundOverride(soundItem, cue));
                     nextMotion = now + (bottle ? 540 : 430) + now % 170;
                 }
             }
@@ -350,14 +463,14 @@ class Client {
         float angle = showRing ? swingSamples.render(alpha, frame) : 0;
         auto& map = *p->mMolangVariables;
         float power = press ? Action::progress(std::min(unsigned(now - press), releasedMs)) : 0;
-        clock(*p, frame, selected == Bottle && cancelFrom < .365f ? -cancel : cancel, power);
+        clock(*p, frame, shownKind == Bottle && cancelFrom < .365f ? -cancel : cancel, power);
         static const HashedString draw("variable.bt_draw"), sway("variable.bt_sway"), lift("variable.bt_lift");
         float t = std::clamp(alpha, 0.f, 1.f);
         float lower = cancelAt ? smooth((cancel - .68f) / .32f) : 1 - smooth(float(now - drawnAt) / 235);
         publish(map, draw, active ? lower : 0.f);
         publish(map, sway, active ? std::lerp(prevSway, motion.sway, t) : 0.f);
         publish(map, lift, active ? std::lerp(prevLift, motion.lift, t) : 0.f);
-        if (selected == Bottle) {
+        if (shownKind == Bottle) {
             static const HashedString x("variable.bt_wave_x"), z("variable.bt_wave_z"), sx("bt_wave_x"),
                 sz("bt_wave_z");
             auto side = liquid.side.sample(alpha), forward = liquid.forward.sample(alpha);
@@ -408,8 +521,7 @@ class Client {
                 if (current.session == session.load()) {
                     send(Op::Release);
                     releasedMs = current.held;
-                    releaseAt =
-                        std::max(millis(), press + (kind == Bottle ? bottleReady(releasedMs) : prepareTicks * 50));
+                    releaseAt = std::max(millis(), press + (kind == Bottle ? bottleReady(releasedMs) : prepareTicks * 50));
                     auto cooldown =
                         creativeEditor && heldRules[rule::noCooldown] ? 0u : heldRules.ticks(rule::cooldown);
                     readyAt = releaseAt + recoveryDelay(cooldown);
@@ -427,15 +539,19 @@ class Client {
         auto* p = client->getLocalPlayer();
         if (!p) return;
         if (switchTo >= 0) completeSwitch(*p);
+        auto global = snapshot();
+        auto chosen = choose(*p, global);
+        if (!chosen) return;
         // Survives slot changes and focus interrupts. Never queue a buffered throw.
-        if (millis() < readyAt && identify(p->getSelectedItem().getTypeName()) != Unknown &&
-            snapshot()[rule::enabled]) {
+        if (millis() < readyAt && global[rule::enabled]) {
             e.cancel();
             return;
         }
-        kind = identify(p->getSelectedItem().getTypeName());
-        heldRules = snapshot();
-        if (kind == Unknown || !heldRules[rule::enabled]) return;
+        if (!global[rule::enabled]) return;
+        kind = chosen.item->kind;
+        itemId = chosen.item->id;
+        heldItem = *chosen.item;
+        heldRules = chosen.rules;
         current = {id, ++nextAction, 0, static_cast<unsigned char>(p->getSelectedItemSlot()), Op::Begin};
         holding = true;
         sleeve = false;
@@ -456,7 +572,7 @@ class Client {
         hotbarIntent = 0;
         if (!holding || armAt || releaseAt || !playable(*ci) || !p->isAlive() ||
             current.session != session.load() || current.slot != p->getSelectedItemSlot() ||
-            kind != identify(p->getSelectedItem().getTypeName()) || slot == current.slot || millis() < press + 110)
+            p->getSelectedItem().getTypeName() != itemId || slot == current.slot || millis() < press + 110)
             return false;
         interrupt();
         switchTo = slot;
@@ -466,11 +582,17 @@ class Client {
         if (session.load()) animate(false, alpha);
     }
     void observe(BottlePose::Data const& data) {
+        if (!session.load() || !data.valid() || data.session != session.load()) return;
+        auto catalog = pack::view();
+        if (!catalog) return;
+        auto* def = pack::find(*catalog, data.itemId());
+        if (!def) return;
         std::lock_guard guard(lock);
         if (!session.load() || data.session != session.load() || data.age > 30000 || data.held > 65535 ||
-            data.kind >= Unknown || data.armed > 30000 || data.phase > BottlePose::Cancel || pending.size() >= 256)
+            data.armed > 30000 || data.phase > BottlePose::Cancel || pending.size() >= 256)
             return;
-        pending.insert_or_assign(ActorUniqueID{data.owner}, Remote{data, millis()});
+        pending.insert_or_assign(ActorUniqueID{data.owner},
+                                 Remote{data, millis(), *def, effectiveRules(rules, *def)});
     }
     void receive(Settings::Data const& data) {
         {
@@ -479,9 +601,12 @@ class Client {
             rules = data.rules;
             creativeEditor = (data.permissions & Creative) != 0;
         }
+        pack::receive(data);
         overlay::receive(data);
     }
     bool load() {
+        if (!host::prepare())
+            ll::mod::NativeMod::current()->getLogger().error("BedrockThrow host packages unavailable");
         overlay::load(preferences);
         ll::mod::NativeMod::current()->getLogger().info("BedrockThrow client " BT_VERSION " loaded");
         return true;
@@ -558,7 +683,7 @@ class Client {
                 interrupt();
                 return;
             }
-            if (edge && heldRules.canCook(kind) && !armAt && millis() >= press + prepareTicks * 50) {
+            if (edge && canCook(heldItem, heldRules) && !armAt && millis() >= press + prepareTicks * 50) {
                 armAt = millis();
                 send(Op::Arm);
             }
@@ -575,12 +700,16 @@ class Client {
                 observers.clear();
                 cancelAt = 0;
             }
+            pack::clearView();
             fireview::clear();
             overlay::leave();
             clearFlights();
             audio::clear();
             switchTo = previousSlot = -1;
             previousKind = Unknown;
+            previousId.clear();
+            itemId.clear();
+            heldItem = {};
             hotbarIntent = 0;
             equipped = bDown = false;
             press = armAt = releaseAt = 0;
@@ -598,6 +727,7 @@ class Client {
         FocusLost::unhook();
         FocusGained::unhook();
         clearFlights();
+        pack::clearView();
         fireview::clear();
         overlay::disable();
         stopIntegrated();
