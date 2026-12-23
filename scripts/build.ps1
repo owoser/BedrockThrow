@@ -13,6 +13,8 @@ $expectedVersion = $versionMatch.Groups[1].Value
 
 Push-Location $repo
 try {
+    # Always package the compiler from this checkout, even for single-side builds.
+    & (Join-Path $PSScriptRoot 'build-btpack.ps1')
     $targets = if ($Side -eq 'both') { 'server', 'client' } else { $Side }
     $builtVersion = $null
     foreach ($target in $targets) {
