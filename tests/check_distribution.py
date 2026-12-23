@@ -64,7 +64,8 @@ def exercise(mod):
     output = mod / "cache/compiled"
     compile_args = ("compile", "--root", mod, "--output", output)
     run(mod, *compile_args)
-    check_output(output, OFFICIAL)
+    default_items = check_output(output, OFFICIAL)
+    assert not default_items["bedrock_throw:m18_smoke"].get("smoke_particle")
     baseline = tree(output)
     run(mod, "create", "--root", mod, "--id", "test")
     custom = mod / "packs/test"

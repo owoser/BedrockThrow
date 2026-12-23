@@ -822,8 +822,8 @@ class _Compiler:
             particle_id = f"{ns}:{key}_smoke"
             self._write_colored_smoke(particle_id, ns, key, color.strip())
             return particle_id
-        if kind == "smoke":
-            return "bedrock_throw:smoke_white"
+        # Empty means the world can still select any built-in tint in Alt+B.
+        # Only an explicit particle or authored color locks this control.
         return ""
 
     def _write_colored_smoke(self, particle_id: str, ns: str, key: str, color: str) -> None:
