@@ -205,6 +205,8 @@ class ResourceCompilerTests(unittest.TestCase):
             client = read_json(rp / "entity/test_blue_smoke_flight.entity.json")["minecraft:client_entity"]["description"]
             self.assertEqual(client["identifier"], "test:blue_smoke_flight")
             self.assertEqual(client["geometry"]["default"], "geometry.test.blue_flight")
+            self.assertEqual(client["animations"]["flight"], "animation.test.blue.air")
+            self.assertIn("flight", client["scripts"]["animate"])
 
             atlas = read_json(rp / "textures/item_texture.json")["texture_data"]
             self.assertEqual(atlas["test_blue_icon"]["textures"], "textures/test/items/blue_icon")

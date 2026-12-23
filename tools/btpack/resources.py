@@ -729,19 +729,16 @@ class _Compiler:
                 "first": "animation.bedrock_throw.hold_first",
                 "third": "animation.bedrock_throw.hold_third",
                 "lever": "animation.bedrock_throw.lever",
-                "flight": "animation.bedrock_throw.m67_frag.air_spin",
             },
             "smoke": {
                 "first": "animation.bedrock_throw.hold_first.m18_smoke",
                 "third": "animation.bedrock_throw.hold_third.m18_smoke",
                 "lever": "animation.bedrock_throw.lever",
-                "flight": "animation.bedrock_throw.m67_frag.air_spin",
             },
             "flash": {
                 "first": "animation.bedrock_throw.hold_first.m84_flash",
                 "third": "animation.bedrock_throw.hold_third.m84_flash",
                 "lever": "animation.bedrock_throw.lever",
-                "flight": "animation.bedrock_throw.m67_frag.air_spin",
             },
             "bottle": {
                 "first": "animation.bedrock_throw.hold_first.molotov",
@@ -996,9 +993,12 @@ class _Compiler:
             "scripts": {"scale": "0.395"},
             "render_controllers": [controller],
         }
-        if is_bottle:
-            client_desc["scripts"]["animate"] = ["flicker"]
-            client_desc["animations"] = {"flicker": animation["flight"]}
+        if "flight" in animation:
+            # Preserve the legacy bottle slot. Other kinds animate only when
+            # the selected profile supplies an explicit air/flight clip.
+            slot = "flicker" if is_bottle else "flight"
+            client_desc["scripts"]["animate"] = [slot]
+            client_desc["animations"] = {slot: animation["flight"]}
         _write_json(self.out_rp / "entity" / client_entity_file, {
             "format_version": "1.10.0",
             "minecraft:client_entity": {"description": client_desc},
