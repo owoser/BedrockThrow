@@ -11,6 +11,7 @@ import shutil
 import stat
 import sys
 import tempfile
+import types
 import unittest
 from unittest.mock import patch
 import zipfile
@@ -22,13 +23,17 @@ if str(REPO) not in sys.path:
 from tools.btpack import cli
 from tools.btpack import compiler as compiler_module
 from tools.btpack.compiler import (
+    RegistryLimitError,
     ScanLimits,
     ScanError,
     Version,
     VersionRange,
     _changed_content_version,
+    _implementation_digest,
+    _json_bytes,
     _payload_digest_pair,
     _check_safe_relative,
+    _validate_registry_limits,
     compile_project,
     parse_json_bytes,
     scan_folder,
@@ -54,7 +59,7 @@ def stub_normalize(item: dict) -> None:
     fields = menu.setdefault("fields", [])
     for field in fields:
         if "path" in field:
-            field["key"] = field["path"].replace(".", "_")
+            field["key"] = "smokeRadius" if field["path"] == "effects.smoke.radius" else field.get("key", "smokeRadius")
 
 
 def stub_generate(base: Path, roots: dict[str, Path], items: list[dict], output: Path) -> None:
@@ -282,7 +287,7 @@ class CompileTests(unittest.TestCase):
         self.assertEqual(child["display"]["icon"], "bedrock_throw:icon/m18")
         self.assertEqual(child["display"]["texture"], "test:entity/blue_smoke")
         self.assertEqual(child["display"]["model"]["held"], "bedrock_throw:m18_smoke")
-        self.assertEqual(child["menu"]["fields"][0]["key"], "effects_smoke_radius")
+        self.assertEqual(child["menu"]["fields"][0]["key"], "smokeRadius")
         self.assertEqual(child["sounds"], {"equip": "test.equip"})
         self.assertEqual(child["smoke_particle"], "test:blue_smoke_smoke")
 
@@ -445,6 +450,129 @@ class CompileTests(unittest.TestCase):
         self.assertEqual([p.id for p in result.packs], ["default", "test"])
         self.assertTrue(any("disabled" in warning for warning in result.warnings))
 
+    def test_default_pack_cannot_be_disabled(self) -> None:
+        config = self.root / "config" / "packs.json"
+        write_json(config, {"disabled": ["default"], "order": ["test", "default"]})
+        result = self.compile()
+        self.assertTrue(result.success, [d.format() for d in result.diagnostics])
+        self.assertEqual([pack.id for pack in result.packs], ["default", "test"])
+        self.assertTrue(any("cannot be disabled" in warning for warning in result.warnings))
+
+    def test_independent_project_without_default_compiles(self) -> None:
+        solo_root = self.sandbox.path / "solo"
+        base = make_base(solo_root)
+        pack = solo_root / "packs" / "solo"
+        write_json(pack / "pack.json", {
+            "format_version": 1, "id": "solo", "name": "Solo", "version": "1.0.0",
+            "authors": ["Author"], "type": "content", "dependencies": {},
+            "requires": {"bedrock_throw": ">=0.3.0 <0.4.0"},
+        })
+        write_json(pack / "data" / "solo" / "throwables" / "pellet.json", {
+            "id": "solo:pellet", "name": "独立投掷物", "kind": "frag",
+            "rules": {}, "effects": {}, "physics": {}, "trigger": "timer",
+            "display": {
+                "icon": "solo:icon/pellet",
+                "model": {"held": "solo:held", "flight": "solo:flight"},
+                "texture": "solo:entity/pellet", "animation": {"profile": "frag"},
+            },
+            "menu": {"fields": []},
+        })
+        result = compile_project(
+            solo_root, self.sandbox.path / "solo-out", base=base, host_version="0.3.0",
+            normalize_fn=stub_normalize, generate_fn=stub_generate,
+        )
+        self.assertTrue(result.success, [d.format() for d in result.diagnostics])
+        self.assertEqual([pack.id for pack in result.packs], ["solo"])
+        self.assertEqual([item["id"] for item in result.items], ["solo:pellet"])
+
+    def test_65th_item_is_rejected_during_compile(self) -> None:
+        extra = self.packs / "test" / "data" / "test" / "throwables"
+        for index in range(62):
+            write_json(extra / f"extra_{index:02d}.json", {
+                "id": f"test:extra_{index:02d}", "name": f"Extra {index}", "kind": "frag",
+                "rules": {}, "effects": {}, "physics": {}, "trigger": "timer",
+                "display": "bedrock_throw:m18_smoke", "menu": {"fields": []},
+            })
+        result = self.compile()
+        self.assertFalse(result.success)
+        errors = [diagnostic for diagnostic in result.diagnostics if diagnostic.code == "E_ITEM_LIMIT"]
+        self.assertEqual(len(errors), 1)
+        self.assertIn("at most 64 items", errors[0].message)
+        self.assertFalse(self.output.exists())
+
+    def test_65th_pack_is_rejected_during_discovery(self) -> None:
+        for index in range(63):
+            pack_id = f"p{index:02d}"
+            write_json(self.packs / pack_id / "pack.json", {
+                "format_version": 1, "id": pack_id, "name": pack_id, "version": "1.0.0",
+                "authors": ["A"], "type": "resource", "dependencies": {},
+            })
+        result = self.compile()
+        self.assertFalse(result.success)
+        self.assertTrue(any(d.code == "E_PACK_LIMIT" for d in result.diagnostics))
+        self.assertFalse(self.output.exists())
+
+    def test_utf8_byte_limits_cover_pack_and_item_strings(self) -> None:
+        long_name = "烟" * 43  # 129 UTF-8 bytes, but only 43 characters
+        self.assertEqual(len(long_name), 43)
+        self.assertEqual(len(long_name.encode("utf-8")), 129)
+        bad_pack = self.packs / "long_pack_name"
+        write_json(bad_pack / "pack.json", {
+            "format_version": 1, "id": "long_pack_name", "name": long_name, "version": "1.0.0",
+            "authors": ["A"], "type": "resource", "dependencies": {},
+        })
+        pack_result = self.compile()
+        self.assertFalse(pack_result.success)
+        self.assertTrue(any(d.code == "E_PACK_FIELD" and d.field == "name" for d in pack_result.diagnostics))
+        shutil.rmtree(bad_pack)
+        item_path = self.packs / "test" / "data" / "test" / "throwables" / "blue_smoke.json"
+        item = json.loads(item_path.read_text(encoding="utf-8"))
+        item["name"] = long_name
+        write_json(item_path, item)
+        item_result = self.compile()
+        self.assertFalse(item_result.success)
+        error = next(d for d in item_result.diagnostics if d.code == "E_REGISTRY_LIMIT")
+        self.assertIn("exceeds 128 bytes", error.message)
+
+    def test_registry_preflight_matches_registry_cpp_limits(self) -> None:
+        compiled = self.compile()
+        self.assertTrue(compiled.success, [d.format() for d in compiled.diagnostics])
+        valid = json.loads(json.dumps(compiled.registry, ensure_ascii=False))
+        self.assertGreater(_validate_registry_limits(valid, _json_bytes(valid)), 0)
+
+        cases = []
+        reg = json.loads(json.dumps(valid)); reg["warnings"] = ["w"] * 129; cases.append((reg, "at most 128"))
+        reg = json.loads(json.dumps(valid)); reg["warnings"] = ["w" * 513]; cases.append((reg, "exceeds 512 bytes"))
+        reg = json.loads(json.dumps(valid)); reg["items"][0]["menu"]["fields"] = [
+            {"key": "smokeRadius", "label": "r", "control": "slider", "min": 1, "max": 12, "step": .5}
+        ] * 257; cases.append((reg, "at most 256 fields"))
+        reg = json.loads(json.dumps(valid)); reg["items"][0]["sounds"] = {f"k{i}": "v" for i in range(129)}; cases.append((reg, "at most 128"))
+        reg = json.loads(json.dumps(valid)); reg["items"][0]["smoke_particle"] = "x" * 128; cases.append((reg, "exceeds 127 bytes"))
+        reg = json.loads(json.dumps(valid)); reg["items"][0]["physics"] = {"pad": "x" * 65536}; cases.append((reg, "65536"))
+        reg = json.loads(json.dumps(valid)); reg["items"][0]["effects"] = {"pad": "x" * (96 * 1024)}; cases.append((reg, "98304"))
+        reg = json.loads(json.dumps(valid))
+        for item in reg["items"]:
+            item["effects"] = {"pad": "x" * (90 * 1024)}
+        cases.append((reg, "encoded catalog"))
+        reg = json.loads(json.dumps(valid)); reg["items"][0]["display"] = {"blob": "x" * (2 * 1024 * 1024)}; cases.append((reg, "limit is 2097152"))
+
+        for registry, message in cases:
+            with self.subTest(message=message):
+                data = _json_bytes(registry)
+                with self.assertRaisesRegex(RegistryLimitError, message):
+                    _validate_registry_limits(registry, data)
+
+    def test_registry_warnings_are_bounded_for_host(self) -> None:
+        config = self.root / "config" / "packs.json"
+        write_json(config, {"disabled": [f"missing_{i:03d}" for i in range(130)]})
+        result = self.compile()
+        self.assertTrue(result.success, [d.format() for d in result.diagnostics])
+        warnings = result.registry["warnings"]
+        self.assertEqual(len(warnings), 128)
+        self.assertIn("omitted", warnings[-1])
+        self.assertTrue(all(len(value.encode("utf-8")) <= 512 for value in warnings))
+        _validate_registry_limits(result.registry, _json_bytes(result.registry))
+
     def test_zip_pack_is_scanned_and_compiled(self) -> None:
         test_dir = self.packs / "test"
         archive = self.packs / "test.zip"
@@ -484,6 +612,47 @@ class CompileTests(unittest.TestCase):
         self.assertEqual(first.cache_key, second.cache_key)
         for name in ("registry.json", "behavior_pack/manifest.json", "resource_pack/manifest.json"):
             self.assertEqual((self.sandbox.path / "out1" / name).read_bytes(), (self.sandbox.path / "out2" / name).read_bytes())
+
+    def test_implementation_digest_covers_full_source_and_frozen_code(self) -> None:
+        def variant_a():
+            "implementation-a"
+        def variant_b():
+            "implementation-b"
+        self.assertEqual(variant_a.__code__.co_code, variant_b.__code__.co_code)
+        empty = self.sandbox.path / "empty"
+        empty.mkdir()
+        self.assertNotEqual(
+            _implementation_digest((variant_a,), source_root=empty, modules=[]),
+            _implementation_digest((variant_b,), source_root=empty, modules=[]),
+        )
+
+        source_root = self.sandbox.path / "impl"
+        source_root.mkdir()
+        source_file = source_root / "resources.py"
+        source_file.write_text("LIMIT = 1\n", encoding="utf-8")
+        before_source = _implementation_digest((), source_root=source_root, modules=[])
+        source_file.write_text("LIMIT = 2\n", encoding="utf-8")
+        after_source = _implementation_digest((), source_root=source_root, modules=[])
+        self.assertNotEqual(before_source, after_source)
+
+        frozen_module = types.ModuleType("tools.btpack.fake_resources")
+        frozen_module.__file__ = str(self.sandbox.path / "missing.pyc")
+        frozen_module.LIMIT = 1
+        before_frozen = _implementation_digest((), source_root=empty, modules=[frozen_module])
+        frozen_module.LIMIT = 2
+        after_frozen = _implementation_digest((), source_root=empty, modules=[frozen_module])
+        self.assertNotEqual(before_frozen, after_frozen)
+
+    def test_cache_misses_when_implementation_digest_changes(self) -> None:
+        cache = self.sandbox.path / "cache-impl"
+        with patch.object(compiler_module, "_implementation_digest", return_value="a" * 64):
+            first = self.compile(output=self.sandbox.path / "impl-out-a", cache=cache)
+        with patch.object(compiler_module, "_implementation_digest", return_value="b" * 64):
+            second = self.compile(output=self.sandbox.path / "impl-out-b", cache=cache)
+        self.assertTrue(first.success and second.success)
+        self.assertFalse(first.cache_hit)
+        self.assertFalse(second.cache_hit)
+        self.assertNotEqual(first.cache_key, second.cache_key)
 
     def test_manifest_json_error_has_line_and_column_and_no_output(self) -> None:
         (self.packs / "test" / "pack.json").write_text("{\n  \"id\": }\n", encoding="utf-8")
@@ -578,6 +747,47 @@ class CliAndCreateTests(unittest.TestCase):
         self.assertFalse(bag.has_errors(), [d.format() for d in bag.errors])
         self.assertEqual([pack.id for pack in packs], ["custom", "default"])
         self.assertEqual(base, REPO)
+
+        solo_root = self.sandbox.path / "frozen-solo"
+        solo = solo_root / "packs" / "solo"
+        write_json(solo / "pack.json", {
+            "format_version": 1, "id": "solo", "name": "Solo", "version": "1.0.0",
+            "authors": ["Author"], "type": "resource", "dependencies": {},
+        })
+        solo_bag = compiler_module.DiagnosticBag()
+        with patch.object(compiler_module.sys, "frozen", True, create=True), \
+             patch.object(compiler_module, "_bundled_root", return_value=REPO):
+            solo_packs, _disabled, _order = compiler_module.discover_packs(solo_root, solo_bag)
+        self.assertFalse(solo_bag.has_errors(), [d.format() for d in solo_bag.errors])
+        self.assertEqual([pack.id for pack in solo_packs], ["solo"])
+
+    def test_public_schemas_mirror_host_quantity_and_byte_limits(self) -> None:
+        registry = json.loads((REPO / "schemas/registry.schema.json").read_text(encoding="utf-8"))
+        self.assertEqual(registry["x-maxSerializedBytes"], 2 * 1024 * 1024)
+        self.assertEqual(registry["x-maxCatalogBytes"], 256 * 1024)
+        self.assertEqual(registry["properties"]["packs"]["maxItems"], 64)
+        self.assertEqual(registry["properties"]["items"]["maxItems"], 64)
+        self.assertEqual(registry["properties"]["warnings"]["maxItems"], 128)
+        self.assertEqual(registry["properties"]["warnings"]["items"]["maxLength"], 512)
+        pack = registry["properties"]["packs"]["items"]["properties"]
+        self.assertEqual(pack["authors"]["maxItems"], 32)
+        self.assertEqual(pack["authors"]["items"]["x-maxUtf8Bytes"], 128)
+        self.assertEqual(pack["description"]["x-maxUtf8Bytes"], 4096)
+
+        manifest = json.loads((REPO / "schemas/pack.schema.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["properties"]["authors"]["maxItems"], 32)
+        self.assertEqual(manifest["properties"]["authors"]["items"]["x-maxUtf8Bytes"], 128)
+        self.assertEqual(manifest["properties"]["description"]["x-maxUtf8Bytes"], 4096)
+
+        item = json.loads((REPO / "schemas/item.schema.json").read_text(encoding="utf-8"))
+        self.assertEqual(item["x-maxCatalogBytes"], 256 * 1024)
+        self.assertEqual(item["properties"]["smoke_particle"]["maxLength"], 127)
+        self.assertEqual(item["properties"]["sounds"]["maxProperties"], 128)
+        self.assertEqual(item["properties"]["menu"]["properties"]["fields"]["maxItems"], 256)
+        self.assertEqual(item["properties"]["physics"]["x-maxJsonBytes"], 64 * 1024)
+        self.assertEqual(item["properties"]["effects"]["x-maxJsonBytes"], 96 * 1024)
+        self.assertEqual(item["properties"]["display"]["properties"]["sounds"]["maxProperties"], 128)
+        self.assertEqual(len(item["properties"]["display"]["properties"]["animation"]["oneOf"]), 2)
 
     def test_build_single_pack_zip_is_deterministic(self) -> None:
         out1 = self.sandbox.path / "default-a.zip"

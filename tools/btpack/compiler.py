@@ -7,6 +7,8 @@ from dataclasses import dataclass, field
 from functools import total_ordering
 import hashlib
 import json
+import marshal
+import math
 import os
 from pathlib import Path
 import re
@@ -15,12 +17,33 @@ import stat
 import sys
 import tempfile
 from typing import Any, Iterable, Mapping, Sequence
+import types
 import uuid
 import zipfile
 
 FORMAT_VERSION = 1
-COMPILER_CACHE_TAG = "btpack-compiler-v3"
+COMPILER_CACHE_TAG = "btpack-compiler-v4"
 DEFAULT_CONTENT_VERSION = "0.3.0"
+
+# Limits mirrored from src-common/pack/Registry.cpp and protocol/Settings.h.
+MAX_REGISTRY_ITEMS = 64
+MAX_REGISTRY_PACKS = 64
+MAX_REGISTRY_WARNINGS = 128
+MAX_REGISTRY_FIELDS = 256
+MAX_REGISTRY_SOUNDS = 128
+MAX_REGISTRY_AUTHORS = 32
+MAX_REGISTRY_SHORT_BYTES = 127
+MAX_REGISTRY_NAME_BYTES = 128
+MAX_REGISTRY_TRIGGER_BYTES = 32
+MAX_REGISTRY_VERSION_BYTES = 64
+MAX_REGISTRY_FIELD_KEY_BYTES = 64
+MAX_REGISTRY_CONTROL_BYTES = 32
+MAX_REGISTRY_DESCRIPTION_BYTES = 4096
+MAX_REGISTRY_WARNING_BYTES = 512
+MAX_REGISTRY_PHYSICS_BYTES = 64 * 1024
+MAX_REGISTRY_EFFECTS_BYTES = 96 * 1024
+MAX_REGISTRY_FILE_BYTES = 2 * 1024 * 1024
+MAX_CATALOG_BYTES = 256 * 1024
 MAX_SOURCE_FILES = 8192
 MAX_FILE_BYTES = 64 * 1024 * 1024
 MAX_TOTAL_BYTES = 256 * 1024 * 1024
@@ -48,6 +71,14 @@ LEGACY_FLIGHT_IDS = {
 }
 DEBUG_RULE_KEYS = frozenset({"unlimited", "noCooldown", "trail", "range", "testShield", "numbers"})
 PROTECTED_PATCH_ROOTS = frozenset({"id", "extends", "pack", "flight", "smoke_particle", "sounds", "debug", "config", "global", "settings"})
+
+
+def _utf8_size(value: str) -> int:
+    """Return UTF-8 byte length, or -1 for strings with unpaired surrogates."""
+    try:
+        return len(value.encode("utf-8"))
+    except UnicodeEncodeError:
+        return -1
 
 
 @dataclass(frozen=True)
@@ -136,6 +167,14 @@ class JsonInputError(ValueError):
     def __init__(self, message: str, line: int | None = None, column: int | None = None):
         self.line = line
         self.column = column
+        super().__init__(message)
+
+
+class RegistryLimitError(ValueError):
+    """A generated catalog cannot be accepted by Registry.cpp or Settings."""
+
+    def __init__(self, path: str, message: str):
+        self.path = path
         super().__init__(message)
 
 
@@ -885,6 +924,9 @@ def _load_config(root: Path, bag: DiagnosticBag) -> tuple[list[str], list[str]]:
                 bag.warning("W_CONFIG_DUPLICATE", f"duplicate pack ID {item!r} in {key}", path="config/packs.json", field=key)
                 continue
             seen.add(item)
+            if key == "disabled" and item == "default":
+                bag.warning("W_DEFAULT_REQUIRED", "default pack is always enabled and cannot be disabled", path="config/packs.json", pack="default", field="disabled")
+                continue
             clean.append(item)
         result.append(clean)
     return result[0], result[1]
@@ -910,19 +952,28 @@ def _validate_pack_manifest(data: Any, *, tree: ScannedTree, source_name: str, p
     if not isinstance(pack_id, str) or not PACK_ID_RE.fullmatch(pack_id):
         fail("E_PACK_ID", "id must match ^[a-z][a-z0-9_]{0,31}$", "id")
     name = data.get("name")
-    if not isinstance(name, str) or not name.strip() or len(name) > 128:
-        fail("E_PACK_FIELD", "name must be a non-empty string of at most 128 characters", "name")
+    if (not isinstance(name, str) or not name.strip() or "\x00" in name
+            or _utf8_size(name.strip()) < 0 or _utf8_size(name.strip()) > MAX_REGISTRY_NAME_BYTES):
+        fail("E_PACK_FIELD", "name must be a non-empty string of at most 128 UTF-8 bytes", "name")
     description = data.get("description", "")
-    if not isinstance(description, str) or len(description) > 4096:
-        fail("E_PACK_FIELD", "description must be a string of at most 4096 characters", "description")
+    if (not isinstance(description, str) or "\x00" in description
+            or _utf8_size(description) < 0 or _utf8_size(description) > MAX_REGISTRY_DESCRIPTION_BYTES):
+        fail("E_PACK_FIELD", "description must be a string of at most 4096 UTF-8 bytes", "description")
     version_obj = None
-    try:
-        version_obj = Version.coerce(data.get("version"))
-    except (ValueError, TypeError):
-        fail("E_PACK_VERSION", "version must be a semantic version string", "version")
+    version_raw = data.get("version")
+    if (not isinstance(version_raw, str) or _utf8_size(version_raw) < 0
+            or _utf8_size(version_raw) > MAX_REGISTRY_VERSION_BYTES):
+        fail("E_PACK_VERSION", "version must be a semantic version string of at most 64 UTF-8 bytes", "version")
+    else:
+        try:
+            version_obj = Version(version_raw)
+        except (ValueError, TypeError):
+            fail("E_PACK_VERSION", "version must be a semantic version string", "version")
     authors = data.get("authors")
-    if not isinstance(authors, list) or not authors or not all(isinstance(a, str) and a.strip() for a in authors):
-        fail("E_PACK_FIELD", "authors must be a non-empty array of strings", "authors")
+    if (not isinstance(authors, list) or not authors or len(authors) > MAX_REGISTRY_AUTHORS
+            or not all(isinstance(a, str) and a.strip() and "\x00" not in a
+                       and 0 <= _utf8_size(a.strip()) <= MAX_REGISTRY_NAME_BYTES for a in authors)):
+        fail("E_PACK_FIELD", "authors must contain 1..32 non-empty strings of at most 128 UTF-8 bytes", "authors")
         authors = []
     pack_type = data.get("type")
     if pack_type not in PACK_TYPES:
@@ -1043,7 +1094,9 @@ def discover_packs(root: Path, bag: DiagnosticBag) -> tuple[list[PackSpec], list
         not entry.name.startswith(".") and entry.name.casefold() in ("default", "default.zip")
         for entry in entries
     )
-    if frozen and not local_default and not any(spec.id == "default" for spec in discovered):
+    needs_bundled_default = not discovered or any("default" in spec.dependencies for spec in discovered)
+    if (frozen and not local_default and needs_bundled_default
+            and not any(spec.id == "default" for spec in discovered)):
         bundled_default = _bundled_root() / "packs" / "default"
         if bundled_default.is_dir() and not bundled_default.is_symlink():
             scan_entry(None, name="default", source=bundled_default, label_name="default")
@@ -1059,6 +1112,13 @@ def discover_packs(root: Path, bag: DiagnosticBag) -> tuple[list[PackSpec], list
             continue
         seen_ids[spec.id] = spec
         unique.append(spec)
+    if len(unique) > MAX_REGISTRY_PACKS:
+        extra = unique[MAX_REGISTRY_PACKS]
+        bag.error(
+            "E_PACK_LIMIT",
+            f"catalog supports at most {MAX_REGISTRY_PACKS} packs; found {len(unique)}",
+            path=extra.manifest_location, pack=extra.id,
+        )
     return unique, disabled, order
 
 def default_host_version(root: Path, base: Path, override: str | None = None) -> Version | None:
@@ -1523,6 +1583,13 @@ def prepare_project(root: str | os.PathLike[str], *, base: str | os.PathLike[str
         if not isinstance(item.get("display"), dict):
             bag.error("E_DISPLAY", "compiled item requires a resolved display object", path=owner.location, pack=owner.spec.id, field="display")
             continue
+        if len(final_items) >= MAX_REGISTRY_ITEMS:
+            bag.error(
+                "E_ITEM_LIMIT",
+                f"catalog supports at most {MAX_REGISTRY_ITEMS} items; item {item_id!r} exceeds the limit",
+                path=owner.location, pack=owner.spec.id, field="id",
+            )
+            continue
         final_items.append((owner.spec, item_id, deepcopy(item)))
 
     if not ordered:
@@ -1688,10 +1755,413 @@ def _materialize_roots(packs: Sequence[PackSpec], directory: Path) -> dict[str, 
     return roots
 
 
-def _cache_key(prep: Preparation, normalize_fn: Callable[..., Any], generate_fn: Callable[..., Any]) -> str:
+def _registry_text(path: str, value: Any, limit: int, *, required: bool = False) -> int:
+    if not isinstance(value, str):
+        raise RegistryLimitError(path, "must be a string")
+    if required and not value:
+        raise RegistryLimitError(path, "must not be empty")
+    if "\x00" in value:
+        raise RegistryLimitError(path, "must not contain NUL")
+    size = _utf8_size(value)
+    if size < 0:
+        raise RegistryLimitError(path, "must contain valid UTF-8")
+    if size > limit:
+        raise RegistryLimitError(path, f"UTF-8 length {size} exceeds {limit} bytes")
+    return size
+
+
+def _compact_json_size(path: str, value: Any, limit: int) -> int:
+    try:
+        encoded = json.dumps(
+            value, ensure_ascii=False, separators=(",", ":"), sort_keys=True,
+            allow_nan=False,
+        ).encode("utf-8")
+    except (TypeError, ValueError, UnicodeError) as exc:
+        raise RegistryLimitError(path, f"is not finite UTF-8 JSON: {exc}") from exc
+    if len(encoded) > limit:
+        raise RegistryLimitError(path, f"compact JSON is {len(encoded)} bytes; limit is {limit}")
+    return len(encoded)
+
+
+def _finite_host_number(path: str, value: Any) -> float | int:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise RegistryLimitError(path, "must be a finite number")
+    number = float(value)
+    if not math.isfinite(number):
+        raise RegistryLimitError(path, "must be a finite number")
+    return value
+
+
+def _registry_order(path: str, value: Any) -> int:
+    if isinstance(value, bool):
+        raise RegistryLimitError(path, "must be an integer")
+    if isinstance(value, float):
+        if not math.isfinite(value) or not value.is_integer():
+            raise RegistryLimitError(path, "must be an integer")
+        value = int(value)
+    if not isinstance(value, int) or not (-2147483648 <= value <= 2147483647):
+        raise RegistryLimitError(path, "must be a signed 32-bit integer")
+    return value
+
+
+def _validate_registry_pack(pack: Any, index: int) -> None:
+    base = f"registry.packs[{index}]"
+    if not isinstance(pack, dict):
+        raise RegistryLimitError(base, "must be an object")
+    _registry_text(f"{base}.id", pack.get("id"), MAX_REGISTRY_SHORT_BYTES, required=True)
+    _registry_text(f"{base}.name", pack.get("name"), MAX_REGISTRY_NAME_BYTES, required=True)
+    _registry_text(f"{base}.version", pack.get("version"), MAX_REGISTRY_VERSION_BYTES, required=True)
+    _registry_text(f"{base}.description", pack.get("description", ""), MAX_REGISTRY_DESCRIPTION_BYTES)
+    authors = pack.get("authors", [])
+    if not isinstance(authors, list) or len(authors) > MAX_REGISTRY_AUTHORS:
+        raise RegistryLimitError(f"{base}.authors", f"must be an array of at most {MAX_REGISTRY_AUTHORS} strings")
+    for author_index, author in enumerate(authors):
+        _registry_text(f"{base}.authors[{author_index}]", author, MAX_REGISTRY_NAME_BYTES)
+    dependencies = pack.get("dependencies", {})
+    if not isinstance(dependencies, dict):
+        raise RegistryLimitError(f"{base}.dependencies", "must be an object")
+    for key, value in dependencies.items():
+        if not isinstance(key, str) or not isinstance(value, str):
+            raise RegistryLimitError(f"{base}.dependencies", "keys and values must be strings")
+
+
+def _validate_registry_menu(item: Mapping[str, Any], base: str) -> None:
+    menu = item.get("menu")
+    if menu is None:
+        return
+    if not isinstance(menu, dict):
+        raise RegistryLimitError(f"{base}.menu", "must be an object")
+    if "visible" in menu and not isinstance(menu["visible"], bool):
+        raise RegistryLimitError(f"{base}.menu.visible", "must be a boolean")
+    if "order" in menu:
+        _registry_order(f"{base}.menu.order", menu["order"])
+    raw_fields = menu.get("fields", [])
+    if not isinstance(raw_fields, list) or len(raw_fields) > MAX_REGISTRY_FIELDS:
+        raise RegistryLimitError(f"{base}.menu.fields", f"must be an array of at most {MAX_REGISTRY_FIELDS} fields")
+    from .fields import RULES_BY_KEY
+    item_pages = frozenset({"M67", "M18", "M84", "Molotov"})
+    seen: set[str] = set()
+    for index, field in enumerate(raw_fields):
+        path = f"{base}.menu.fields[{index}]"
+        if not isinstance(field, dict):
+            raise RegistryLimitError(path, "must be an object")
+        key = field.get("key")
+        _registry_text(f"{path}.key", key, MAX_REGISTRY_FIELD_KEY_BYTES, required=True)
+        spec = RULES_BY_KEY.get(key)
+        if spec is None or spec[1] not in item_pages:
+            raise RegistryLimitError(f"{path}.key", f"unknown or non-item rule key {key!r}")
+        if key in seen:
+            raise RegistryLimitError(f"{path}.key", f"duplicate menu field {key!r}")
+        seen.add(key)
+        _registry_text(f"{path}.label", field.get("label", ""), MAX_REGISTRY_NAME_BYTES)
+        _registry_text(f"{path}.control", field.get("control", ""), MAX_REGISTRY_CONTROL_BYTES)
+        minimum = _finite_host_number(f"{path}.min", field.get("min"))
+        maximum = _finite_host_number(f"{path}.max", field.get("max"))
+        step = _finite_host_number(f"{path}.step", field.get("step"))
+        if float(step) <= 0 or float(minimum) > float(maximum):
+            raise RegistryLimitError(path, "requires step > 0 and min <= max")
+
+
+def _validate_registry_item(item: Any, index: int) -> dict[str, int]:
+    base = f"registry.items[{index}]"
+    if not isinstance(item, dict):
+        raise RegistryLimitError(base, "must be an object")
+    ident = item.get("id")
+    _registry_text(f"{base}.id", ident, MAX_REGISTRY_SHORT_BYTES, required=True)
+    if not ITEM_ID_RE.fullmatch(ident):
+        raise RegistryLimitError(f"{base}.id", "must be a namespaced lowercase identifier")
+    kind = item.get("kind")
+    if kind not in KINDS:
+        raise RegistryLimitError(f"{base}.kind", "must be frag, smoke, flash, or bottle")
+    flight = item.get("flight", "")
+    if not isinstance(flight, str):
+        raise RegistryLimitError(f"{base}.flight", "must be a string")
+    if not flight:
+        flight = LEGACY_FLIGHT_IDS.get(ident, ident.split(":", 1)[0] + ":" + ident.split(":", 1)[1] + "_flight")
+    _registry_text(f"{base}.flight", flight, MAX_REGISTRY_SHORT_BYTES, required=True)
+    name = item.get("name", "")
+    if not isinstance(name, str):
+        raise RegistryLimitError(f"{base}.name", "must be a string")
+    if not name:
+        name = ident
+    _registry_text(f"{base}.name", name, MAX_REGISTRY_NAME_BYTES, required=True)
+    pack = item.get("pack", "")
+    if not isinstance(pack, str):
+        raise RegistryLimitError(f"{base}.pack", "must be a string")
+    if not pack:
+        pack = ident.split(":", 1)[0]
+    _registry_text(f"{base}.pack", pack, MAX_REGISTRY_SHORT_BYTES, required=True)
+    trigger = item.get("trigger", "")
+    if not isinstance(trigger, str):
+        raise RegistryLimitError(f"{base}.trigger", "must be a string")
+    if not trigger:
+        trigger = "impact" if kind == "bottle" else "timer"
+    _registry_text(f"{base}.trigger", trigger, MAX_REGISTRY_TRIGGER_BYTES, required=True)
+    smoke_particle = item.get("smoke_particle", "")
+    _registry_text(f"{base}.smoke_particle", smoke_particle, MAX_REGISTRY_SHORT_BYTES)
+    if "visible" in item and not isinstance(item["visible"], bool):
+        raise RegistryLimitError(f"{base}.visible", "must be a boolean")
+    if "order" in item:
+        _registry_order(f"{base}.order", item["order"])
+    if "rules" not in item and "defaults" not in item:
+        raise RegistryLimitError(base, "requires rules or defaults")
+    for rules_name in ("rules", "defaults"):
+        if rules_name in item and not isinstance(item[rules_name], dict):
+            raise RegistryLimitError(f"{base}.{rules_name}", "must be an object")
+    physics_size = _compact_json_size(f"{base}.physics", item.get("physics", {}), MAX_REGISTRY_PHYSICS_BYTES)
+    effects_size = _compact_json_size(f"{base}.effects", item.get("effects", {}), MAX_REGISTRY_EFFECTS_BYTES)
+    _validate_registry_menu(item, base)
+    sounds: Any = None
+    if "sounds" in item:
+        sounds = item["sounds"]
+    elif isinstance(item.get("display"), dict) and "sounds" in item["display"]:
+        sounds = item["display"]["sounds"]
+    sound_entries: list[tuple[int, int]] = []
+    if sounds is not None:
+        if not isinstance(sounds, dict) or len(sounds) > MAX_REGISTRY_SOUNDS:
+            raise RegistryLimitError(f"{base}.sounds", f"must be an object with at most {MAX_REGISTRY_SOUNDS} entries")
+        for key, value in sounds.items():
+            key_size = _registry_text(f"{base}.sounds.key", key, MAX_REGISTRY_FIELD_KEY_BYTES, required=True)
+            value_size = _registry_text(f"{base}.sounds[{key!r}]", value, 256)
+            sound_entries.append((key_size, value_size))
+    return {"physics": physics_size, "effects": effects_size, "sounds": sound_entries}
+
+
+def _catalog_encoded_size(registry: Mapping[str, Any], item_sizes: Sequence[Mapping[str, Any]]) -> int:
+    def text_size(value: str) -> int:
+        return 4 + len(value.encode("utf-8"))
+    total = 4 + 4 + 4 + 4  # magic, pack count, warning count, item count
+    for pack in registry["packs"]:
+        total += text_size(pack["id"]) + text_size(pack["name"]) + text_size(pack["version"])
+        total += text_size(pack.get("description", "")) + 4
+        for author in pack.get("authors", []):
+            total += text_size(author)
+    for warning in registry["warnings"]:
+        total += text_size(warning)
+    for item, sizes in zip(registry["items"], item_sizes):
+        for field in ("id", "flight", "name", "pack", "trigger", "smoke_particle"):
+            total += text_size(item.get(field, "") or "")
+        total += 1 + 1 + 4  # kind, visible, order
+        total += 75 * 4 * 2  # rules + defaults
+        total += 4 + 4  # menu field count + sound count
+        for field in (item.get("menu") or {}).get("fields", []):
+            total += text_size(field["key"]) + text_size(field.get("label", "")) + text_size(field.get("control", "")) + 12
+        for _key, _value in sizes["sounds"]:
+            total += 8 + _key + _value
+        total += 4 + sizes["physics"] + 4 + sizes["effects"]
+    return total
+
+
+def _validate_registry_limits(registry: Any, registry_bytes: bytes) -> int:
+    if not isinstance(registry, dict):
+        raise RegistryLimitError("registry.json", "must be an object")
+    if registry.get("format_version") != FORMAT_VERSION:
+        raise RegistryLimitError("registry.format_version", "must be 1")
+    packs = registry.get("packs")
+    if not isinstance(packs, list) or len(packs) > MAX_REGISTRY_PACKS:
+        raise RegistryLimitError("registry.packs", f"must be an array of at most {MAX_REGISTRY_PACKS} packs")
+    for index, pack in enumerate(packs):
+        _validate_registry_pack(pack, index)
+    items = registry.get("items")
+    if not isinstance(items, list) or len(items) > MAX_REGISTRY_ITEMS:
+        raise RegistryLimitError("registry.items", f"must be an array of at most {MAX_REGISTRY_ITEMS} items")
+    item_sizes = [_validate_registry_item(item, index) for index, item in enumerate(items)]
+    warnings = registry.get("warnings")
+    if not isinstance(warnings, list) or len(warnings) > MAX_REGISTRY_WARNINGS:
+        raise RegistryLimitError("registry.warnings", f"must be an array of at most {MAX_REGISTRY_WARNINGS} strings")
+    for index, warning in enumerate(warnings):
+        _registry_text(f"registry.warnings[{index}]", warning, MAX_REGISTRY_WARNING_BYTES)
+    if len(registry_bytes) > MAX_REGISTRY_FILE_BYTES:
+        raise RegistryLimitError("registry.json", f"file is {len(registry_bytes)} bytes; limit is {MAX_REGISTRY_FILE_BYTES}")
+    catalog_size = _catalog_encoded_size(registry, item_sizes)
+    if catalog_size > MAX_CATALOG_BYTES:
+        raise RegistryLimitError("registry.catalog", f"encoded catalog is {catalog_size} bytes; limit is {MAX_CATALOG_BYTES}")
+    return catalog_size
+
+
+def _truncate_utf8(text: str, max_bytes: int) -> str:
+    safe = str(text).replace("\x00", " ").encode("utf-8", "replace").decode("utf-8")
+    encoded = safe.encode("utf-8")
+    if len(encoded) <= max_bytes:
+        return safe
+    return encoded[:max_bytes].decode("utf-8", "ignore")
+
+
+def _bounded_registry_warnings(diagnostics: Sequence[Diagnostic]) -> list[str]:
+    messages = [_truncate_utf8(d.message, MAX_REGISTRY_WARNING_BYTES) for d in diagnostics if not d.is_error]
+    if len(messages) <= MAX_REGISTRY_WARNINGS:
+        return messages
+    kept = messages[:MAX_REGISTRY_WARNINGS - 1]
+    kept.append(f"{len(messages) - len(kept)} additional compiler warnings omitted")
+    return kept
+
+
+def _stable_cache_value(value: Any, depth: int = 0) -> str:
+    if depth > 6:
+        return f"<{type(value).__module__}.{type(value).__qualname__}>"
+    if value is None or isinstance(value, (bool, int, str)):
+        return f"{type(value).__name__}:{value!r}"
+    if isinstance(value, float):
+        return "float:" + value.hex()
+    if isinstance(value, bytes):
+        return "bytes:" + hashlib.sha256(value).hexdigest()
+    if isinstance(value, types.CodeType):
+        return "code:" + hashlib.sha256(marshal.dumps(value, 4)).hexdigest()
+    if isinstance(value, tuple):
+        return "tuple:(" + ",".join(_stable_cache_value(v, depth + 1) for v in value) + ")"
+    if isinstance(value, list):
+        return "list:[" + ",".join(_stable_cache_value(v, depth + 1) for v in value) + "]"
+    if isinstance(value, dict):
+        pairs = sorted((_stable_cache_value(k, depth + 1), _stable_cache_value(v, depth + 1)) for k, v in value.items())
+        return "dict:{" + ",".join(f"{k}={v}" for k, v in pairs) + "}"
+    if isinstance(value, (set, frozenset)):
+        return "set:{" + ",".join(sorted(_stable_cache_value(v, depth + 1) for v in value)) + "}"
+    if isinstance(value, (types.FunctionType, types.BuiltinFunctionType)):
+        return _callable_fingerprint(value)
+    return f"{type(value).__module__}.{type(value).__qualname__}"
+
+
+def _callable_fingerprint(function: Any) -> str:
+    digest = hashlib.sha256()
+    target = getattr(function, "__func__", function)
+    digest.update(str(getattr(target, "__module__", "")).encode("utf-8"))
+    digest.update(b"\0")
+    digest.update(str(getattr(target, "__qualname__", getattr(target, "__name__", ""))).encode("utf-8"))
+    digest.update(b"\0")
+    code = getattr(target, "__code__", None)
+    if isinstance(code, types.CodeType):
+        digest.update(marshal.dumps(code, 4))
+    digest.update(b"\0")
+    digest.update(_stable_cache_value(getattr(target, "__defaults__", None)).encode("utf-8"))
+    digest.update(b"\0")
+    digest.update(_stable_cache_value(getattr(target, "__kwdefaults__", None)).encode("utf-8"))
+    closure = getattr(target, "__closure__", None) or ()
+    for cell in closure:
+        try:
+            value = cell.cell_contents
+        except ValueError:
+            value = "<empty-cell>"
+        digest.update(b"\0")
+        digest.update(_stable_cache_value(value).encode("utf-8"))
+    return digest.hexdigest()
+
+
+def _module_cache_fingerprint(module: types.ModuleType) -> str:
+    digest = hashlib.sha256()
+    name = getattr(module, "__name__", "")
+    digest.update(name.encode("utf-8"))
+    digest.update(b"\0")
+    file_name = getattr(module, "__file__", None)
+    file_hashed = False
+    if isinstance(file_name, str):
+        try:
+            path = Path(file_name)
+            if path.is_file() and not path.is_symlink():
+                digest.update(b"file\0")
+                digest.update(path.read_bytes())
+                file_hashed = True
+        except OSError:
+            pass
+    if not file_hashed:
+        digest.update(b"no-source\0")
+    loader = getattr(module, "__loader__", None)
+    get_code = getattr(loader, "get_code", None)
+    module_code = None
+    if callable(get_code):
+        try:
+            module_code = get_code(name)
+        except Exception:
+            module_code = None
+    if isinstance(module_code, types.CodeType):
+        digest.update(b"module-code\0")
+        digest.update(marshal.dumps(module_code, 4))
+    # Include nested function code and data constants. This is the PyInstaller
+    # path where __file__ points into an archive and no .py file is on disk.
+    for attr_name, value in sorted(vars(module).items()):
+        if attr_name.startswith("__"):
+            continue
+        if isinstance(value, types.FunctionType) and value.__module__ == name:
+            digest.update(b"fn\0")
+            digest.update(attr_name.encode("utf-8"))
+            digest.update(b"\0")
+            digest.update(_callable_fingerprint(value).encode("ascii"))
+        elif isinstance(value, type) and value.__module__ == name:
+            for member_name, member in sorted(vars(value).items()):
+                member_fn = getattr(member, "__func__", member)
+                if isinstance(member_fn, types.FunctionType) and member_fn.__module__ == name:
+                    digest.update(b"method\0")
+                    digest.update(member_name.encode("utf-8"))
+                    digest.update(b"\0")
+                    digest.update(_callable_fingerprint(member_fn).encode("ascii"))
+        elif not isinstance(value, (types.ModuleType, type)) and not callable(value):
+            digest.update(b"global\0")
+            digest.update(attr_name.encode("utf-8"))
+            digest.update(b"\0")
+            digest.update(_stable_cache_value(value).encode("utf-8"))
+    return digest.hexdigest()
+
+
+def _implementation_digest(callables: Sequence[Any] = (), *,
+                           source_root: str | os.PathLike[str] | None = None,
+                           modules: Sequence[types.ModuleType] | None = None) -> str:
+    """Hash complete compiler implementation, including frozen/PyInstaller code."""
     digest = hashlib.sha256()
     digest.update(COMPILER_CACHE_TAG.encode("ascii"))
+    digest.update(b"\0")
+    digest.update(sys.version.encode("utf-8"))
+    digest.update(b"\0")
+    digest.update(str(sys.implementation.cache_tag).encode("utf-8"))
+    digest.update(b"\0")
+    root = Path(source_root) if source_root is not None else Path(__file__).resolve().parent
+    source_files: list[Path] = []
+    try:
+        if root.is_dir() and not root.is_symlink():
+            source_files = sorted(
+                path for path in root.rglob("*.py")
+                if path.is_file() and not path.is_symlink()
+            )
+    except OSError:
+        source_files = []
+    if source_files:
+        digest.update(b"sources\0")
+        for path in source_files:
+            rel = path.relative_to(root).as_posix()
+            data = path.read_bytes()
+            digest.update(rel.encode("utf-8"))
+            digest.update(b"\0")
+            digest.update(str(len(data)).encode("ascii"))
+            digest.update(b"\0")
+            digest.update(data)
+            digest.update(b"\0")
+    else:
+        digest.update(b"no-source-files\0")
+    if modules is None:
+        selected = [
+            module for name, module in sorted(sys.modules.items())
+            if isinstance(module, types.ModuleType)
+            and (name == "tools.btpack" or name.startswith("tools.btpack."))
+        ]
+    else:
+        selected = [module for module in modules if isinstance(module, types.ModuleType)]
+    seen: set[str] = set()
+    for module in selected:
+        module_name = getattr(module, "__name__", "")
+        if module_name in seen:
+            continue
+        seen.add(module_name)
+        digest.update(b"module\0")
+        digest.update(_module_cache_fingerprint(module).encode("ascii"))
+    for function in callables:
+        digest.update(b"callable\0")
+        digest.update(_callable_fingerprint(function).encode("ascii"))
+    return digest.hexdigest()
+
+
+def _cache_key(prep: Preparation, normalize_fn: Callable[..., Any], generate_fn: Callable[..., Any]) -> str:
+    digest = hashlib.sha256()
     digest.update(DEFAULT_CONTENT_VERSION.encode("ascii"))
+    digest.update(b"\0")
+    digest.update(_implementation_digest((normalize_fn, generate_fn)).encode("ascii"))
     digest.update(b"\0")
     config_path = prep.root / "config" / "packs.json"
     if config_path.is_file():
@@ -1709,12 +2179,6 @@ def _cache_key(prep: Preparation, normalize_fn: Callable[..., Any], generate_fn:
             digest.update(b"\0")
     for path in (prep.base / "behavior_pack", prep.base / "resource_pack"):
         digest.update(_tree_file_digest(path).encode("ascii"))
-    for module in (normalize_fn, generate_fn):
-        source = getattr(module, "__code__", None)
-        module_file = getattr(module, "__module__", "")
-        digest.update(str(module_file).encode("utf-8"))
-        if source is not None:
-            digest.update(source.co_code)
     return digest.hexdigest()
 
 
@@ -1766,9 +2230,11 @@ def compile_project(root: str | os.PathLike[str], output: str | os.PathLike[str]
             _copy_tree(cached, staging)
             try:
                 _validate_output_tree(staging)
-                loaded = parse_json_bytes((staging / "registry.json").read_bytes())
+                cached_bytes = (staging / "registry.json").read_bytes()
+                loaded = parse_json_bytes(cached_bytes)
                 if not isinstance(loaded, dict):
                     raise ValueError("cache registry is not an object")
+                _validate_registry_limits(loaded, cached_bytes)
                 registry = loaded
                 cached_items = registry.get("items")
                 if isinstance(cached_items, list):
@@ -1789,13 +2255,17 @@ def compile_project(root: str | os.PathLike[str], output: str | os.PathLike[str]
                     "format_version": FORMAT_VERSION,
                     "packs": [pack.registry_info for pack in prep.packs],
                     "items": items,
-                    "warnings": [d.message for d in diagnostics if not d.is_error],
+                    "warnings": _bounded_registry_warnings(diagnostics),
                 }
-                # Ensure generated values are serializable before publishing anything.
+                # Ensure generated values fit every Registry.cpp/Settings bound before publishing.
                 registry_bytes = _json_bytes(registry)
+                _validate_registry_limits(registry, registry_bytes)
                 atomic_write_bytes(staging / "registry.json", registry_bytes)
                 _validate_output_tree(staging)
                 registry = parse_json_bytes(registry_bytes)
+            except RegistryLimitError as exc:
+                diagnostics.append(Diagnostic("error", "E_REGISTRY_LIMIT", str(exc), path=exc.path))
+                registry = None
             except (ValueError, TypeError, OSError, KeyError) as exc:
                 diagnostics.append(Diagnostic("error", "E_GENERATE", str(exc), path="output"))
             except Exception as exc:
@@ -1822,9 +2292,10 @@ def validate_project(root: str | os.PathLike[str], *, base: str | os.PathLike[st
                      generate_fn: Callable[..., None] | None = None) -> CompilationResult:
     prep = prepare_project(root, base=base, host_version=host_version, normalize_fn=normalize_fn)
     diagnostics = list(prep.diagnostics)
+    items = [deepcopy(item) for item in prep.items]
+    registry: dict[str, Any] | None = None
     if not any(d.is_error for d in diagnostics):
         generate = generate_fn or _load_generate()
-        items = [deepcopy(item) for item in prep.items]
         temp_root = Path(tempfile.mkdtemp(prefix="btpack-validate-"))
         roots_dir = temp_root / "roots"
         output_dir = temp_root / "output"
@@ -1836,20 +2307,25 @@ def validate_project(root: str | os.PathLike[str], *, base: str | os.PathLike[st
             if result is not None:
                 raise ValueError("generate() must return None")
             _validate_output_tree(output_dir)
+            candidate = {
+                "format_version": FORMAT_VERSION,
+                "packs": [pack.registry_info for pack in prep.packs],
+                "items": items,
+                "warnings": _bounded_registry_warnings(diagnostics),
+            }
+            candidate_bytes = _json_bytes(candidate)
+            _validate_registry_limits(candidate, candidate_bytes)
+            registry = candidate
+        except RegistryLimitError as exc:
+            diagnostics.append(Diagnostic("error", "E_REGISTRY_LIMIT", str(exc), path=exc.path))
         except Exception as exc:
             diagnostics.append(Diagnostic("error", "E_RESOURCE_VALIDATE", str(exc) or type(exc).__name__, path="resources"))
         finally:
             shutil.rmtree(temp_root, ignore_errors=True)
     diagnostics = DiagnosticBag(diagnostics).sorted()
     ok = not any(d.is_error for d in diagnostics)
-    registry = None
-    if ok:
-        registry = {
-            "format_version": FORMAT_VERSION,
-            "packs": [pack.registry_info for pack in prep.packs],
-            "items": items,
-            "warnings": [d.message for d in diagnostics if not d.is_error],
-        }
+    if not ok:
+        registry = None
     return CompilationResult(ok, prep.root, None, registry, diagnostics, prep.packs, items if ok else prep.items)
 
 

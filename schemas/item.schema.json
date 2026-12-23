@@ -22,21 +22,27 @@
     "id": {
       "type": "string",
       "pattern": "^[a-z][a-z0-9_]*:[a-z][a-z0-9_]*$",
-      "maxLength": 127
+      "maxLength": 127,
+      "x-maxUtf8Bytes": 127
     },
     "pack": {
       "type": "string",
-      "pattern": "^[a-z][a-z0-9_]{0,31}$"
+      "pattern": "^[a-z][a-z0-9_]{0,31}$",
+      "minLength": 1,
+      "maxLength": 127,
+      "x-maxUtf8Bytes": 127
     },
     "flight": {
       "type": "string",
       "pattern": "^[a-z][a-z0-9_]*:[a-z][a-z0-9_]*$",
-      "maxLength": 127
+      "maxLength": 127,
+      "x-maxUtf8Bytes": 127
     },
     "name": {
       "type": "string",
       "minLength": 1,
-      "maxLength": 128
+      "maxLength": 128,
+      "x-maxUtf8Bytes": 128
     },
     "kind": {
       "enum": [
@@ -70,7 +76,9 @@
         "timer",
         "impact",
         "rest"
-      ]
+      ],
+      "maxLength": 32,
+      "x-maxUtf8Bytes": 32
     },
     "rules": {
       "type": "object",
@@ -1472,7 +1480,8 @@
         "bounce",
         "friction",
         "speed"
-      ]
+      ],
+      "x-maxJsonBytes": 65536
     },
     "effects": {
       "type": "object",
@@ -2207,7 +2216,8 @@
         "sound",
         "light",
         "knockback"
-      ]
+      ],
+      "x-maxJsonBytes": 98304
     },
     "display": {
       "type": "object",
@@ -2215,18 +2225,23 @@
         "icon": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 128
+          "maxLength": 128,
+          "x-maxUtf8Bytes": 128
         },
         "model": {
           "type": "object",
           "properties": {
             "held": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "maxLength": 128,
+              "x-maxUtf8Bytes": 128
             },
             "flight": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "maxLength": 128,
+              "x-maxUtf8Bytes": 128
             }
           },
           "additionalProperties": false,
@@ -2238,33 +2253,90 @@
         "texture": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 128
+          "maxLength": 128,
+          "x-maxUtf8Bytes": 128
         },
         "animation": {
-          "type": "object",
-          "properties": {
-            "profile": {
-              "type": "string",
-              "minLength": 1
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "profile": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "x-maxUtf8Bytes": 128
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "profile"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "first": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "x-maxUtf8Bytes": 128
+                },
+                "third": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "x-maxUtf8Bytes": 128
+                },
+                "lever": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "x-maxUtf8Bytes": 128
+                },
+                "flicker": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "x-maxUtf8Bytes": 128
+                },
+                "flight": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "x-maxUtf8Bytes": 128
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "first",
+                "third"
+              ]
             }
-          },
-          "additionalProperties": false,
-          "required": [
-            "profile"
           ]
         },
         "sounds": {
           "type": "object",
-          "additionalProperties": {
+          "maxProperties": 128,
+          "propertyNames": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 256
+            "maxLength": 64,
+            "x-maxUtf8Bytes": 64,
+            "pattern": "^[^\u0000]*$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "maxLength": 256,
+            "x-maxUtf8Bytes": 256,
+            "pattern": "^[^\u0000]*$"
           }
         },
         "smoke_particle": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 128
+          "maxLength": 127,
+          "x-maxUtf8Bytes": 127
         }
       },
       "additionalProperties": false,
@@ -2370,12 +2442,15 @@
                   "range",
                   "testShield",
                   "numbers"
-                ]
+                ],
+                "maxLength": 64,
+                "x-maxUtf8Bytes": 64
               },
               "label": {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 128
+                "maxLength": 128,
+                "x-maxUtf8Bytes": 128
               },
               "control": {
                 "type": "string",
@@ -2384,7 +2459,9 @@
                   "slider",
                   "number",
                   "choice"
-                ]
+                ],
+                "maxLength": 32,
+                "x-maxUtf8Bytes": 32
               },
               "min": {
                 "type": "number"
@@ -2421,14 +2498,24 @@
       "maxProperties": 128,
       "additionalProperties": {
         "type": "string",
+        "maxLength": 256,
+        "x-maxUtf8Bytes": 256,
+        "pattern": "^[^\u0000]*$"
+      },
+      "propertyNames": {
+        "type": "string",
         "minLength": 1,
-        "maxLength": 256
+        "maxLength": 64,
+        "x-maxUtf8Bytes": 64,
+        "pattern": "^[^\u0000]*$"
       }
     },
     "smoke_particle": {
       "type": "string",
       "minLength": 1,
-      "maxLength": 128
+      "maxLength": 127,
+      "x-maxUtf8Bytes": 127
     }
-  }
+  },
+  "x-maxCatalogBytes": 262144
 }
