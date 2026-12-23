@@ -799,28 +799,6 @@ Font* fontFor(FontHandle const& handle) {
     }
     return static_cast<std::shared_ptr<Font> const&>(handle.mDefaultFont).get();
 }
-int utf8Count(std::string_view s) {
-    int n = 0;
-    for (unsigned char c : s)
-        if ((c & 0xC0) != 0x80) ++n;
-    return n;
-}
-std::string fitted(std::string s, int maxChars) {
-    if (maxChars <= 0) return {};
-    if (utf8Count(s) <= maxChars) return s;
-    int keep = std::max(0, maxChars - 1);
-    size_t pos = 0, seen = 0;
-    while (pos < s.size() && seen < keep) {
-        unsigned char c = static_cast<unsigned char>(s[pos]);
-        size_t len = c < 0x80 ? 1 : (c >> 5) == 6 ? 2 : (c >> 4) == 14 ? 3 : (c >> 3) == 30 ? 4 : 1;
-        if (pos + len > s.size()) break;
-        pos += len;
-        ++seen;
-    }
-    s.resize(pos);
-    s += "…";
-    return s;
-}
 std::string itemLabel(pack::Item const& item) { return item.name.empty() ? item.id : item.name; }
 std::string pageTitle() {
     switch (win.page) {
@@ -922,6 +900,56 @@ struct Canvas {
         CaretMeasureData caret{-1, false};
         ctx.drawText(font, rect(x, y, w, 15 * size), std::move(str), rgb(c), 1.f, align, measure, caret);
     }
+    std::string tooltip{};
+    float tipY = 0;
+
+    // Measure using the same font and UI scale as drawText. Split only between UTF-8 code points.
+    size_t prefix(std::string const& label, float width, float size, std::string const& suffix = {}) {
+        auto fits = [&](std::string const& part) {
+            return ctx.getLineLength(font, part, size * s, false) <= width * s;
+        };
+        if (fits(label)) return label.size();
+        size_t lo = 0, hi = label.size();
+        while (lo + 1 < hi) {
+            size_t mid = (lo + hi) / 2;
+            while (mid > lo && (static_cast<unsigned char>(label[mid]) & 0xc0) == 0x80) --mid;
+            if (mid == lo) break;
+            if (fits(label.substr(0, mid) + suffix)) lo = mid;
+            else hi = mid;
+        }
+        return lo;
+    }
+    void label(float x, float y, float width, std::string value, int color, float size, bool center = false) {
+        auto n = prefix(value, width, size, "…");
+        if (n < value.size()) {
+            if (win.hit(x, y - 4, width, 20)) {
+                tooltip = value;
+                tipY = y;
+            }
+            value = value.substr(0, n) + "…";
+        }
+        text(x, y, width, std::move(value), color, size, center);
+    }
+    void drawTooltip() {
+        if (tooltip.empty()) return;
+        std::vector<std::string> lines;
+        while (!tooltip.empty()) {
+            size_t n = prefix(tooltip, contentW - 16, .9f);
+            if (!n) break;
+            lines.push_back(tooltip.substr(0, n));
+            tooltip.erase(0, n);
+        }
+        float height = 14.f * lines.size() + 8;
+        float y = tipY > H / 2 ? tipY - height - 6 : tipY + 18;
+        box(contentX, y, contentW, height, edge);
+        box(contentX + 1, y + 1, contentW - 2, height - 2, base);
+        for (auto const& line : lines) {
+            text(contentX + 8, y + 4, contentW - 16, line, ink, .9f);
+            y += 14;
+        }
+        flush();
+        ctx.flushText(0.f, std::nullopt);
+    }
     void chip(float x, float y, float w, std::string label, bool primary = false, float h = 22, bool enabled = true) {
         bool over = enabled && win.hit(x, y, w, h);
         int fill = !enabled ? 0x18232d : primary ? (over ? 0xa0f8db : accent) : (over ? hover : edge);
@@ -945,12 +973,11 @@ struct Canvas {
         box(0, 0, W, 35, 0x0d151f);
         box(0, 35, sideW, H - 35, base);
         box(0, 0, 4, 35, accent);
-        box(sideW, 35, 1, H - 35, edge);
+        box(sideW, 0, 1, H, edge);
         box(0, 35, W, 1, edge);
         box(0, H - 40, W, 1, edge);
         text(14, 10, 196, "BEDROCK THROW", ink, 1.24f);
-        box(223, 0, 1, 35, edge);
-        text(contentX, 11, 230, pageTitle(), ink, 1.03f);
+        label(contentX, 11, W - 300 - contentX - 8, pageTitle(), ink, 1.03f);
         auto source = state.permissions & Local ? "本地世界" : "独立服务器";
         auto mode = win.writable() ? "可编辑" : "只读";
         text(W - 300, 12, 260, fmt::format("{}  /  {}", source, mode), win.writable() ? accent : orange, .9f, true);
@@ -963,7 +990,7 @@ struct Canvas {
         if (win.search.empty())
             text(18, 48, 166, "搜索名称 / ID / 包", muted, .87f);
         else
-            text(18, 48, 166, fitted(win.search, 24), ink, .9f);
+            label(18, 48, 166, win.search, ink, .9f);
         if (!win.search.empty()) text(188, 48, 16, "x", win.hit(188, 42, 20, 24) ? orange : muted, .85f, true);
         for (int i = 0; i < int(navRows) && i + win.navOffset < int(win.nav.size()); ++i) {
             auto const& entry = win.nav[size_t(i + win.navOffset)];
@@ -973,7 +1000,7 @@ struct Canvas {
                           (entry.kind == ui::NavKind::Item && win.page == Page::Item && win.selectedId == entry.id) ||
                           (entry.kind == ui::NavKind::Extra && win.page == Page::Extra && win.selectedExtraId == entry.id);
             if (entry.kind == ui::NavKind::Header) {
-                text(14, y + 6, 186, fmt::format("{}  ·  {}", fitted(entry.label, 15), entry.count), accent, .76f);
+                label(14, y + 6, 186, fmt::format("{}  ·  {}", entry.label, entry.count), accent, .76f);
                 box(14, y + navRow - 2, 188, 1, 0x243442, .75f);
                 continue;
             }
@@ -982,15 +1009,15 @@ struct Canvas {
             if (entry.kind == ui::NavKind::Page) {
                 auto p = static_cast<Page>(entry.page);
                 text(14, y + 6, 24, pageGlyph(p), active ? accent : muted, .78f);
-                text(39, y + 5, 160, fitted(entry.label, 12), active ? accent : ink, .89f);
+                label(39, y + 5, 160, entry.label, active ? accent : ink, .89f);
             } else if (entry.kind == ui::NavKind::Item) {
                 std::string id = entry.id;
                 icon(id, 12, y + 2, 19);
-                text(38, y + 5, 160, fitted(entry.label, 11), active ? accent : ink, .88f);
+                label(38, y + 5, 160, entry.label, active ? accent : ink, .88f);
                 if (win.dirty(id)) box(199, y + 9, 4, 4, orange);
             } else {
                 icon(entry.id, 12, y + 2, 19);
-                text(38, y + 5, 160, fitted(entry.label, 11), active ? accent : ink, .88f);
+                label(38, y + 5, 160, entry.label, active ? accent : ink, .88f);
             }
         }
         if (win.nav.size() > size_t(navRows)) {
@@ -1005,8 +1032,8 @@ struct Canvas {
     }
     void drawHeaderHint() {
         box(0, 35, W, 1, edge);
-        text(contentX, 44, contentW, fitted(pageTitle(), 30), ink, 1.13f);
-        text(contentX, 64, contentW, fitted(pageHint(), 44), muted, .84f);
+        label(contentX, 44, contentW, pageTitle(), ink, 1.13f);
+        label(contentX, 64, contentW, pageHint(), muted, .84f);
         box(contentX, 88, contentW, 1, 0x2b3c49);
     }
     void drawFields() {
@@ -1043,7 +1070,8 @@ struct Canvas {
             float y = first + i * row;
             bool over = interactive && win.hit(contentX, y, contentW, row - 1);
             box(contentX, y, contentW, row - 1, over ? hover : i % 2 ? 0x192531 : 0x1c2a37);
-            text(contentX + 8, y + 6, 176, fitted(f.label, 12), changed ? orange : ink, .9f);
+            float labelRight = f.toggle() ? 588.f : sliderX;
+            label(contentX + 8, y + 6, labelRight - contentX - 16, f.label, changed ? orange : ink, .9f);
             int stateColor = interactive ? accent : muted;
             if (f.toggle()) {
                 text(588, y + 6, 36, v >= .5f ? "开" : "关", v >= .5f ? stateColor : muted, .87f, true);
@@ -1080,7 +1108,8 @@ struct Canvas {
             float ty = first + (h - th) * win.scroll / std::max(1.f, float(list.size() - rows));
             box(W - 16, ty, 3, th, accent);
         }
-    }    void drawAudio() {
+    }
+    void drawAudio() {
         drawHeaderHint();
         auto current = audio::current();
         for (int i = 0; i < audio::Count; ++i) {
@@ -1176,8 +1205,8 @@ struct Canvas {
             if (over) box(contentX, y + 3, 2, packRowHeight() - 6, accent);
             std::string sub = p.id;
             if (!p.version.empty()) sub += "  v" + p.version;
-            text(contentX + 10, y + 8, 300, fitted(p.name, 24), p.enabled ? ink : muted, .95f);
-            text(contentX + 10, y + 26, 310, fitted(p.description.empty() ? sub : p.description, 38), muted, .78f);
+            label(contentX + 10, y + 8, 300, p.name, p.enabled ? ink : muted, .95f);
+            label(contentX + 10, y + 26, 310, p.description.empty() ? sub : p.description, muted, .78f);
             if (p.id == "default")
                 chip(contentX + contentW - 128, y + 12, 118, "内置包", true);
             else
@@ -1200,8 +1229,8 @@ struct Canvas {
             return;
         }
         icon(extra->id, contentX + (contentW - 72) * .5f, first + 24, 72);
-        text(contentX + 12, first + 112, contentW - 24, fitted(extra->label, 28), accent, 1.12f, true);
-        text(contentX + 12, first + 136, contentW - 24, fitted(extra->id, 48), muted, .84f, true);
+        label(contentX + 12, first + 112, contentW - 24, extra->label, accent, 1.12f, true);
+        label(contentX + 12, first + 136, contentW - 24, extra->id, muted, .84f, true);
         text(contentX + 12, first + 164, contentW - 24, "由附属模组提供图标与条目；保留现有 C SDK 行为", muted, .82f, true);
     }
     void drawFooter() {
@@ -1251,8 +1280,9 @@ struct Canvas {
                 color = muted;
             }
         }
-        text(contentX + 139, H - 26, 139, fitted(status, 21), color, .77f, true);
-    }    void draw() {
+        label(contentX + 139, H - 26, 139, status, color, .77f, true);
+    }
+    void draw() {
         drawShell();
         drawSidebar();
         switch (win.page) {
@@ -1269,6 +1299,7 @@ struct Canvas {
         drawFooter();
         flush();
         ctx.flushText(0.f, std::nullopt);
+        drawTooltip();
     }
 };
 void renderFrame(ll::event::BeforeUIRenderEvent& e) {
