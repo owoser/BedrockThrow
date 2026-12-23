@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "FireView.h"
+#include "BlastView.h"
 #include "protocol/FireArea.h"
 #include "state/FirePrefs.h"
 #include "ll/api/service/TargetedBedrock.h"
@@ -17,6 +18,7 @@
 #include "mc/world/level/dimension/Dimension.h"
 #include "Audio.h"
 #include <mutex>
+#include <vector>
 
 namespace bt::fireview {
 namespace {
@@ -114,6 +116,7 @@ struct Handler final : ll::network::PacketHandlerBase<Handler, FireArea, ll::net
     }
 };
 void clear() {
+    bt::blastview::clear();
     std::lock_guard lock(guard);
     pending.clear();
     areas.clear();
@@ -127,6 +130,9 @@ void tick(Level& level, uint32_t session, unsigned prefs, std::span<Lamp const> 
     auto* player = ci ? ci->getLocalPlayer() : nullptr;
     if (!level.isClientSide() || !player || &player->getLevel() != &level) return;
     auto& region = player->getDimensionBlockSource();
+
+    std::vector<Lamp> movingLamps(moving.begin(), moving.end());
+    bt::blastview::tick(level, session, prefs, movingLamps);
 
     int d = int(player->getDimensionId());
     std::lock_guard lock(guard);
@@ -152,7 +158,7 @@ void tick(Level& level, uint32_t session, unsigned prefs, std::span<Lamp const> 
     }
     pending.clear();
     changed |= std::erase_if(areas, [](auto const& pair) { return pair.second.h.age >= pair.second.h.life; }) > 0;
-    if (areas.empty() && lights.empty() && moving.empty()) {
+    if (areas.empty() && lights.empty() && movingLamps.empty()) {
         ground.clear();
         return;
     }
@@ -193,8 +199,10 @@ void tick(Level& level, uint32_t session, unsigned prefs, std::span<Lamp const> 
             soundPlayed = true;
         }
         for (auto c : a.cells) {
-            if (!c.active(age)) continue;
-            bool illuminate = refresh && (prefs & visual::light) && age + 3 < h.life && c.face != falling;
+            if (!c.active(age, h.ceilingTicks)) continue;
+            const bool isCeiling = c.face == ceiling;
+            bool illuminate = refresh && (prefs & visual::light) && age + 3 < h.life && c.face != falling &&
+                              (!isCeiling || h.ceilingLight);
             Pos p{h.x + c.x, h.y + c.y, h.z + c.z};
             unsigned seed = unsigned(c.x * 151 + c.z * 43 + c.y * 7) + id * 13;
             seed = (seed ^ (seed >> 16)) * 0x7feb352du;
@@ -208,8 +216,31 @@ void tick(Level& level, uint32_t session, unsigned prefs, std::span<Lamp const> 
                 if (quality && (prefs & visual::drops) && (age + seed) % 9 == 0) emit("bedrock_throw:drip", at);
                 continue;
             }
-            if (c.face == 0) at.y += .38f;
-            if (c.face == 1) {
+            if (isCeiling) {
+                if (!available(region, p)) continue;
+                const auto support = p.step(1);
+                const auto supportAt = blockAt(support);
+                if (!region.hasChunksAt(supportAt, 0, false) || region.getBlock(supportAt).isAir() ||
+                    !region.getExtraBlock(supportAt).isAir())
+                    continue;
+                const Vec3 anchor{p.x + .5f, p.y + 1.f, p.z + .5f};
+                if (illuminate) {
+                    int b = std::max(1, visual::brightness(prefs) -
+                                            std::min(5, (std::abs(c.x) + std::abs(c.y) + std::abs(c.z))));
+                    choose(desired, region, p, b);
+                }
+                if (!draw) continue;
+                emit("bedrock_throw:ceiling_film", anchor);
+                if (budget > 0 && (first || (age + seed) % (quality ? 5u : 7u) == 0))
+                    emit("bedrock_throw:ceiling_tongue", anchor);
+                if (quality == 2 && budget > 0 && (age + seed * 3u) % 8 == 0)
+                    emit("bedrock_throw:ceiling_tongue", anchor + Vec3{ox, 0, oz});
+                if (quality && (prefs & visual::drops) &&
+                    (first || (age + seed / 11u) % (quality == 2 ? 11u : 15u) == 0))
+                    emit("bedrock_throw:ceiling_drip", anchor);
+                continue;
+            }
+            if (c.face == floorFace) {
                 at.x += ox;
                 at.z += oz;
             }
@@ -229,8 +260,7 @@ void tick(Level& level, uint32_t session, unsigned prefs, std::span<Lamp const> 
             }
             if (!draw) continue;
 
-            bool low =
-                age + std::min(40, int(h.life) / 5) >= h.life || c.face == 0 || (seed % 4 == 0 && (c.x || c.z));
+            bool low = age + std::min(40, int(h.life) / 5) >= h.life || (seed % 4 == 0 && (c.x || c.z));
             if (c.face >= 2) {
                 emit(c.face >= 4 ? "bedrock_throw:wall_x" : "bedrock_throw:wall_z", at);
                 if (quality && !low) {
@@ -245,7 +275,7 @@ void tick(Level& level, uint32_t session, unsigned prefs, std::span<Lamp const> 
                      : seed % 2 ? "bedrock_throw:flame"
                                 : "bedrock_throw:flame_alt",
                      at);
-                if (quality && c.face == 1) emit("bedrock_throw:pool", at);
+                if (quality && c.face == floorFace) emit("bedrock_throw:pool", at);
                 if (quality == 2 && !low && seed % 3 == 0)
                     emit("bedrock_throw:tip", at + Vec3{-.22f - ox, 0, -oz});
             }
@@ -262,7 +292,7 @@ void tick(Level& level, uint32_t session, unsigned prefs, std::span<Lamp const> 
     Lights target;
     if (prefs & visual::light) {
         target = ground;
-        for (auto lamp : moving) {
+        for (auto lamp : movingLamps) {
             if (!std::isfinite(lamp.x + lamp.y + lamp.z)) continue;
             auto delta = Vec3{lamp.x, lamp.y, lamp.z} - eye;
             if (delta.x * delta.x + delta.y * delta.y + delta.z * delta.z > 64 * 64) continue;

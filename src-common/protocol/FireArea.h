@@ -16,8 +16,9 @@ struct FireArea final : ll::network::PacketBase<FireArea> {
         int32_t dimension, x, y, z;
         uint16_t age, life, count;
         Op op;
+        uint16_t ceilingTicks, ceilingLight;
     } header{};
-    static_assert(sizeof(Header) == 32);
+    static_assert(sizeof(Header) == 36);
     std::array<firezone::Cell, firezone::capacity> cells{};
     void write(BinaryStream& out) const override {
         out.write(reinterpret_cast<char const*>(&header), sizeof(header));
@@ -33,7 +34,7 @@ struct FireArea final : ll::network::PacketBase<FireArea> {
         auto const& h = header;
         return h.id && h.session && h.op <= Remove && h.count <= cells.size() && h.x >= -30000000 &&
                h.x <= 30000000 && h.z >= -30000000 && h.z <= 30000000 && h.y >= -2048 && h.y <= 2048 &&
-               h.life <= 900 &&
+               h.life <= 900 && h.ceilingTicks <= 900 && h.ceilingLight <= 1 &&
                (h.op == Remove
                     ? !h.count
                     : h.age < h.life && h.count &&
