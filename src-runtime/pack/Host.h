@@ -19,7 +19,7 @@ bool sameResources();
 std::filesystem::path compiled();
 std::filesystem::path root();
 
-// Local menu helpers. Changes apply on the next world/process start and are
+// Local menu helpers. Changes apply on the next process start and are
 // deliberately not applied to the currently active world.
 bool setEnabled(std::string const& id, bool enabled);
 bool rescan();

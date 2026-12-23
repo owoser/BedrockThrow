@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "Host.h"
+#include "pack/Registry.h"
 #include "ll/api/mod/NativeMod.h"
 #include <nlohmann/json.hpp>
 #include <windows.h>
@@ -269,6 +270,27 @@ bool removeOwnedPath(fs::path const& path, fs::path const& parent, std::wstring 
     fs::remove_all(path, ec);
     return !ec && !fs::exists(path, ec);
 }
+// Withdraw only a candidate that this run just published and that failed the
+// post-publish strict check. This is never used to delete the pre-swap cache.
+bool removeCacheOutput(fs::path const& output, fs::path const& cache, std::string const& cacheName) {
+    if (output.parent_path() != cache || output.filename() != fs::path(cacheName) || isLinkLike(output))
+        return false;
+    std::error_code ec;
+    fs::remove_all(output, ec);
+    return !ec && !fs::exists(output, ec);
+}
+
+bool restoreCacheBackup(fs::path const& output, fs::path const& backup, fs::path const& cache,
+                        std::string const& cacheName, bool hadBackup) {
+    // Never remove the backup. If candidate withdrawal fails, both trees stay
+    // in place for inspection instead of risking data loss.
+    if (!removeCacheOutput(output, cache, cacheName)) return false;
+    if (!hadBackup) return true;
+    std::error_code ec;
+    fs::rename(backup, output, ec);
+    return !ec && regularDirectory(output);
+}
+
 bool copyRegularTree(fs::path const& src, fs::path const& dst, std::string* error = nullptr) {
     if (!regularDirectory(src)) {
         if (error) *error = "source is not a regular directory";
@@ -395,16 +417,6 @@ bool validateCompiled(fs::path const& dir, std::string* error = nullptr) {
     if (!regularFile(dir / "registry.json") || !regularDirectory(dir / "behavior_pack") ||
         !regularDirectory(dir / "resource_pack"))
         return fail("compiled output contains link-like or invalid entries");
-    std::string text;
-    if (!readText(dir / "registry.json", text)) return fail("cannot read compiled registry");
-    Json registry;
-    if (!parseJsonText(text, registry) || !registry.is_object()) return fail("compiled registry is not JSON");
-    if (!registry.contains("format_version") || !registry["format_version"].is_number_integer() ||
-        registry["format_version"].get<std::int64_t>() != 1)
-        return fail("compiled registry format_version is invalid");
-    if (!registry.contains("items") || !registry["items"].is_array() ||
-        !registry.contains("packs") || !registry["packs"].is_array())
-        return fail("compiled registry is incomplete");
     for (auto const& [label, root] : {std::pair{"behavior_pack", dir / "behavior_pack"},
                                       std::pair{"resource_pack", dir / "resource_pack"}}) {
         std::string uuid;
@@ -412,6 +424,22 @@ bool validateCompiled(fs::path const& dir, std::string* error = nullptr) {
         if (!readManifest(root / "manifest.json", uuid, version))
             return fail(std::string(label) + "/manifest.json is invalid");
     }
+    // Use the runtime registry reader as the single strict acceptance gate.
+    // This must succeed before a cache tree is published or deployed.
+    ::bt::pack::Catalog catalog;
+    std::string registryError;
+    if (!::bt::pack::loadFile(dir / "registry.json", catalog, &registryError))
+        return fail("compiled registry rejected: " +
+                    (registryError.empty() ? std::string("pack::loadFile failed") : registryError));
+    ::bt::Settings::Data snapshot;
+    if (!::bt::pack::write(catalog, snapshot) || snapshot.catalog.empty() ||
+        snapshot.catalog.size() > ::bt::Settings::MaxCatalogBytes)
+        return fail("compiled registry cannot be serialized as a Settings snapshot within 256 KiB");
+    ::bt::pack::Catalog roundTrip;
+    std::string snapshotError;
+    if (!::bt::pack::read(snapshot, roundTrip, &snapshotError))
+        return fail("compiled registry Settings snapshot is invalid: " +
+                    (snapshotError.empty() ? std::string("pack::read failed") : snapshotError));
     return true;
 }
 
@@ -552,53 +580,145 @@ bool compileIfNeeded(fs::path const& root, fs::path const& output, std::string c
         logger().error("BT pack input scan failed: unsafe or unreadable input tree");
         return false;
     }
+    auto cache = root / "cache";
+    if (isLinkLike(cache)) {
+        logger().error("BT pack cache directory is link-like");
+        return false;
+    }
+    std::error_code ec;
+    fs::create_directories(cache, ec);
+    if (ec || !regularDirectory(cache)) {
+        logger().error("BT pack cache directory is unavailable");
+        return false;
+    }
+    auto backup = cache / ("." + cacheName + ".backup");
+    auto ownedPrefix = L"." + std::wstring(cacheName.begin(), cacheName.end()) + L".";
+    if (isLinkLike(output) || isLinkLike(backup)) {
+        logger().error("BT pack {} cache path is link-like", cacheName);
+        return false;
+    }
+
+    // Recover an interrupted cache swap before consulting the cache stamp.
+    bool backupExists = fs::exists(backup, ec);
+    if (ec) return false;
+    if (backupExists) {
+        if (!regularDirectory(backup)) {
+            logger().error("BT pack {} cache backup is not a regular directory", cacheName);
+            return false;
+        }
+        bool outputExists = fs::exists(output, ec);
+        if (ec) return false;
+        if (!outputExists) {
+            fs::rename(backup, output, ec);
+            if (ec) {
+                logger().error("BT pack {} cache backup recovery failed", cacheName);
+                return false;
+            }
+            logger().warn("BT pack {} interrupted cache swap recovered", cacheName);
+        } else {
+            // Preserve both trees. An unexpected output path must never cause
+            // automatic deletion of the last known complete cache backup.
+            logger().error("BT pack {} cache and backup both exist; manual recovery required", cacheName);
+            return false;
+        }
+    }
+
     auto stampText = std::to_string(stampHash) + "\n";
-    auto stampPath = root / "cache" / (cacheName + ".inputs");
+    auto stampPath = cache / (cacheName + ".inputs");
+    if (isLinkLike(stampPath)) {
+        logger().error("BT pack {} input stamp is link-like", cacheName);
+        return false;
+    }
     std::string savedStamp;
     bool hadStamp = readText(stampPath, savedStamp, 128);
     bool existingValid = validateCompiled(output, &error);
     if (existingValid && hadStamp && savedStamp == stampText) return true;
 
-    auto cache = root / "cache";
-    auto backup = cache / ("." + cacheName + ".backup");
-    auto backupPrefix = L"." + std::wstring(cacheName.begin(), cacheName.end()) + L".";
-    bool hadBackup = false;
-    std::error_code ec;
-    fs::create_directories(cache, ec);
-    if (ec || !regularDirectory(cache)) return false;
-    if (fs::exists(backup, ec) && !removeOwnedPath(backup, cache, backupPrefix)) {
-        logger().error("BT pack rollback directory cannot be safely cleared");
+    std::uint64_t nonce = std::uint64_t(std::chrono::steady_clock::now().time_since_epoch().count());
+    fs::path stage;
+    for (int attempt = 0; attempt < 16; ++attempt, ++nonce) {
+        auto candidate = cache / ("." + cacheName + ".stage-" + std::to_string(GetCurrentProcessId()) + "-" +
+                                  std::to_string(nonce));
+        std::error_code existsError;
+        bool exists = fs::exists(candidate, existsError);
+        if (!existsError && !exists) {
+            stage = std::move(candidate);
+            break;
+        }
+    }
+    if (stage.empty()) {
+        logger().error("BT pack {} cannot allocate a unique staging directory", cacheName);
         return false;
     }
-    if (existingValid) {
-        if (!copyRegularTree(output, backup, &error)) {
-            logger().error("BT pack cache backup failed: {}", error);
+
+    bool ran = runCompiler(root, stage, &error);
+    bool stagedValid = ran && validateCompiled(stage, &error);
+    if (!stagedValid) {
+        logger().error("BT pack {} compile rejected before cache replacement: {}", cacheName,
+                       error.empty() ? "pack::loadFile or output validation failed" : error);
+        removeOwnedPath(stage, cache, ownedPrefix);
+        return false;
+    }
+
+    bool outputPresent = fs::exists(output, ec);
+    if (ec || isLinkLike(output)) {
+        removeOwnedPath(stage, cache, ownedPrefix);
+        logger().error("BT pack {} output path cannot be replaced safely", cacheName);
+        return false;
+    }
+    bool hadBackup = false;
+    if (outputPresent) {
+        if (!regularDirectory(output)) {
+            removeOwnedPath(stage, cache, ownedPrefix);
+            logger().error("BT pack {} output is not a regular directory", cacheName);
+            return false;
+        }
+        // Same-volume directory move preserves the complete old cache without
+        // copying or partially deleting it.
+        fs::rename(output, backup, ec);
+        if (ec) {
+            removeOwnedPath(stage, cache, ownedPrefix);
+            logger().error("BT pack {} previous cache could not be moved to backup", cacheName);
             return false;
         }
         hadBackup = true;
     }
 
-    bool ran = runCompiler(root, output, &error);
-    bool freshValid = ran && validateCompiled(output, &error);
-    if (!freshValid) {
-        logger().error("BT pack {} compile failed: {}", cacheName, error.empty() ? "no valid output" : error);
-        if (hadBackup) {
-            if (fs::exists(output, ec)) {
-                if (output.parent_path() != cache || output.filename() != fs::path(cacheName) || isLinkLike(output)) {
-                    logger().error("BT pack rollback refused unsafe output path");
-                    return false;
-                }
-                fs::remove_all(output, ec);
-            }
-            fs::rename(backup, output, ec);
-            if (ec) logger().error("BT pack rollback restore failed");
-            else logger().warn("BT pack previous {} result restored", cacheName);
-        } else if (fs::exists(backup, ec)) {
-            removeOwnedPath(backup, cache, backupPrefix);
+    ec.clear();
+    fs::rename(stage, output, ec);
+    if (ec) {
+        std::error_code inspectError;
+        bool outputAppeared = fs::exists(output, inspectError);
+        if (inspectError || outputAppeared) {
+            // Never delete an unexpected output tree or the only complete
+            // backup. Leave both intact for inspection/manual recovery.
+            removeOwnedPath(stage, cache, ownedPrefix);
+            logger().error("BT pack {} cache publish left unexpected output; backup preserved", cacheName);
+            return false;
         }
+        bool restored = !hadBackup;
+        if (hadBackup) {
+            std::error_code restoreError;
+            fs::rename(backup, output, restoreError);
+            restored = !restoreError && regularDirectory(output);
+        }
+        removeOwnedPath(stage, cache, ownedPrefix);
+        logger().error("BT pack {} cache publish failed{}", cacheName,
+                       restored ? "" : "; previous cache backup preserved");
         return false;
     }
-    if (hadBackup) removeOwnedPath(backup, cache, backupPrefix);
+    if (!validateCompiled(output, &error)) {
+        logger().error("BT pack {} published cache failed strict validation: {}", cacheName, error);
+        if (restoreCacheBackup(output, backup, cache, cacheName, hadBackup))
+            logger().warn("BT pack previous {} result restored", cacheName);
+        else
+            logger().error("BT pack previous {} result restore failed; backup preserved", cacheName);
+        return false;
+    }
+    if (hadBackup && !removeOwnedPath(backup, cache, ownedPrefix)) {
+        logger().error("BT pack {} previous cache backup could not be removed; preserved", cacheName);
+        return false;
+    }
     if (!atomicWriteText(stampPath, stampText, &error)) {
         logger().warn("BT pack {} compiled but input stamp could not be saved: {}", cacheName, error);
     }
@@ -722,6 +842,7 @@ struct PackUpdate {
     bool changed = false;
     bool applied = false;
     bool hadTarget = false;
+    bool backedUp = false;
 };
 
 struct ManifestUpdate {
@@ -822,11 +943,24 @@ bool applyPackUpdate(PackUpdate& update, std::string* error = nullptr) {
             if (error) *error = "cannot move previous pack to backup";
             return false;
         }
+        update.backedUp = true;
     }
     fs::rename(update.stage, update.target, ec);
     if (ec) {
-        if (update.hadTarget) fs::rename(update.backup, update.target, ec);
-        if (error) *error = "cannot publish staged pack";
+        std::string detail = "cannot publish staged pack";
+        if (update.backedUp) {
+            std::error_code inspect;
+            bool unexpectedTarget = fs::exists(update.target, inspect);
+            if (!inspect && !unexpectedTarget) {
+                std::error_code restore;
+                fs::rename(update.backup, update.target, restore);
+                if (restore) detail += "; previous pack restore failed";
+                else update.backedUp = false;
+            } else {
+                detail += "; unexpected target left intact with backup preserved";
+            }
+        }
+        if (error) *error = std::move(detail);
         return false;
     }
     update.applied = true;
@@ -837,25 +971,69 @@ bool applyPackUpdate(PackUpdate& update, std::string* error = nullptr) {
     return true;
 }
 
-void rollbackPackUpdate(PackUpdate& update) {
+bool rollbackPackUpdate(PackUpdate& update) {
     std::error_code ec;
     auto parent = update.target.parent_path();
+    bool ok = true;
     if (update.applied) {
-        removeOwnedTarget(update.target, parent);
-        if (update.hadTarget && fs::exists(update.backup, ec)) fs::rename(update.backup, update.target, ec);
+        bool removed = removeOwnedTarget(update.target, parent);
+        if (!removed) ok = false;
+        update.applied = false;
+        if (update.backedUp && removed) {
+            fs::rename(update.backup, update.target, ec);
+            if (ec) ok = false;
+            else update.backedUp = false;
+        }
+    } else if (update.backedUp) {
+        // With no pack of our own published, an existing target is unexpected.
+        // Preserve both the target and the complete backup for manual recovery.
+        bool targetExists = fs::exists(update.target, ec);
+        if (ec || targetExists || !update.hadTarget) {
+            ok = false;
+        } else {
+            bool backupExists = fs::exists(update.backup, ec);
+            if (ec || !backupExists) {
+                ok = false;
+            } else {
+                fs::rename(update.backup, update.target, ec);
+                if (ec) ok = false;
+                else update.backedUp = false;
+            }
+        }
     }
     if (!update.stage.empty() && fs::exists(update.stage, ec))
-        removeOwnedPath(update.stage, parent, L".BedrockThrow.stage.");
+        if (!removeOwnedPath(update.stage, parent, L".BedrockThrow.stage.")) ok = false;
+    return ok;
+}
+
+bool rollbackPackUpdates(std::array<PackUpdate, 2>& packs) {
+    bool ok = true;
+    for (auto& pack : packs)
+        if (!rollbackPackUpdate(pack)) ok = false;
+    return ok;
 }
 
 void cleanupPackUpdate(PackUpdate& update) {
-    if (update.changed && update.applied && update.hadTarget) {
-        auto parent = update.target.parent_path();
-        removeOwnedPath(update.backup, parent, L".BedrockThrow.prev.");
-    }
+    if (update.changed && update.applied && update.hadTarget)
+        removeOwnedPath(update.backup, update.target.parent_path(), L".BedrockThrow.prev.");
 }
+
+bool restoreManifestUpdate(ManifestUpdate const& manifest) {
+    std::error_code ec;
+    if (manifest.existed) {
+        return atomicWriteText(manifest.path, std::string(manifest.oldBytes.begin(), manifest.oldBytes.end()));
+    }
+    fs::remove(manifest.path, ec);
+    if (!ec) return true;
+    return !fs::exists(manifest.path, ec);
+}
+
 bool deployCompiled(fs::path const& compiledDir, fs::path const& modRoot) {
     std::string error;
+    if (!validateCompiled(compiledDir, &error)) {
+        logger().error("BT pack deployment rejected before world changes: {}", error);
+        return false;
+    }
     fs::path deployRoot;
     if (!deploymentRoot(modRoot, deployRoot, &error)) {
         logger().error("BT pack deploy root failed: {}", error);
@@ -888,7 +1066,7 @@ bool deployCompiled(fs::path const& compiledDir, fs::path const& modRoot) {
               loadManifestUpdate(deployRoot / "world_resource_packs.json", rpUuid, rpVersion, manifests[1], &error);
     if (!ok) {
         logger().error("BT pack deployment preparation failed: {}", error.empty() ? "unknown error" : error);
-        for (auto& pack : packs) rollbackPackUpdate(pack);
+        if (!rollbackPackUpdates(packs)) logger().error("BT pack staged deployment rollback failed");
         return false;
     }
 
@@ -898,7 +1076,7 @@ bool deployCompiled(fs::path const& compiledDir, fs::path const& modRoot) {
         if (isLinkLike(backupPathFor(manifest.path)) ||
             !atomicWriteBytes(backupPathFor(manifest.path), manifest.oldBytes.data(), manifest.oldBytes.size(), &error)) {
             logger().error("BT pack manifest backup failed: {}", error);
-            for (auto& pack : packs) rollbackPackUpdate(pack);
+            if (!rollbackPackUpdates(packs)) logger().error("BT pack deployment rollback failed");
             return false;
         }
     }
@@ -906,7 +1084,7 @@ bool deployCompiled(fs::path const& compiledDir, fs::path const& modRoot) {
     for (auto& pack : packs) {
         if (!applyPackUpdate(pack, &error)) {
             logger().error("BT pack deployment failed: {}", error);
-            for (auto& item : packs) rollbackPackUpdate(item);
+            if (!rollbackPackUpdates(packs)) logger().error("BT pack deployment rollback failed");
             return false;
         }
     }
@@ -916,12 +1094,10 @@ bool deployCompiled(fs::path const& compiledDir, fs::path const& modRoot) {
             logger().error("BT pack world index update failed: {}", error);
             for (auto& manifest2 : manifests) {
                 if (!manifest2.written) continue;
-                std::error_code ec;
-                if (manifest2.existed) atomicWriteBytes(manifest2.path, manifest2.oldBytes.data(), manifest2.oldBytes.size());
-                else fs::remove(manifest2.path, ec);
-                manifest2.written = false;
+                if (restoreManifestUpdate(manifest2)) manifest2.written = false;
+                else logger().error("BT pack world index rollback failed");
             }
-            for (auto& pack : packs) rollbackPackUpdate(pack);
+            if (!rollbackPackUpdates(packs)) logger().error("BT pack deployment rollback failed");
             return false;
         }
         manifest.written = true;
