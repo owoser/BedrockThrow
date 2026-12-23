@@ -1,0 +1,12 @@
+{
+  "id": "bedrock_throw:m84_flash",
+  "icon": "bedrock_throw:icon/m84_flash",
+  "model": {
+    "held": "bedrock_throw:m84_flash",
+    "flight": "bedrock_throw:m84_flight"
+  },
+  "texture": "bedrock_throw:entity/m84_flash",
+  "animation": {
+    "profile": "bedrock_throw:flash"
+  }
+}

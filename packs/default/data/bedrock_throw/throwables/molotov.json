@@ -1,0 +1,49 @@
+{
+  "id": "bedrock_throw:molotov",
+  "name": "燃烧瓶",
+  "kind": "bottle",
+  "item": {
+    "max_stack_size": 8,
+    "creative_group": "equipment"
+  },
+  "rules": {
+    "impact": 4.0,
+    "burnRadius": 4.0,
+    "splashUp": 2.0,
+    "flowDown": 8.0,
+    "wallFire": 1.0,
+    "drip": 1.0,
+    "bottlePush": 0.0,
+    "burnLife": 10.0,
+    "burnDamage": 2.0,
+    "interval": 0.5,
+    "ignitePlayer": 1.0,
+    "igniteMob": 1.0,
+    "afterburn": 3.0,
+    "igniteBlocks": 0.0,
+    "destroy": 0.0,
+    "water": 1.0,
+    "selfBottle": 1.0,
+    "creativeBottle": 1.0
+  },
+  "physics": {
+    "gravity": 0.045,
+    "drag": 0.0,
+    "bounce": 0.45,
+    "friction": 0.25,
+    "speed": 1.0
+  },
+  "trigger": "impact",
+  "effects": {
+    "damage": true,
+    "explosion": true,
+    "fire_area": true,
+    "particle": true,
+    "sound": true,
+    "light": true
+  },
+  "display": "bedrock_throw:molotov",
+  "menu": {
+    "order": 30
+  }
+}

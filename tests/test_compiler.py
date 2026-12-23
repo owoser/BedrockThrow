@@ -1,0 +1,579 @@
+# SPDX-License-Identifier: GPL-3.0-only
+from __future__ import annotations
+
+from contextlib import redirect_stderr, redirect_stdout
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import shutil
+import stat
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+import zipfile
+
+REPO = Path(__file__).resolve().parents[1]
+if str(REPO) not in sys.path:
+    sys.path.insert(0, str(REPO))
+
+from tools.btpack import cli
+from tools.btpack import compiler as compiler_module
+from tools.btpack.compiler import (
+    ScanLimits,
+    ScanError,
+    Version,
+    VersionRange,
+    _payload_digest_pair,
+    _check_safe_relative,
+    compile_project,
+    parse_json_bytes,
+    scan_folder,
+    scan_zip,
+    validate_project,
+    versionize_manifests,
+)
+
+WORK_ROOT = REPO / "build" / "v30" / "compiler"
+
+
+def write_json(path: Path, value: object) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
+
+
+def stub_normalize(item: dict) -> None:
+    item.setdefault("rules", {})
+    item.setdefault("effects", {})
+    menu = item.setdefault("menu", {})
+    menu.setdefault("visible", True)
+    menu.setdefault("order", 0)
+    fields = menu.setdefault("fields", [])
+    for field in fields:
+        if "path" in field:
+            field["key"] = field["path"].replace(".", "_")
+
+
+def stub_generate(base: Path, roots: dict[str, Path], items: list[dict], output: Path) -> None:
+    shutil.copytree(base / "behavior_pack", output / "behavior_pack")
+    shutil.copytree(base / "resource_pack", output / "resource_pack")
+    for item in items:
+        namespace = item["id"].split(":", 1)[0]
+        item["sounds"] = {"equip": f"{namespace}.equip"}
+        if item.get("kind") == "smoke":
+            key = item["id"].split(":", 1)[1]
+            item["smoke_particle"] = f"{namespace}:{key}_smoke"
+    (output / "registry.json").write_text(json.dumps({
+        "format_version": 1, "packs": [], "items": items, "warnings": [],
+    }, ensure_ascii=False), encoding="utf-8")
+
+
+def changed_generate(base: Path, roots: dict[str, Path], items: list[dict], output: Path) -> None:
+    stub_generate(base, roots, items, output)
+    (output / "resource_pack" / "generated.txt").write_text("resource content changed\n", encoding="utf-8")
+
+
+def make_base(root: Path) -> Path:
+    base = root / "base"
+    bp_uuid = "11111111-1111-4111-8111-111111111111"
+    rp_uuid = "22222222-2222-4222-8222-222222222222"
+    write_json(base / "behavior_pack" / "manifest.json", {
+        "format_version": 2,
+        "header": {"name": "BT BP", "uuid": bp_uuid, "version": [0, 2, 5]},
+        "modules": [{"type": "data", "uuid": "33333333-3333-4333-8333-333333333333", "version": [0, 2, 5]}],
+        "dependencies": [{"uuid": rp_uuid, "version": [0, 2, 5]}],
+    })
+    write_json(base / "resource_pack" / "manifest.json", {
+        "format_version": 2,
+        "header": {"name": "BT RP", "uuid": rp_uuid, "version": [0, 2, 5]},
+        "modules": [{"type": "resources", "uuid": "44444444-4444-4444-8444-444444444444", "version": [0, 2, 5]}],
+        "dependencies": [{"uuid": bp_uuid, "version": [0, 2, 5]}],
+    })
+    (base / "behavior_pack" / "base.txt").write_text("base behavior\n", encoding="utf-8")
+    (base / "resource_pack" / "base.txt").write_text("base resource\n", encoding="utf-8")
+    return base
+
+
+def make_project(root: Path) -> tuple[Path, Path]:
+    base = make_base(root)
+    packs = root / "packs"
+    default = packs / "default"
+    write_json(default / "pack.json", {
+        "format_version": 1, "id": "default", "name": "官方默认包", "version": "1.0.0",
+        "authors": ["BedrockThrow"], "description": "default", "type": "content",
+        "requires": {"bedrock_throw": ">=0.3.0 <0.4.0"}, "dependencies": {},
+    })
+    default_item = {
+        "id": "bedrock_throw:m18_smoke", "name": "M18 烟雾弹", "kind": "smoke",
+        "rules": {"smokeRadius": 6}, "effects": {"smoke": {"radius": 6}}, "display": "bedrock_throw:m18_smoke",
+        "menu": {"fields": []},
+    }
+    write_json(default / "data" / "bedrock_throw" / "throwables" / "m18_smoke.json", default_item)
+    write_json(default / "assets" / "bedrock_throw" / "display" / "m18_smoke.json", {
+        "id": "bedrock_throw:m18_smoke", "icon": "bedrock_throw:icon/m18",
+        "model": {"held": "bedrock_throw:m18_smoke", "flight": "bedrock_throw:m18_flight"},
+        "texture": "bedrock_throw:entity/m18", "animation": {"profile": "bedrock_throw:item"},
+    })
+    legacy = {
+        "id": "bedrock_throw:m67_frag", "name": "M67 破片手榴弹", "kind": "frag",
+        "rules": {}, "effects": {}, "display": "bedrock_throw:m18_smoke", "menu": {"fields": []},
+    }
+    write_json(default / "data" / "bedrock_throw" / "throwables" / "m67_frag.json", legacy)
+
+    test = packs / "test"
+    write_json(test / "pack.json", {
+        "format_version": 1, "id": "test", "name": "测试包", "version": "1.2.0",
+        "authors": ["Tester"], "description": "examples", "type": "content",
+        "requires": {"bedrock_throw": ">=0.3.0 <0.4.0"}, "dependencies": {"default": "^1.0.0"},
+    })
+    write_json(test / "data" / "test" / "throwables" / "blue_smoke.json", {
+        "id": "test:blue_smoke", "extends": "bedrock_throw:m18_smoke", "name": "蓝色烟雾弹", "kind": "smoke",
+        "rules": {"smokeRadius": 6, "smokeLife": 18}, "trigger": "impact",
+        "effects": {"smoke": {"radius": 6, "duration": 18, "color": "#438AFF"}},
+        "display": "test:blue_smoke",
+        "menu": {"visible": True, "order": 10, "fields": [{
+            "path": "effects.smoke.radius", "label": "半径", "control": "slider", "min": 1, "max": 12, "step": 0.5,
+        }]},
+    })
+    write_json(test / "assets" / "test" / "display" / "blue_smoke.json", {
+        "id": "test:blue_smoke", "extends": "bedrock_throw:m18_smoke", "texture": "test:entity/blue_smoke",
+    })
+    return base, packs
+
+
+class Sandbox:
+    def __init__(self) -> None:
+        WORK_ROOT.mkdir(parents=True, exist_ok=True)
+        self.path = Path(tempfile.mkdtemp(prefix="case-", dir=WORK_ROOT))
+
+    def cleanup(self) -> None:
+        shutil.rmtree(self.path, ignore_errors=True)
+
+
+class VersionRangeTests(unittest.TestCase):
+    def test_ordering_and_manifest_lists(self) -> None:
+        self.assertLess(Version("0.3.0-alpha.1"), Version("0.3.0"))
+        self.assertLess(Version("1.9.0"), Version("1.10.0"))
+        self.assertEqual(Version("1.2").manifest_list(), [1, 2, 0])
+        self.assertEqual(Version([1, 2, 3]), Version("1.2.3"))
+
+    def test_constraints(self) -> None:
+        cases = {
+            "^1.2.3": ([("1.2.3", True), ("1.9.9", True), ("2.0.0", False)]),
+            "^0.3.0": ([("0.3.9", True), ("0.4.0", False)]),
+            "~1.2.3": ([("1.2.9", True), ("1.3.0", False)]),
+            ">=0.3.0 <0.4.0": ([("0.2.9", False), ("0.3.0", True), ("0.3.12", True), ("0.4.0", False)]),
+            "1.2.x": ([("1.2.0", True), ("1.2.8", True), ("1.3.0", False)]),
+            "1.0.0 - 1.2.0": ([("0.9.9", False), ("1.2.0", True), ("1.2.1", False)]),
+            "<1.0.0 || >=2.0.0": ([("0.9.0", True), ("1.0.0", False), ("2.1.0", True)]),
+            "*": ([("9.9.9", True)]),
+        }
+        for expression, pairs in cases.items():
+            constraint = VersionRange.parse(expression)
+            for version, expected in pairs:
+                with self.subTest(expression=expression, version=version):
+                    self.assertEqual(constraint.contains(version), expected)
+
+    def test_invalid_ranges(self) -> None:
+        for value in ("", ">=", "1.0 garbage", ">=1.0 ||"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                VersionRange.parse(value)
+
+
+class SafeScanTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.sandbox = Sandbox()
+        self.addCleanup(self.sandbox.cleanup)
+
+    def _zip(self, entries: list[tuple[zipfile.ZipInfo | str, bytes]]) -> Path:
+        path = self.sandbox.path / "source.zip"
+        with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as zf:
+            for info, data in entries:
+                zf.writestr(info, data)
+        return path
+
+    def test_regular_folder_is_sorted_and_bounded(self) -> None:
+        folder = self.sandbox.path / "folder"
+        (folder / "z").mkdir(parents=True)
+        (folder / "a.txt").write_bytes(b"a")
+        (folder / "z" / "b.txt").write_bytes(b"b")
+        tree = scan_folder(folder)
+        self.assertEqual(list(tree.files), ["a.txt", "z/b.txt"])
+        with self.assertRaises(ScanError) as caught:
+            scan_folder(folder, limits=ScanLimits(max_files=1))
+        self.assertEqual(caught.exception.code, "E_TOO_MANY_FILES")
+
+    def test_zip_rejects_traversal_absolute_backslash_and_duplicates(self) -> None:
+        with self.assertRaises(ScanError) as caught:
+            _check_safe_relative("a\\b.txt")
+        self.assertEqual(caught.exception.code, "E_UNSAFE_PATH")
+        bad_names = ["../evil.txt", "/absolute.txt", "dir/../evil.txt"]
+        for name in bad_names:
+            with self.subTest(name=name):
+                path = self.sandbox.path / f"bad-{len(name)}.zip"
+                with zipfile.ZipFile(path, "w") as zf:
+                    zf.writestr(name, "x")
+                with self.assertRaises(ScanError) as caught:
+                    scan_zip(path)
+                self.assertEqual(caught.exception.code, "E_UNSAFE_PATH")
+
+        duplicate = self.sandbox.path / "duplicate.zip"
+        with zipfile.ZipFile(duplicate, "w") as zf:
+            zf.writestr("A.txt", "1")
+            zf.writestr("a.txt", "2")
+        with self.assertRaises(ScanError) as caught:
+            scan_zip(duplicate)
+        self.assertIn(caught.exception.code, {"E_PATH_COLLISION", "E_DUPLICATE_PATH"})
+
+    def test_zip_rejects_symlink_and_bomb(self) -> None:
+        symlink = self.sandbox.path / "symlink.zip"
+        with zipfile.ZipFile(symlink, "w") as zf:
+            info = zipfile.ZipInfo("link")
+            info.external_attr = (stat.S_IFLNK | 0o777) << 16
+            zf.writestr(info, "target")
+        with self.assertRaises(ScanError) as caught:
+            scan_zip(symlink)
+        self.assertEqual(caught.exception.code, "E_SYMLINK")
+
+        bomb = self._zip([("zeros.bin", b"0" * (2 * 1024 * 1024))])
+        with self.assertRaises(ScanError) as caught:
+            scan_zip(bomb, limits=ScanLimits(max_compression_ratio=5, max_file_bytes=4 * 1024 * 1024))
+        self.assertEqual(caught.exception.code, "E_ZIP_BOMB")
+
+    def test_json_errors_report_locations_and_duplicate_keys(self) -> None:
+        with self.assertRaises(Exception) as caught:
+            parse_json_bytes(b'{\n  "a": 1,\n  "a": 2\n}\n')
+        self.assertEqual((caught.exception.line, caught.exception.column), (3, 3))
+        with self.assertRaises(Exception) as caught:
+            parse_json_bytes(b'{\n  "a": }\n')
+        self.assertEqual((caught.exception.line, caught.exception.column), (2, 8))
+
+
+class CompileTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.sandbox = Sandbox()
+        self.addCleanup(self.sandbox.cleanup)
+        self.root = self.sandbox.path / "mod"
+        self.base, self.packs = make_project(self.root)
+        self.output = self.sandbox.path / "dist"
+
+    def compile(self, *, output: Path | None = None, generate=stub_generate, cache: Path | None = None,
+                host_version: str | None = "0.3.0"):
+        return compile_project(
+            self.root, output or self.output, base=self.base,
+            host_version=host_version, cache_dir=cache,
+            normalize_fn=stub_normalize, generate_fn=generate,
+        )
+
+    def test_compile_inheritance_registry_flights_and_manifest_versions(self) -> None:
+        result = self.compile()
+        self.assertTrue(result.success, [d.format() for d in result.diagnostics])
+        registry = json.loads((self.output / "registry.json").read_text(encoding="utf-8"))
+        self.assertEqual(registry["format_version"], 1)
+        self.assertEqual([p["id"] for p in registry["packs"]], ["default", "test"])
+        items = {item["id"]: item for item in registry["items"]}
+        self.assertEqual(items["bedrock_throw:m67_frag"]["flight"], "bedrock_throw:m67_flight")
+        child = items["test:blue_smoke"]
+        self.assertEqual(child["pack"], "test")
+        self.assertEqual(child["flight"], "test:blue_smoke_flight")
+        self.assertEqual(child["display"]["icon"], "bedrock_throw:icon/m18")
+        self.assertEqual(child["display"]["texture"], "test:entity/blue_smoke")
+        self.assertEqual(child["display"]["model"]["held"], "bedrock_throw:m18_smoke")
+        self.assertEqual(child["menu"]["fields"][0]["key"], "effects_smoke_radius")
+        self.assertEqual(child["sounds"], {"equip": "test.equip"})
+        self.assertEqual(child["smoke_particle"], "test:blue_smoke_smoke")
+
+        bp = json.loads((self.output / "behavior_pack" / "manifest.json").read_text(encoding="utf-8"))
+        rp = json.loads((self.output / "resource_pack" / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(bp["header"]["version"], [0, 3, 0])
+        self.assertEqual(rp["header"]["version"], [0, 3, 0])
+        self.assertEqual(bp["modules"][0]["version"], [0, 3, 0])
+        self.assertEqual(rp["dependencies"][0]["version"], [0, 3, 0])
+
+    def test_resource_content_change_updates_and_syncs_both_manifests(self) -> None:
+        result = self.compile(generate=changed_generate)
+        self.assertTrue(result.success, [d.format() for d in result.diagnostics])
+        bp = json.loads((self.output / "behavior_pack" / "manifest.json").read_text(encoding="utf-8"))
+        rp = json.loads((self.output / "resource_pack" / "manifest.json").read_text(encoding="utf-8"))
+        self.assertNotEqual(bp["header"]["version"], [0, 3, 0])
+        self.assertEqual(bp["header"]["version"], rp["header"]["version"])
+        self.assertEqual(bp["modules"][0]["version"], rp["header"]["version"])
+        self.assertEqual(bp["dependencies"][0]["version"], rp["header"]["version"])
+        self.assertEqual(rp["dependencies"][0]["version"], rp["header"]["version"])
+
+    def test_rule_only_change_keeps_content_version(self) -> None:
+        item_path = self.packs / "test" / "data" / "test" / "throwables" / "blue_smoke.json"
+        item = json.loads(item_path.read_text(encoding="utf-8"))
+        item["rules"]["smokeRadius"] = 9
+        write_json(item_path, item)
+        result = self.compile()
+        self.assertTrue(result.success, [d.format() for d in result.diagnostics])
+        bp = json.loads((self.output / "behavior_pack" / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(bp["header"]["version"], [0, 3, 0])
+
+    def test_content_digest_ignores_json_formatting_and_locale_order(self) -> None:
+        behavior = self.sandbox.path / "b"
+        resource = self.sandbox.path / "r"
+        behavior.mkdir()
+        resource.mkdir()
+        (behavior / "a.json").write_text('{\n  "b": 1, "a": 2\n}\n', encoding="utf-8")
+        (resource / "en_US.lang").write_text("z=1\na=2\n", encoding="utf-8")
+        first = _payload_digest_pair(behavior, resource)
+        (behavior / "a.json").write_text('{"a":2,"b":1}', encoding="utf-8")
+        (resource / "en_US.lang").write_text("a=2\nz=1\n", encoding="utf-8")
+        self.assertEqual(_payload_digest_pair(behavior, resource), first)
+        (resource / "changed.txt").write_text("changed", encoding="utf-8")
+        self.assertNotEqual(_payload_digest_pair(behavior, resource), first)
+
+    def test_patch_merges_and_conflicts_are_reported(self) -> None:
+        patch = self.packs / "patch_a"
+        write_json(patch / "pack.json", {
+            "format_version": 1, "id": "patch_a", "name": "Patch", "version": "1.0.0",
+            "authors": ["A"], "type": "patch", "dependencies": {"test": "^1.0.0"},
+        })
+        write_json(patch / "patches" / "radius.json", {
+            "target": "test:blue_smoke",
+            "replace": {"rules.smokeRadius": 4, "display.texture": "patch:texture"},
+        })
+        result = self.compile()
+        self.assertTrue(result.success, [d.format() for d in result.diagnostics])
+        item = next(i for i in result.items if i["id"] == "test:blue_smoke")
+        self.assertEqual(item["rules"]["smokeRadius"], 4)
+        self.assertEqual(item["display"]["texture"], "patch:texture")
+
+        patch_b = self.packs / "patch_b"
+        write_json(patch_b / "pack.json", {
+            "format_version": 1, "id": "patch_b", "name": "Patch B", "version": "1.0.0",
+            "authors": ["B"], "type": "patch", "dependencies": {"test": "^1.0.0"},
+        })
+        write_json(patch_b / "patches" / "conflict.json", {
+            "target": "test:blue_smoke", "replace": {"rules.smokeRadius": 5},
+        })
+        failed = self.compile()
+        self.assertFalse(failed.success)
+        self.assertTrue(any(d.code == "E_PATCH_CONFLICT" for d in failed.diagnostics))
+
+    def test_resource_patch_cannot_modify_rules_or_debug(self) -> None:
+        resource = self.packs / "resource_patch"
+        write_json(resource / "pack.json", {
+            "format_version": 1, "id": "resource_patch", "name": "Resource Patch", "version": "1.0.0",
+            "authors": ["R"], "type": "resource", "dependencies": {"test": "^1.0.0"},
+        })
+        write_json(resource / "patches" / "bad.json", {
+            "target": "test:blue_smoke", "replace": {"rules.smokeRadius": 4, "rules.testShield": 1},
+        })
+        result = self.compile()
+        self.assertFalse(result.success)
+        codes = {d.code for d in result.diagnostics}
+        self.assertIn("E_RESOURCE_PATCH", codes)
+        self.assertIn("E_PATCH_DEBUG", codes)
+
+    def test_inheritance_rejects_self_cycle_unknown_parent_and_parent_flight(self) -> None:
+        bad = self.packs / "bad"
+        write_json(bad / "pack.json", {
+            "format_version": 1, "id": "bad", "name": "Bad", "version": "1.0.0",
+            "authors": ["B"], "type": "content", "dependencies": {"default": "^1.0.0"},
+        })
+        write_json(bad / "data" / "bad" / "throwables" / "loop_a.json", {
+            "id": "bad:loop_a", "extends": "bad:loop_b", "name": "A",
+        })
+        write_json(bad / "data" / "bad" / "throwables" / "loop_b.json", {
+            "id": "bad:loop_b", "extends": "bad:loop_a", "name": "B",
+        })
+        write_json(bad / "data" / "bad" / "throwables" / "missing.json", {
+            "id": "bad:missing", "extends": "bad:no_parent", "name": "Missing",
+        })
+        write_json(bad / "data" / "bad" / "throwables" / "reuse.json", {
+            "id": "bad:reuse", "extends": "bedrock_throw:m18_smoke", "name": "Reuse",
+            "flight": "bedrock_throw:m18_flight",
+        })
+        result = self.compile()
+        self.assertFalse(result.success)
+        codes = {d.code for d in result.diagnostics}
+        self.assertIn("E_INHERIT_CYCLE", codes)
+        self.assertIn("E_EXTENDS_MISSING", codes)
+        self.assertIn("E_INHERIT_FLIGHT", codes)
+
+    def test_dependency_cycle_range_mismatch_and_missing(self) -> None:
+        alpha = self.packs / "alpha"
+        beta = self.packs / "beta"
+        for name, deps in (("alpha", {"beta": "^1.0.0"}), ("beta", {"alpha": "^1.0.0", "missing": "^1.0.0"})):
+            write_json(self.packs / name / "pack.json", {
+                "format_version": 1, "id": name, "name": name, "version": "1.0.0",
+                "authors": ["A"], "type": "resource", "dependencies": deps,
+            })
+        bad_dep = self.packs / "bad_dep"
+        write_json(bad_dep / "pack.json", {
+            "format_version": 1, "id": "bad_dep", "name": "Bad Dep", "version": "1.0.0",
+            "authors": ["A"], "type": "resource", "dependencies": {"default": "^2.0.0"},
+        })
+        result = self.compile()
+        self.assertFalse(result.success)
+        codes = {d.code for d in result.diagnostics}
+        self.assertIn("E_DEPENDENCY_CYCLE", codes)
+        self.assertIn("E_DEPENDENCY_VERSION", codes)
+        self.assertIn("E_DEPENDENCY_MISSING", codes)
+
+    def test_disabled_pack_is_skipped_and_reported(self) -> None:
+        disabled = self.packs / "disabled"
+        disabled.mkdir(parents=True)
+        (disabled / "pack.json").write_text("{ broken json", encoding="utf-8")
+        config = self.root / "config" / "packs.json"
+        write_json(config, {"disabled": ["disabled"], "order": ["test", "default"]})
+        result = self.compile()
+        self.assertTrue(result.success, [d.format() for d in result.diagnostics])
+        self.assertEqual([p.id for p in result.packs], ["default", "test"])
+        self.assertTrue(any("disabled" in warning for warning in result.warnings))
+
+    def test_zip_pack_is_scanned_and_compiled(self) -> None:
+        test_dir = self.packs / "test"
+        archive = self.packs / "test.zip"
+        with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zf:
+            for path in sorted(test_dir.rglob("*")):
+                if path.is_file():
+                    zf.write(path, path.relative_to(test_dir).as_posix())
+        shutil.rmtree(test_dir)
+        result = self.compile()
+        self.assertTrue(result.success, [d.format() for d in result.diagnostics])
+        self.assertIn("test:blue_smoke", [item["id"] for item in result.items])
+
+    def test_failure_preserves_previous_complete_output(self) -> None:
+        first = self.compile()
+        self.assertTrue(first.success)
+        before = _payload_digest_pair(self.output / "behavior_pack", self.output / "resource_pack")
+        registry_before = (self.output / "registry.json").read_bytes()
+        (self.packs / "default" / "pack.json").write_text("{ broken", encoding="utf-8")
+        failed = self.compile()
+        self.assertFalse(failed.success)
+        self.assertEqual((self.output / "registry.json").read_bytes(), registry_before)
+        self.assertEqual(_payload_digest_pair(self.output / "behavior_pack", self.output / "resource_pack"), before)
+
+    def test_cache_reuse_produces_same_tree(self) -> None:
+        cache = self.sandbox.path / "cache"
+        first = compile_project(
+            self.root, self.sandbox.path / "out1", base=self.base, host_version="0.3.0", cache_dir=cache,
+            normalize_fn=stub_normalize, generate_fn=stub_generate,
+        )
+        second = compile_project(
+            self.root, self.sandbox.path / "out2", base=self.base, host_version="0.3.0", cache_dir=cache,
+            normalize_fn=stub_normalize, generate_fn=stub_generate,
+        )
+        self.assertTrue(first.success and second.success)
+        self.assertFalse(first.cache_hit)
+        self.assertTrue(second.cache_hit)
+        self.assertEqual(first.cache_key, second.cache_key)
+        for name in ("registry.json", "behavior_pack/manifest.json", "resource_pack/manifest.json"):
+            self.assertEqual((self.sandbox.path / "out1" / name).read_bytes(), (self.sandbox.path / "out2" / name).read_bytes())
+
+    def test_manifest_json_error_has_line_and_column_and_no_output(self) -> None:
+        (self.packs / "test" / "pack.json").write_text("{\n  \"id\": }\n", encoding="utf-8")
+        result = self.compile()
+        self.assertFalse(result.success)
+        error = next(d for d in result.diagnostics if d.code == "E_JSON")
+        self.assertEqual((error.line, error.column), (2, 9))
+        self.assertFalse(self.output.exists())
+
+    def test_validate_runs_resource_reference_generation(self) -> None:
+        called = []
+
+        def reject_missing_texture(base: Path, roots: dict[str, Path], items: list[dict], output: Path) -> None:
+            called.append(True)
+            raise ValueError("missing texture test:entity/nope")
+
+        result = validate_project(
+            self.root, base=self.base, host_version="0.3.0",
+            normalize_fn=stub_normalize, generate_fn=reject_missing_texture,
+        )
+        self.assertEqual(called, [True])
+        self.assertFalse(result.success)
+        error = next(d for d in result.diagnostics if d.code == "E_RESOURCE_VALIDATE")
+        self.assertIn("missing texture", error.message)
+
+
+class CliAndCreateTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.sandbox = Sandbox()
+        self.addCleanup(self.sandbox.cleanup)
+        self.root = self.sandbox.path / "mod"
+        make_project(self.root)
+
+    def test_validate_cli_json_and_build_alias(self) -> None:
+        out, err = io.StringIO(), io.StringIO()
+        with patch("tools.btpack.compiler._load_normalize", return_value=stub_normalize), \
+             patch("tools.btpack.compiler._load_generate", return_value=stub_generate), \
+             redirect_stdout(out), redirect_stderr(err):
+            code = cli.main(["validate", "--root", str(self.root), "--base", str(self.root / "base"), "--host-version", "0.3.0", "--json"])
+        self.assertEqual(code, 0, err.getvalue())
+        payload = json.loads(out.getvalue())
+        self.assertTrue(payload["ok"])
+        self.assertEqual([p["id"] for p in payload["packs"]], ["default", "test"])
+
+        out, err = io.StringIO(), io.StringIO()
+        with patch("tools.btpack.compiler._load_normalize", return_value=stub_normalize), \
+             patch("tools.btpack.compiler._load_generate", return_value=stub_generate), \
+             redirect_stdout(out), redirect_stderr(err):
+            code = cli.main(["build", "--root", str(self.root), "--base", str(self.root / "base"), "--host-version", "0.3.0", "--output", str(self.sandbox.path / "out"), "--quiet"])
+        self.assertEqual(code, 0, err.getvalue())
+        self.assertTrue((self.sandbox.path / "out" / "registry.json").is_file())
+
+    def test_create_scaffold(self) -> None:
+        target = self.root / "packs" / "sample"
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = cli.main(["create", str(target), "--id", "sample", "--author", "Alice", "--json"])
+        self.assertEqual(code, 0)
+        manifest = json.loads((target / "pack.json").read_text(encoding="utf-8"))
+        item = json.loads((target / "data" / "sample" / "throwables" / "blue_smoke.json").read_text(encoding="utf-8"))
+        display = json.loads((target / "assets" / "sample" / "display" / "blue_smoke.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["id"], "sample")
+        self.assertEqual(manifest["authors"], ["Alice"])
+        self.assertEqual(item["id"], "sample:blue_smoke")
+        self.assertEqual(item["effects"]["smoke"]["color"], "#438AFF")
+        self.assertEqual(display["extends"], "bedrock_throw:m18_smoke")
+        again = cli.main(["create", str(target), "--id", "sample"])
+        self.assertEqual(again, 1)
+
+        custom = self.root / "packs" / "custom"
+        code = cli.main(["create", str(custom), "--id", "custom", "--from", "bedrock_throw:m84_flash"])
+        self.assertEqual(code, 0)
+        custom_item = json.loads((custom / "data" / "custom" / "throwables" / "blue_smoke.json").read_text(encoding="utf-8"))
+        custom_display = json.loads((custom / "assets" / "custom" / "display" / "blue_smoke.json").read_text(encoding="utf-8"))
+        self.assertEqual(custom_item["extends"], "bedrock_throw:m84_flash")
+        self.assertEqual(custom_display["extends"], "bedrock_throw:m84_flash")
+        self.assertEqual(display["icon"], "bedrock_throw:icon/m18_smoke")
+        self.assertEqual(display["texture"], "bedrock_throw:entity/m18_smoke")
+
+    def test_frozen_executable_falls_back_to_bundled_default_pack(self) -> None:
+        author_root = self.sandbox.path / "author"
+        custom = author_root / "packs" / "custom"
+        write_json(custom / "pack.json", {
+            "format_version": 1, "id": "custom", "name": "Custom", "version": "1.0.0",
+            "authors": ["Author"], "type": "resource", "dependencies": {"default": "^1.0.0"},
+        })
+        bag = compiler_module.DiagnosticBag()
+        with patch.object(compiler_module.sys, "frozen", True, create=True), \
+             patch.object(compiler_module, "_bundled_root", return_value=REPO):
+            packs, _disabled, _order = compiler_module.discover_packs(author_root, bag)
+            base = compiler_module.resolve_base(author_root, None)
+        self.assertFalse(bag.has_errors(), [d.format() for d in bag.errors])
+        self.assertEqual([pack.id for pack in packs], ["custom", "default"])
+        self.assertEqual(base, REPO)
+
+    def test_build_single_pack_zip_is_deterministic(self) -> None:
+        out1 = self.sandbox.path / "default-a.zip"
+        out2 = self.sandbox.path / "default-b.zip"
+        first = cli.main(["build", "--pack", str(self.root / "packs" / "default"), "--output", str(out1), "--quiet"])
+        second = cli.main(["build", "--pack", str(self.root / "packs" / "default"), "--output", str(out2), "--quiet"])
+        self.assertEqual((first, second), (0, 0))
+        self.assertEqual(out1.read_bytes(), out2.read_bytes())
+        with zipfile.ZipFile(out1) as zf:
+            names = zf.namelist()
+            self.assertIn("pack.json", names)
+            self.assertTrue(all(not name.startswith("/") and ".." not in name.split("/") for name in names))
+            self.assertEqual({entry.date_time for entry in zf.infolist()}, {(1980, 1, 1, 0, 0, 0)})
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

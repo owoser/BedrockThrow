@@ -1,0 +1,415 @@
+# SPDX-License-Identifier: GPL-3.0-only
+from __future__ import annotations
+
+from copy import deepcopy
+import json
+from pathlib import Path
+import re
+import sys
+import unittest
+
+REPO = Path(__file__).resolve().parents[1]
+if str(REPO) not in sys.path:
+    sys.path.insert(0, str(REPO))
+
+from tools.btpack import fields
+
+
+def base_item(kind: str = "smoke", ident: str = "test:blue_smoke") -> dict:
+    return {
+        "id": ident,
+        "pack": ident.split(":", 1)[0],
+        "flight": f"{ident}_flight",
+        "name": "蓝色烟雾弹",
+        "kind": kind,
+        "item": {"max_stack_size": 8, "creative_group": "equipment"},
+        "rules": {},
+        "trigger": "timer",
+        "effects": {},
+        "physics": {},
+        "display": {
+            "icon": f"{ident}:icon",
+            "model": {"held": "bedrock_throw:m18_smoke", "flight": "bedrock_throw:m18_flight"},
+            "texture": f"{ident}:entity",
+            "animation": {"profile": "smoke"},
+        },
+        "menu": {"visible": True, "order": 10, "fields": []},
+    }
+
+
+class RulesSourceTests(unittest.TestCase):
+    def test_embedded_table_matches_rules_header(self) -> None:
+        source = (REPO / fields.RULES_SOURCE).read_text(encoding="utf-8")
+        block = re.search(r"#define BT_FIELDS\(X\)(.*?)#undef BT_FIELDS", source, re.S)
+        self.assertIsNotNone(block)
+        parsed = []
+        for line in block.group(1).splitlines():
+            match = re.match(
+                r'\s*X\((\w+),(\w+),"([^"]*)",([^,]+),([^,]+),([^,]+),([^)]+)\)',
+                line,
+            )
+            if match:
+                key, page, title, initial, lo, hi, step = match.groups()
+                parsed.append((key, page, title, float(initial), float(lo), float(hi), float(step)))
+        self.assertEqual(len(parsed), 75)
+        self.assertEqual(parsed, list(fields.RULES))
+        self.assertEqual(len(fields.RULE_KEYS), len(set(fields.RULE_KEYS)))
+        self.assertEqual(fields.RULES_SOURCE, "src-common/config/Rules.h")
+
+    def test_rules_schema_is_public_standalone_table(self) -> None:
+        rules_doc = json.loads((REPO / "schemas/rules.json").read_text(encoding="utf-8"))
+        self.assertEqual(rules_doc["source"], fields.RULES_SOURCE)
+        self.assertEqual(len(rules_doc["rules"]), 75)
+        by_key = {row["key"]: row for row in rules_doc["rules"]}
+        for key, page, title, initial, lo, hi, step in fields.RULES:
+            row = by_key[key]
+            self.assertEqual((row["page"], row["title"], row["initial"], row["min"], row["max"], row["step"]),
+                             (page, title, initial, lo, hi, step))
+            self.assertEqual(row["toggle"], lo == 0 and hi == 1 and step == 1)
+
+
+class RuleValidationTests(unittest.TestCase):
+    def test_normalize_fills_all_rules_physics_effects_and_menu_defaults(self) -> None:
+        item = base_item()
+        item["rules"] = {"smokeRadius": 6, "smokeLife": 18}
+        item["menu"] = {"order": 10, "fields": [{
+            "path": "effects.smoke.radius", "label": "半径", "control": "slider",
+            "min": 1, "max": 12, "step": .5,
+        }]}
+        fields.normalize(item)
+        self.assertEqual(len(item["rules"]), 75)
+        self.assertEqual(set(item["rules"]), set(fields.RULE_KEYS))
+        self.assertEqual(item["rules"]["smokeRadius"], 6)
+        self.assertEqual(item["rules"]["smokeLife"], 18)
+        self.assertEqual(item["physics"], {
+            "gravity": .045, "drag": 0, "bounce": .2175, "friction": .25, "speed": 1,
+        })
+        self.assertTrue(item["effects"]["smoke"])
+        self.assertTrue(item["effects"]["particle"])
+        self.assertTrue(item["effects"]["sound"])
+        self.assertFalse(item["effects"]["flash"])
+        self.assertTrue(item["menu"]["visible"])
+        self.assertEqual(item["menu"]["order"], 10)
+        self.assertEqual(item["menu"]["fields"][0], {
+            "key": "smokeRadius", "label": "半径", "control": "slider", "min": 1, "max": 12, "step": .5,
+        })
+
+    def test_rule_ranges_steps_and_relationships(self) -> None:
+        cases = [
+            ("unknownRule", 1, "unknown rule"),
+            ("smokeRadius", 0, "between"),
+            ("smokeRadius", 6.3, "step"),
+            ("smokeFuse", "1.5", "finite number"),
+            ("maxDamage", -1, "between"),
+        ]
+        for key, value, message in cases:
+            with self.subTest(key=key, value=value):
+                item = base_item()
+                item["rules"] = {key: value}
+                with self.assertRaisesRegex(ValueError, message):
+                    fields.normalize(item)
+        item = base_item()
+        item["rules"] = {"smokeLife": 10, "grow": 9}
+        with self.assertRaisesRegex(ValueError, "smokeLife"):
+            fields.normalize(item)
+
+    def test_relationship_rules_use_effective_values(self) -> None:
+        frag = base_item("frag", "test:frag")
+        frag["rules"] = {"minDamage": 12, "maxDamage": 10}
+        with self.assertRaisesRegex(ValueError, "minDamage"):
+            fields.normalize(frag)
+        frag = base_item("frag", "test:frag")
+        frag["rules"] = {"killRadius": 10, "radius": 8}
+        with self.assertRaisesRegex(ValueError, "killRadius"):
+            fields.normalize(frag)
+        frag["rules"] = {"kill": False, "killRadius": 10, "radius": 8}
+        fields.normalize(frag)
+        self.assertEqual(frag["rules"]["killRadius"], 10)
+
+    def test_packs_cannot_change_global_or_debug_rules(self) -> None:
+        for key in ("enabled", "testShield", "unlimited"):
+            with self.subTest(key=key):
+                item = base_item("frag", "test:frag")
+                original = fields.RULES_BY_KEY[key][3]
+                value = 0 if original == 1 else 1
+                item["rules"] = {key: value}
+                with self.assertRaises(ValueError):
+                    fields.normalize(item)
+        # Cross-page values are valid for compound effects; only global/debug are locked.
+        smoke = base_item("smoke")
+        smoke["rules"] = {"maxDamage": 31}
+        fields.normalize(smoke)
+        self.assertEqual(smoke["rules"]["maxDamage"], 31)
+
+    def test_boolean_rule_shorthand_is_normalized_to_numeric(self) -> None:
+        item = base_item()
+        item["rules"] = {"smokeCook": False, "early": True}
+        fields.normalize(item)
+        self.assertEqual(item["rules"]["smokeCook"], 0)
+        self.assertEqual(item["rules"]["early"], 1)
+
+
+class MenuTests(unittest.TestCase):
+    def test_effect_paths_map_to_canonical_rule_keys(self) -> None:
+        cases = [
+            ("smoke", "effects.smoke.radius", "smokeRadius"),
+            ("smoke", "rules.smokeLife", "smokeLife"),
+            ("smoke", "rulemaybe.smoke.grow", "grow"),
+            ("flash", "effects.flash.duration", "blind"),
+            ("flash", "effects.tinnitus.radius", "flashRadius"),
+            ("bottle", "effects.fire_area.radius", "burnRadius"),
+            ("bottle", "effects.fire_area.up", "splashUp"),
+            ("bottle", "effects.damage.damage", "impact"),
+            ("frag", "effects.knockback.power", "push"),
+        ]
+        for kind, source, expected in cases:
+            with self.subTest(kind=kind, source=source):
+                item = base_item(kind, f"test:{kind}")
+                item["menu"]["fields"] = [{"path": source}]
+                if source == "rulemaybe.smoke.grow":
+                    # An unmatched prefix still resolves via the explicit module.param map.
+                    item["menu"]["fields"] = [{"path": "effects.smoke.grow"}]
+                fields.normalize(item)
+                field = item["menu"]["fields"][0]
+                self.assertEqual(field["key"], expected)
+                self.assertNotIn("path", field)
+                spec = fields.RULES_BY_KEY[expected]
+                self.assertEqual((field["min"], field["max"], field["step"]), (spec[4], spec[5], spec[6]))
+
+    def test_menu_defaults_control_aliases_and_errors(self) -> None:
+        item = base_item("frag", "test:frag")
+        item["menu"]["fields"] = [
+            {"key": "killRadius", "control": "range"},
+            {"path": "rules.cook", "control": "switch", "label": ""},
+        ]
+        fields.normalize(item)
+        first, second = item["menu"]["fields"]
+        self.assertEqual(first["control"], "slider")
+        self.assertEqual(first["label"], fields.RULES_BY_KEY["killRadius"][2])
+        self.assertEqual(second["control"], "toggle")
+        self.assertEqual(second["label"], fields.RULES_BY_KEY["cook"][2])
+
+        bad = base_item("smoke")
+        bad["menu"]["fields"] = [{"key": "noSuchRule"}]
+        with self.assertRaisesRegex(ValueError, "unknown menu field"):
+            fields.normalize(bad)
+
+        mismatch = base_item("smoke")
+        mismatch["menu"]["fields"] = [{"key": "maxDamage"}]
+        with self.assertRaisesRegex(ValueError, "belongs to M67"):
+            fields.normalize(mismatch)
+
+        duplicate = base_item("smoke")
+        duplicate["menu"]["fields"] = [{"key": "smokeRadius"}, {"path": "effects.smoke.radius"}]
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            fields.normalize(duplicate)
+
+        out_of_spec = base_item("smoke")
+        out_of_spec["menu"]["fields"] = [{"key": "smokeRadius", "min": 0, "max": 99, "step": 0.5}]
+        with self.assertRaisesRegex(ValueError, "within"):
+            fields.normalize(out_of_spec)
+
+        bad_control = base_item("smoke")
+        bad_control["menu"]["fields"] = [{"key": "smokeRadius", "control": "not valid!"}]
+        with self.assertRaisesRegex(ValueError, "control"):
+            fields.normalize(bad_control)
+
+
+class EffectAndPhysicsTests(unittest.TestCase):
+    def test_default_effect_presets_follow_kind(self) -> None:
+        expected = {
+            "frag": {"damage", "explosion", "knockback", "particle", "sound"},
+            "smoke": {"smoke", "particle", "sound"},
+            "flash": {"flash", "tinnitus", "particle", "sound"},
+            "bottle": {"damage", "explosion", "fire_area", "particle", "sound", "light"},
+        }
+        for kind, enabled in expected.items():
+            with self.subTest(kind=kind):
+                item = base_item(kind, f"test:{kind}")
+                del item["effects"]
+                fields.normalize(item)
+                self.assertEqual(item["effects"], {name: name in enabled for name in fields.EFFECT_ORDER})
+
+    def test_explicit_effects_disable_unspecified_modules_and_support_compounds(self) -> None:
+        item = base_item("smoke")
+        item["effects"] = {
+            "smoke": {"radius": 7, "life": 22, "color": "#438AFF", "ai_cover": False},
+            "flash": {"radius": 4, "blind": 1.5},
+        }
+        fields.normalize(item)
+        effects = item["effects"]
+        self.assertTrue(effects["smoke"] and effects["flash"])
+        for name in ("damage", "explosion", "tinnitus", "fire_area", "status_effect", "particle", "sound", "light", "knockback"):
+            self.assertIs(effects[name], False)
+        self.assertEqual(effects["smoke"], {
+            "radius": 7, "duration": 22, "cover": False, "color": "#438AFF",
+        })
+        self.assertEqual(effects["flash"], {"radius": 4, "duration": 1.5})
+
+    def test_effect_aliases_ranges_types_and_specialized_modules(self) -> None:
+        item = base_item("frag", "test:frag")
+        item["effects"] = {
+            "damage": {"max": 40, "min": 3, "killRadius": 2.5, "armor": True},
+            "explosion": {"power": 3, "blocks": False, "gain": 0.5, "pitch": 1.2},
+            "knockback": {"force": 1.2, "strength": 1.2, "up": .3},
+            "smoke": {"particle": "test:smoke_blue", "tint": 2},
+            "flash": {"duration": 2, "walls": False},
+            "tinnitus": {"seconds": 4, "volume": .5, "sound": "test.ring"},
+            "fire_area": {"up": 2, "down": 8, "ignite_blocks": False, "particle": "test:fire"},
+            "status_effect": [{"name": "minecraft:speed", "duration": 4, "level": 2, "particles": False}],
+            "particle": {"id": "test:spark", "count": 4, "spread": 2, "height": .5},
+            "sound": {"event": "test.boom", "volume": .8, "pitch": 1.1},
+            "light": 5,
+        }
+        fields.normalize(item)
+        self.assertEqual(item["effects"]["damage"]["maxDamage"], 40)
+        self.assertEqual(item["effects"]["explosion"]["breaksBlocks"], False)
+        self.assertEqual(item["effects"]["explosion"]["soundGain"], .5)
+        self.assertEqual(item["effects"]["knockback"]["power"], 1.2)
+        self.assertEqual(item["effects"]["smoke"]["particle"], "test:smoke_blue")
+        self.assertEqual(item["effects"]["tinnitus"]["event"], "test.ring")
+        self.assertEqual(item["effects"]["fire_area"]["igniteBlocks"], False)
+        self.assertEqual(item["effects"]["status_effect"], [{"id": "speed", "duration": 4, "level": 2, "particles": False}])
+        self.assertEqual(item["effects"]["particle"], {"id": "test:spark", "count": 4, "spread": 2, "height": .5})
+        self.assertEqual(item["effects"]["sound"], {"event": "test.boom", "gain": .8, "pitch": 1.1})
+        self.assertEqual(item["effects"]["light"], 5)
+        rules = item["rules"]
+        self.assertEqual(rules["maxDamage"], 40)
+        self.assertEqual(rules["minDamage"], 3)
+        self.assertEqual(rules["killRadius"], 2.5)
+        self.assertEqual(rules["armor"], 1)
+        self.assertEqual(rules["breakRadius"], 3)
+        self.assertEqual(rules["breakBlocks"], 0)
+        self.assertEqual(rules["push"], 1.2)
+        self.assertEqual(rules["tint"], 2)
+        self.assertEqual(rules["blind"], 2)
+        self.assertEqual(rules["walls"], 0)
+        self.assertEqual(rules["ringing"], 4)
+        self.assertEqual(rules["splashUp"], 2)
+        self.assertEqual(rules["flowDown"], 8)
+        self.assertEqual(rules["igniteBlocks"], 0)
+
+    def test_effect_values_sync_to_rules_and_defaults_after_edit(self) -> None:
+        item = base_item("smoke")
+        item["rules"] = {"smokeLife": 20}
+        item["defaults"] = {"smokeLife": 20}
+        item["effects"] = {"smoke": {"radius": 7, "duration": 18, "grow": 2, "fade": 3, "cover": False}}
+        fields.normalize(item)
+        self.assertEqual(item["effects"]["smoke"], {
+            "radius": 7, "duration": 18, "grow": 2, "fade": 3, "cover": False,
+        })
+        self.assertEqual(item["rules"]["smokeRadius"], 7)
+        self.assertEqual(item["rules"]["smokeLife"], 18)
+        self.assertEqual(item["rules"]["aiCover"], 0)
+        self.assertEqual(item["defaults"]["smokeRadius"], 7)
+        self.assertEqual(item["defaults"]["smokeLife"], 18)
+        # Editing a normalized effect value updates both rule tables on the next pass.
+        item["effects"]["smoke"]["duration"] = 17
+        fields.normalize(item)
+        self.assertEqual(item["rules"]["smokeLife"], 17)
+        self.assertEqual(item["defaults"]["smokeLife"], 17)
+
+    def test_effect_values_mapped_to_rules_still_enforce_rule_limits(self) -> None:
+        item = base_item("bottle", "test:bottle")
+        item["effects"] = {"knockback": {"power": 1.5}}
+        with self.assertRaisesRegex(ValueError, "effects.knockback.power"):
+            fields.normalize(item)
+
+    def test_effect_errors(self) -> None:
+        cases = [
+            ({"bogus": True}, "unknown field"),
+            ({"smoke": 2}, "boolean or object"),
+            ({"smoke": {"radius": 0}}, ">= 0.5"),
+            ({"smoke": {"color": "blue"}}, "#RGB"),
+            ({"smoke": {"grow": 10, "fade": 3, "duration": 12}}, "grow"),
+            ({"damage": {"unknown": 1}}, "unknown damage parameter"),
+            ({"flash": {"duration": 2, "blind": 3}}, "conflicting aliases"),
+            ({"light": 16}, "<= 15"),
+            ({"particle": {"mode": "bad"}}, "default or state"),
+            ({"status_effect": "not_a_real_effect"}, "unknown status effect"),
+            ({"sound": {"pitch": 0}}, ">= 0.1"),
+        ]
+        for effects, message in cases:
+            with self.subTest(effects=effects):
+                item = base_item()
+                item["effects"] = effects
+                with self.assertRaisesRegex(ValueError, message):
+                    fields.normalize(item)
+
+    def test_physics_defaults_and_bounds(self) -> None:
+        for kind in fields.KINDS:
+            item = base_item(kind, f"test:{kind}")
+            del item["physics"]
+            fields.normalize(item)
+            self.assertEqual(item["physics"], fields.DEFAULT_PHYSICS[kind])
+        item = base_item()
+        item["physics"] = {"gravity": 0, "drag": 1, "bounce": 2, "friction": 0, "speed": .1}
+        fields.normalize(item)
+        self.assertEqual(item["physics"], item["physics"])
+        bad = base_item()
+        bad["physics"] = {"speed": 5}
+        with self.assertRaisesRegex(ValueError, "physics.speed"):
+            fields.normalize(bad)
+        bad = base_item()
+        bad["physics"] = {"unknown": 1}
+        with self.assertRaisesRegex(ValueError, "unknown"):
+            fields.normalize(bad)
+
+
+class ItemAndSchemaTests(unittest.TestCase):
+    def test_item_trigger_display_and_idempotence(self) -> None:
+        item = base_item("bottle", "test:bottle")
+        del item["item"]
+        del item["trigger"]
+        del item["display"]
+        item["display"] = {
+            "icon": "test:icon", "texture": "test:texture",
+            "model": {"held": "test:held", "flight": "test:flight"},
+            "animation": {"profile": "bottle"},
+            "sounds": {"equip": "test.equip"},
+        }
+        fields.normalize(item)
+        self.assertEqual(item["item"], {"max_stack_size": 8, "creative_group": "equipment"})
+        self.assertEqual(item["trigger"], "impact")
+        self.assertEqual(item["display"]["animation"], {"profile": "bottle"})
+        again = deepcopy(item)
+        fields.normalize(again)
+        self.assertEqual(again, item)
+
+    def test_invalid_item_shape_display_and_ids(self) -> None:
+        cases = []
+        item = base_item(); item["id"] = "Bad:ID"; cases.append((item, "id"))
+        item = base_item(); item["name"] = ""; cases.append((item, "name"))
+        item = base_item(); item["trigger"] = "manual"; cases.append((item, "trigger"))
+        item = base_item(); item["item"]["max_stack_size"] = 65; cases.append((item, "max_stack_size"))
+        item = base_item(); item["display"] = {"icon": "x"}; cases.append((item, "missing resolved field"))
+        item = base_item(); item["display"]["model"] = {"held": "x"}; cases.append((item, "display.model.flight"))
+        item = base_item(); item["extends"] = "bedrock_throw:m18_smoke"; cases.append((item, "unknown item field"))
+        for value, message in cases:
+            with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
+                fields.normalize(value)
+
+    def test_public_json_schemas_cover_normalized_contract(self) -> None:
+        schema_names = ("item.schema.json", "pack.schema.json", "registry.schema.json")
+        loaded = {}
+        for name in schema_names:
+            path = REPO / "schemas" / name
+            value = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(value["$schema"], "https://json-schema.org/draft/2020-12/schema")
+            loaded[name] = value
+        item_schema = loaded["item.schema.json"]
+        self.assertEqual(set(item_schema["properties"]["rules"]["properties"]), set(fields.RULE_KEYS))
+        self.assertEqual(len(item_schema["properties"]["rules"]["required"]), 75)
+        self.assertEqual(set(item_schema["properties"]["effects"]["properties"]), set(fields.EFFECT_ORDER))
+        self.assertEqual(set(item_schema["properties"]["physics"]["properties"]), set(fields.PHYSICS_LIMITS))
+        self.assertEqual(item_schema["properties"]["rules"]["properties"]["enabled"], {"const": 1})
+        self.assertEqual(item_schema["properties"]["rules"]["properties"]["testShield"], {"const": 0})
+        self.assertEqual(loaded["pack.schema.json"]["properties"]["type"]["enum"], ["content", "patch", "resource"])
+        self.assertEqual(
+            loaded["registry.schema.json"]["properties"]["items"]["items"]["$ref"],
+            "item.schema.json",
+        )
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

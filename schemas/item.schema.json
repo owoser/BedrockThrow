@@ -1,0 +1,2434 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "item.schema.json",
+  "title": "BedrockThrow normalized throwable item",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "pack",
+    "flight",
+    "name",
+    "kind",
+    "item",
+    "trigger",
+    "rules",
+    "physics",
+    "effects",
+    "display",
+    "menu"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*:[a-z][a-z0-9_]*$",
+      "maxLength": 127
+    },
+    "pack": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,31}$"
+    },
+    "flight": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*:[a-z][a-z0-9_]*$",
+      "maxLength": 127
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "kind": {
+      "enum": [
+        "frag",
+        "smoke",
+        "flash",
+        "bottle"
+      ]
+    },
+    "item": {
+      "type": "object",
+      "properties": {
+        "max_stack_size": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64
+        },
+        "creative_group": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_\\-]{0,31}$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "max_stack_size",
+        "creative_group"
+      ]
+    },
+    "trigger": {
+      "enum": [
+        "timer",
+        "impact",
+        "rest"
+      ]
+    },
+    "rules": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "const": 1
+        },
+        "survival": {
+          "const": 1
+        },
+        "creative": {
+          "const": 0
+        },
+        "self": {
+          "const": 1
+        },
+        "affectCreative": {
+          "const": 1
+        },
+        "team": {
+          "const": 1
+        },
+        "players": {
+          "const": 1
+        },
+        "mobs": {
+          "const": 1
+        },
+        "blocks": {
+          "const": 0
+        },
+        "fire": {
+          "const": 0
+        },
+        "cooldown": {
+          "const": 0.5
+        },
+        "limit": {
+          "const": 96
+        },
+        "maxDamage": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 200.0,
+          "multipleOf": 1.0
+        },
+        "minDamage": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 200.0,
+          "multipleOf": 1.0
+        },
+        "radius": {
+          "type": "number",
+          "minimum": 1.0,
+          "maximum": 32.0,
+          "multipleOf": 0.5
+        },
+        "fuse": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 10.0,
+          "multipleOf": 0.05
+        },
+        "cook": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "kill": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "killRadius": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 32.0,
+          "multipleOf": 0.5
+        },
+        "pierce": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "curve": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 2.0,
+          "multipleOf": 1.0
+        },
+        "armor": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "cover": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "push": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 4.0,
+          "multipleOf": 0.1
+        },
+        "breakBlocks": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "breakRadius": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 8.0,
+          "multipleOf": 0.5
+        },
+        "selfFrag": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "creativeFrag": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "smokeFuse": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 10.0,
+          "multipleOf": 0.05
+        },
+        "smokeCook": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "early": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "smokeRadius": {
+          "type": "number",
+          "minimum": 1.0,
+          "maximum": 12.0,
+          "multipleOf": 0.5
+        },
+        "smokeLife": {
+          "type": "number",
+          "minimum": 1.0,
+          "maximum": 60.0,
+          "multipleOf": 0.5
+        },
+        "grow": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 10.0,
+          "multipleOf": 0.5
+        },
+        "fade": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 10.0,
+          "multipleOf": 0.5
+        },
+        "density": {
+          "type": "number",
+          "minimum": 10.0,
+          "maximum": 100.0,
+          "multipleOf": 5.0
+        },
+        "tint": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 3.0,
+          "multipleOf": 1.0
+        },
+        "aiCover": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "selfSmoke": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "creativeSmoke": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "flashFuse": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 10.0,
+          "multipleOf": 0.05
+        },
+        "flashCook": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "flashRadius": {
+          "type": "number",
+          "minimum": 1.0,
+          "maximum": 40.0,
+          "multipleOf": 0.5
+        },
+        "blind": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 10.0,
+          "multipleOf": 0.1
+        },
+        "ringing": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 10.0,
+          "multipleOf": 0.1
+        },
+        "back": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 100.0,
+          "multipleOf": 5.0
+        },
+        "distance": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "facing": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "walls": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "selfFlash": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "creativeFlash": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "impact": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 50.0,
+          "multipleOf": 1.0
+        },
+        "burnRadius": {
+          "type": "number",
+          "minimum": 1.0,
+          "maximum": 8.0,
+          "multipleOf": 0.5
+        },
+        "splashUp": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 6.0,
+          "multipleOf": 1.0
+        },
+        "flowDown": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 16.0,
+          "multipleOf": 1.0
+        },
+        "wallFire": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "drip": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "bottlePush": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "burnLife": {
+          "type": "number",
+          "minimum": 1.0,
+          "maximum": 45.0,
+          "multipleOf": 0.5
+        },
+        "burnDamage": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 40.0,
+          "multipleOf": 1.0
+        },
+        "interval": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 5.0,
+          "multipleOf": 0.05
+        },
+        "ignitePlayer": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "igniteMob": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "afterburn": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 15.0,
+          "multipleOf": 1.0
+        },
+        "igniteBlocks": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "destroy": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "water": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "selfBottle": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "creativeBottle": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "unlimited": {
+          "const": 0
+        },
+        "noCooldown": {
+          "const": 0
+        },
+        "trail": {
+          "const": 0
+        },
+        "range": {
+          "const": 0
+        },
+        "testShield": {
+          "const": 0
+        },
+        "numbers": {
+          "const": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "survival",
+        "creative",
+        "self",
+        "affectCreative",
+        "team",
+        "players",
+        "mobs",
+        "blocks",
+        "fire",
+        "cooldown",
+        "limit",
+        "maxDamage",
+        "minDamage",
+        "radius",
+        "fuse",
+        "cook",
+        "kill",
+        "killRadius",
+        "pierce",
+        "curve",
+        "armor",
+        "cover",
+        "push",
+        "breakBlocks",
+        "breakRadius",
+        "selfFrag",
+        "creativeFrag",
+        "smokeFuse",
+        "smokeCook",
+        "early",
+        "smokeRadius",
+        "smokeLife",
+        "grow",
+        "fade",
+        "density",
+        "tint",
+        "aiCover",
+        "selfSmoke",
+        "creativeSmoke",
+        "flashFuse",
+        "flashCook",
+        "flashRadius",
+        "blind",
+        "ringing",
+        "back",
+        "distance",
+        "facing",
+        "walls",
+        "selfFlash",
+        "creativeFlash",
+        "impact",
+        "burnRadius",
+        "splashUp",
+        "flowDown",
+        "wallFire",
+        "drip",
+        "bottlePush",
+        "burnLife",
+        "burnDamage",
+        "interval",
+        "ignitePlayer",
+        "igniteMob",
+        "afterburn",
+        "igniteBlocks",
+        "destroy",
+        "water",
+        "selfBottle",
+        "creativeBottle",
+        "unlimited",
+        "noCooldown",
+        "trail",
+        "range",
+        "testShield",
+        "numbers"
+      ]
+    },
+    "defaults": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "const": 1
+        },
+        "survival": {
+          "const": 1
+        },
+        "creative": {
+          "const": 0
+        },
+        "self": {
+          "const": 1
+        },
+        "affectCreative": {
+          "const": 1
+        },
+        "team": {
+          "const": 1
+        },
+        "players": {
+          "const": 1
+        },
+        "mobs": {
+          "const": 1
+        },
+        "blocks": {
+          "const": 0
+        },
+        "fire": {
+          "const": 0
+        },
+        "cooldown": {
+          "const": 0.5
+        },
+        "limit": {
+          "const": 96
+        },
+        "maxDamage": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 200.0,
+          "multipleOf": 1.0
+        },
+        "minDamage": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 200.0,
+          "multipleOf": 1.0
+        },
+        "radius": {
+          "type": "number",
+          "minimum": 1.0,
+          "maximum": 32.0,
+          "multipleOf": 0.5
+        },
+        "fuse": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 10.0,
+          "multipleOf": 0.05
+        },
+        "cook": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "kill": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "killRadius": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 32.0,
+          "multipleOf": 0.5
+        },
+        "pierce": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "curve": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 2.0,
+          "multipleOf": 1.0
+        },
+        "armor": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "cover": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "push": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 4.0,
+          "multipleOf": 0.1
+        },
+        "breakBlocks": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "breakRadius": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 8.0,
+          "multipleOf": 0.5
+        },
+        "selfFrag": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "creativeFrag": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "smokeFuse": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 10.0,
+          "multipleOf": 0.05
+        },
+        "smokeCook": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "early": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "smokeRadius": {
+          "type": "number",
+          "minimum": 1.0,
+          "maximum": 12.0,
+          "multipleOf": 0.5
+        },
+        "smokeLife": {
+          "type": "number",
+          "minimum": 1.0,
+          "maximum": 60.0,
+          "multipleOf": 0.5
+        },
+        "grow": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 10.0,
+          "multipleOf": 0.5
+        },
+        "fade": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 10.0,
+          "multipleOf": 0.5
+        },
+        "density": {
+          "type": "number",
+          "minimum": 10.0,
+          "maximum": 100.0,
+          "multipleOf": 5.0
+        },
+        "tint": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 3.0,
+          "multipleOf": 1.0
+        },
+        "aiCover": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "selfSmoke": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "creativeSmoke": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "flashFuse": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 10.0,
+          "multipleOf": 0.05
+        },
+        "flashCook": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "flashRadius": {
+          "type": "number",
+          "minimum": 1.0,
+          "maximum": 40.0,
+          "multipleOf": 0.5
+        },
+        "blind": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 10.0,
+          "multipleOf": 0.1
+        },
+        "ringing": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 10.0,
+          "multipleOf": 0.1
+        },
+        "back": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 100.0,
+          "multipleOf": 5.0
+        },
+        "distance": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "facing": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "walls": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "selfFlash": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "creativeFlash": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "impact": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 50.0,
+          "multipleOf": 1.0
+        },
+        "burnRadius": {
+          "type": "number",
+          "minimum": 1.0,
+          "maximum": 8.0,
+          "multipleOf": 0.5
+        },
+        "splashUp": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 6.0,
+          "multipleOf": 1.0
+        },
+        "flowDown": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 16.0,
+          "multipleOf": 1.0
+        },
+        "wallFire": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "drip": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "bottlePush": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "burnLife": {
+          "type": "number",
+          "minimum": 1.0,
+          "maximum": 45.0,
+          "multipleOf": 0.5
+        },
+        "burnDamage": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 40.0,
+          "multipleOf": 1.0
+        },
+        "interval": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 5.0,
+          "multipleOf": 0.05
+        },
+        "ignitePlayer": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "igniteMob": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "afterburn": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 15.0,
+          "multipleOf": 1.0
+        },
+        "igniteBlocks": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "destroy": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "water": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "selfBottle": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "creativeBottle": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
+        },
+        "unlimited": {
+          "const": 0
+        },
+        "noCooldown": {
+          "const": 0
+        },
+        "trail": {
+          "const": 0
+        },
+        "range": {
+          "const": 0
+        },
+        "testShield": {
+          "const": 0
+        },
+        "numbers": {
+          "const": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "survival",
+        "creative",
+        "self",
+        "affectCreative",
+        "team",
+        "players",
+        "mobs",
+        "blocks",
+        "fire",
+        "cooldown",
+        "limit",
+        "maxDamage",
+        "minDamage",
+        "radius",
+        "fuse",
+        "cook",
+        "kill",
+        "killRadius",
+        "pierce",
+        "curve",
+        "armor",
+        "cover",
+        "push",
+        "breakBlocks",
+        "breakRadius",
+        "selfFrag",
+        "creativeFrag",
+        "smokeFuse",
+        "smokeCook",
+        "early",
+        "smokeRadius",
+        "smokeLife",
+        "grow",
+        "fade",
+        "density",
+        "tint",
+        "aiCover",
+        "selfSmoke",
+        "creativeSmoke",
+        "flashFuse",
+        "flashCook",
+        "flashRadius",
+        "blind",
+        "ringing",
+        "back",
+        "distance",
+        "facing",
+        "walls",
+        "selfFlash",
+        "creativeFlash",
+        "impact",
+        "burnRadius",
+        "splashUp",
+        "flowDown",
+        "wallFire",
+        "drip",
+        "bottlePush",
+        "burnLife",
+        "burnDamage",
+        "interval",
+        "ignitePlayer",
+        "igniteMob",
+        "afterburn",
+        "igniteBlocks",
+        "destroy",
+        "water",
+        "selfBottle",
+        "creativeBottle",
+        "unlimited",
+        "noCooldown",
+        "trail",
+        "range",
+        "testShield",
+        "numbers"
+      ]
+    },
+    "physics": {
+      "type": "object",
+      "properties": {
+        "gravity": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0
+        },
+        "drag": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0
+        },
+        "bounce": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 2.0
+        },
+        "friction": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0
+        },
+        "speed": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 4.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "gravity",
+        "drag",
+        "bounce",
+        "friction",
+        "speed"
+      ]
+    },
+    "effects": {
+      "type": "object",
+      "properties": {
+        "damage": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "radius": {
+                  "type": "number",
+                  "minimum": 0.0,
+                  "maximum": 64.0
+                },
+                "maxDamage": {
+                  "type": "number",
+                  "minimum": 0.0,
+                  "maximum": 200.0
+                },
+                "minDamage": {
+                  "type": "number",
+                  "minimum": 0.0,
+                  "maximum": 200.0
+                },
+                "curve": {
+                  "type": "integer",
+                  "minimum": 0.0,
+                  "maximum": 2.0
+                },
+                "killRadius": {
+                  "type": "number",
+                  "minimum": 0.0,
+                  "maximum": 32.0
+                },
+                "armor": {
+                  "type": "boolean"
+                },
+                "cover": {
+                  "type": "boolean"
+                },
+                "kill": {
+                  "type": "boolean"
+                },
+                "pierce": {
+                  "type": "boolean"
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "explosion": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "power": {
+                  "type": "number",
+                  "minimum": 0.0,
+                  "maximum": 16.0
+                },
+                "soundGain": {
+                  "type": "number",
+                  "minimum": 0.0,
+                  "maximum": 4.0
+                },
+                "soundPitch": {
+                  "type": "number",
+                  "minimum": 0.1,
+                  "maximum": 4.0
+                },
+                "breaksBlocks": {
+                  "type": "boolean"
+                },
+                "particle": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "sound": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "smoke": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "radius": {
+                  "type": "number",
+                  "minimum": 0.5,
+                  "maximum": 64.0
+                },
+                "duration": {
+                  "type": "number",
+                  "minimum": 0.1,
+                  "maximum": 120.0
+                },
+                "grow": {
+                  "type": "number",
+                  "minimum": 0.0,
+                  "maximum": 120.0
+                },
+                "fade": {
+                  "type": "number",
+                  "minimum": 0.0,
+                  "maximum": 120.0
+                },
+                "density": {
+                  "type": "number",
+                  "minimum": 1.0,
+                  "maximum": 100.0
+                },
+                "tint": {
+                  "type": "integer",
+                  "minimum": 0.0,
+                  "maximum": 3.0
+                },
+                "cover": {
+                  "type": "boolean"
+                },
+                "particle": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "color": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 9,
+                  "pattern": "^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$"
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "flash": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "radius": {
+                  "type": "number",
+                  "minimum": 0.0,
+                  "maximum": 64.0
+                },
+                "duration": {
+                  "type": "number",
+                  "minimum": 0.0,
+                  "maximum": 120.0
+                },
+                "back": {
+                  "type": "number",
+                  "minimum": 0.0,
+                  "maximum": 100.0
+                },
+                "distance": {
+                  "type": "boolean"
+                },
+                "facing": {
+                  "type": "boolean"
+                },
+                "walls": {
+                  "type": "boolean"
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "tinnitus": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "radius": {
+                  "type": "number",
+                  "minimum": 0.0,
+                  "maximum": 64.0
+                },
+                "duration": {
+                  "type": "number",
+                  "minimum": 0.0,
+                  "maximum": 120.0
+                },
+                "gain": {
+                  "type": "number",
+                  "minimum": 0.0,
+                  "maximum": 4.0
+                },
+                "back": {
+                  "type": "number",
+                  "minimum": 0.0,
+                  "maximum": 100.0
+                },
+                "distance": {
+                  "type": "boolean"
+                },
+                "facing": {
+                  "type": "boolean"
+                },
+                "walls": {
+                  "type": "boolean"
+                },
+                "event": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "fire_area": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "radius": {
+                  "type": "number",
+                  "minimum": 0.5,
+                  "maximum": 64.0
+                },
+                "duration": {
+                  "type": "number",
+                  "minimum": 0.1,
+                  "maximum": 120.0
+                },
+                "damage": {
+                  "type": "number",
+                  "minimum": 0.0,
+                  "maximum": 200.0
+                },
+                "interval": {
+                  "type": "number",
+                  "minimum": 0.01,
+                  "maximum": 60.0
+                },
+                "splashUp": {
+                  "type": "number",
+                  "minimum": 0.0,
+                  "maximum": 64.0
+                },
+                "flowDown": {
+                  "type": "number",
+                  "minimum": 0.0,
+                  "maximum": 64.0
+                },
+                "afterburn": {
+                  "type": "number",
+                  "minimum": 0.0,
+                  "maximum": 120.0
+                },
+                "destroy": {
+                  "type": "boolean"
+                },
+                "drip": {
+                  "type": "boolean"
+                },
+                "igniteBlocks": {
+                  "type": "boolean"
+                },
+                "igniteMob": {
+                  "type": "boolean"
+                },
+                "ignitePlayer": {
+                  "type": "boolean"
+                },
+                "wallFire": {
+                  "type": "boolean"
+                },
+                "water": {
+                  "type": "boolean"
+                },
+                "particle": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "status_effect": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string",
+              "enum": [
+                "absorption",
+                "bad_omen",
+                "blindness",
+                "conduit_power",
+                "darkness",
+                "fatal_poison",
+                "fire_resistance",
+                "haste",
+                "health_boost",
+                "hunger",
+                "instant_damage",
+                "instant_health",
+                "invisibility",
+                "jump_boost",
+                "levitation",
+                "mining_fatigue",
+                "nausea",
+                "night_vision",
+                "poison",
+                "raid_omen",
+                "regeneration",
+                "resistance",
+                "saturation",
+                "slow_falling",
+                "slowness",
+                "speed",
+                "strength",
+                "trial_omen",
+                "village_hero",
+                "water_breathing",
+                "weakness",
+                "wither"
+              ]
+            },
+            {
+              "type": "array",
+              "maxItems": 8
+            },
+            {
+              "type": "object"
+            }
+          ]
+        },
+        "particle": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "maxItems": 32,
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      },
+                      "count": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 32
+                      },
+                      "spread": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 128
+                      },
+                      "height": {
+                        "type": "number",
+                        "minimum": -128,
+                        "maximum": 128
+                      },
+                      "trigger": {
+                        "oneOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "object"
+                          },
+                          {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                      "id"
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "type": "object",
+              "properties": {
+                "mode": {
+                  "enum": [
+                    "default",
+                    "state"
+                  ]
+                },
+                "id": {
+                  "type": "string"
+                },
+                "every": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 40
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 32
+                },
+                "spread": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 128
+                },
+                "height": {
+                  "type": "number",
+                  "minimum": -128,
+                  "maximum": 128
+                },
+                "state": {
+                  "oneOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  ]
+                },
+                "trail": {
+                  "oneOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  ]
+                },
+                "flight": {
+                  "oneOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  ]
+                },
+                "trigger": {
+                  "oneOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        },
+                        "count": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 32
+                        },
+                        "spread": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 128
+                        },
+                        "height": {
+                          "type": "number",
+                          "minimum": -128,
+                          "maximum": 128
+                        },
+                        "trigger": {
+                          "oneOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "object"
+                            },
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            }
+                          ]
+                        }
+                      },
+                      "additionalProperties": false,
+                      "required": [
+                        "id"
+                      ]
+                    }
+                  ]
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "sound": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "event": {
+                        "type": "string"
+                      },
+                      "cue": {
+                        "type": "string"
+                      },
+                      "gain": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 4
+                      },
+                      "pitch": {
+                        "type": "number",
+                        "minimum": 0.1,
+                        "maximum": 4
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            },
+            {
+              "type": "object",
+              "properties": {
+                "gain": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 4
+                },
+                "pitch": {
+                  "type": "number",
+                  "minimum": 0.1,
+                  "maximum": 4
+                },
+                "event": {
+                  "type": "string"
+                },
+                "cue": {
+                  "type": "string"
+                },
+                "cues": {
+                  "type": "object"
+                },
+                "events": {
+                  "type": "array",
+                  "maxItems": 8,
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "light": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 15
+            },
+            {
+              "type": "object",
+              "properties": {
+                "level": {
+                  "type": "integer",
+                  "minimum": 0.0,
+                  "maximum": 15.0
+                },
+                "low": {
+                  "type": "integer",
+                  "minimum": 0.0,
+                  "maximum": 15.0
+                },
+                "flight": {
+                  "type": "integer",
+                  "minimum": 0.0,
+                  "maximum": 15.0
+                },
+                "lowAt": {
+                  "type": "number",
+                  "minimum": 0.0,
+                  "maximum": 1.0
+                },
+                "highAt": {
+                  "type": "number",
+                  "minimum": 0.0,
+                  "maximum": 1.0
+                },
+                "cancelAt": {
+                  "type": "number",
+                  "minimum": 0.0,
+                  "maximum": 1.0
+                },
+                "levels": {
+                  "type": "array",
+                  "minItems": 3,
+                  "items": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 15
+                  }
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "knockback": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "radius": {
+                  "type": "number",
+                  "minimum": 0.0,
+                  "maximum": 64.0
+                },
+                "power": {
+                  "type": "number",
+                  "minimum": 0.0,
+                  "maximum": 16.0
+                },
+                "up": {
+                  "type": "number",
+                  "minimum": 0.0,
+                  "maximum": 16.0
+                },
+                "cover": {
+                  "type": "boolean"
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "damage",
+        "explosion",
+        "smoke",
+        "flash",
+        "tinnitus",
+        "fire_area",
+        "status_effect",
+        "particle",
+        "sound",
+        "light",
+        "knockback"
+      ]
+    },
+    "display": {
+      "type": "object",
+      "properties": {
+        "icon": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "model": {
+          "type": "object",
+          "properties": {
+            "held": {
+              "type": "string",
+              "minLength": 1
+            },
+            "flight": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "held",
+            "flight"
+          ]
+        },
+        "texture": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "animation": {
+          "type": "object",
+          "properties": {
+            "profile": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "profile"
+          ]
+        },
+        "sounds": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "smoke_particle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "icon",
+        "model",
+        "texture",
+        "animation"
+      ]
+    },
+    "menu": {
+      "type": "object",
+      "properties": {
+        "visible": {
+          "type": "boolean"
+        },
+        "order": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647
+        },
+        "fields": {
+          "type": "array",
+          "maxItems": 256,
+          "items": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "enum": [
+                  "enabled",
+                  "survival",
+                  "creative",
+                  "self",
+                  "affectCreative",
+                  "team",
+                  "players",
+                  "mobs",
+                  "blocks",
+                  "fire",
+                  "cooldown",
+                  "limit",
+                  "maxDamage",
+                  "minDamage",
+                  "radius",
+                  "fuse",
+                  "cook",
+                  "kill",
+                  "killRadius",
+                  "pierce",
+                  "curve",
+                  "armor",
+                  "cover",
+                  "push",
+                  "breakBlocks",
+                  "breakRadius",
+                  "selfFrag",
+                  "creativeFrag",
+                  "smokeFuse",
+                  "smokeCook",
+                  "early",
+                  "smokeRadius",
+                  "smokeLife",
+                  "grow",
+                  "fade",
+                  "density",
+                  "tint",
+                  "aiCover",
+                  "selfSmoke",
+                  "creativeSmoke",
+                  "flashFuse",
+                  "flashCook",
+                  "flashRadius",
+                  "blind",
+                  "ringing",
+                  "back",
+                  "distance",
+                  "facing",
+                  "walls",
+                  "selfFlash",
+                  "creativeFlash",
+                  "impact",
+                  "burnRadius",
+                  "splashUp",
+                  "flowDown",
+                  "wallFire",
+                  "drip",
+                  "bottlePush",
+                  "burnLife",
+                  "burnDamage",
+                  "interval",
+                  "ignitePlayer",
+                  "igniteMob",
+                  "afterburn",
+                  "igniteBlocks",
+                  "destroy",
+                  "water",
+                  "selfBottle",
+                  "creativeBottle",
+                  "unlimited",
+                  "noCooldown",
+                  "trail",
+                  "range",
+                  "testShield",
+                  "numbers"
+                ]
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "control": {
+                "type": "string",
+                "enum": [
+                  "toggle",
+                  "slider",
+                  "number",
+                  "choice"
+                ]
+              },
+              "min": {
+                "type": "number"
+              },
+              "max": {
+                "type": "number"
+              },
+              "step": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "key",
+              "label",
+              "control",
+              "min",
+              "max",
+              "step"
+            ]
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "visible",
+        "order",
+        "fields"
+      ]
+    },
+    "sounds": {
+      "type": "object",
+      "maxProperties": 128,
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 256
+      }
+    },
+    "smoke_particle": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    }
+  }
+}

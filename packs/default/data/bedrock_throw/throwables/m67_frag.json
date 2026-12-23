@@ -1,0 +1,46 @@
+{
+  "id": "bedrock_throw:m67_frag",
+  "name": "M67 破片手榴弹",
+  "kind": "frag",
+  "item": {
+    "max_stack_size": 8,
+    "creative_group": "equipment"
+  },
+  "rules": {
+    "maxDamage": 30.0,
+    "minDamage": 2.0,
+    "radius": 8.0,
+    "fuse": 3.5,
+    "cook": 1.0,
+    "kill": 1.0,
+    "killRadius": 2.0,
+    "pierce": 1.0,
+    "curve": 0.0,
+    "armor": 1.0,
+    "cover": 1.0,
+    "push": 0.0,
+    "breakBlocks": 0.0,
+    "breakRadius": 3.0,
+    "selfFrag": 1.0,
+    "creativeFrag": 1.0
+  },
+  "physics": {
+    "gravity": 0.045,
+    "drag": 0.0,
+    "bounce": 0.45,
+    "friction": 0.25,
+    "speed": 1.0
+  },
+  "trigger": "timer",
+  "effects": {
+    "damage": true,
+    "explosion": true,
+    "knockback": true,
+    "particle": true,
+    "sound": true
+  },
+  "display": "bedrock_throw:m67_frag",
+  "menu": {
+    "order": 0
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "target": "test:blue_smoke",
+  "replace": {
+    "display.icon": "resource_override:icon/blue_alt",
+    "display.texture": "resource_override:entity/blue_alt"
+  }
+}

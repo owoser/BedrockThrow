@@ -1,0 +1,18 @@
+{
+  "format_version": 1,
+  "id": "resource_override",
+  "name": "蓝色烟雾弹资源覆盖",
+  "version": "1.0.0",
+  "authors": [
+    "BedrockThrow"
+  ],
+  "description": "资源覆盖示例：只替换图标与实体贴图。",
+  "type": "resource",
+  "requires": {
+    "bedrock_throw": ">=0.3.0 <0.4.0"
+  },
+  "dependencies": {
+    "default": "^1.0.0",
+    "test": "^1.0.0"
+  }
+}

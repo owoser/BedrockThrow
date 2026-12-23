@@ -1,0 +1,17 @@
+{
+  "format_version": 1,
+  "id": "test",
+  "name": "蓝色烟雾弹",
+  "version": "1.0.0",
+  "authors": [
+    "BedrockThrow"
+  ],
+  "description": "可直接复制到 packs/test 的蓝色烟雾弹内容包。",
+  "type": "content",
+  "requires": {
+    "bedrock_throw": ">=0.3.0 <0.4.0"
+  },
+  "dependencies": {
+    "default": "^1.0.0"
+  }
+}

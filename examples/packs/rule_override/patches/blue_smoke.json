@@ -1,0 +1,10 @@
+{
+  "target": "test:blue_smoke",
+  "replace": {
+    "rules.smokeRadius": 4,
+    "rules.smokeLife": 14,
+    "rules.smokeFuse": 1.25,
+    "effects.smoke.radius": 4,
+    "effects.smoke.duration": 14
+  }
+}

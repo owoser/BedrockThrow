@@ -1,0 +1,12 @@
+{
+  "id": "bedrock_throw:molotov",
+  "icon": "bedrock_throw:icon/molotov",
+  "model": {
+    "held": "bedrock_throw:molotov",
+    "flight": "bedrock_throw:molotov_flight"
+  },
+  "texture": "bedrock_throw:entity/molotov",
+  "animation": {
+    "profile": "bedrock_throw:bottle"
+  }
+}

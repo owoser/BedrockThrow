@@ -1,0 +1,6 @@
+{
+  "id": "test:blue_smoke",
+  "extends": "bedrock_throw:m18_smoke",
+  "icon": "test:icon/blue_smoke",
+  "texture": "test:entity/blue_smoke"
+}

@@ -1,0 +1,45 @@
+{
+  "id": "test:blue_smoke",
+  "extends": "bedrock_throw:m18_smoke",
+  "name": "蓝色烟雾弹",
+  "kind": "smoke",
+  "item": {
+    "max_stack_size": 8,
+    "creative_group": "equipment"
+  },
+  "rules": {
+    "smokeRadius": 6,
+    "smokeLife": 18
+  },
+  "physics": {
+    "gravity": 0.045,
+    "drag": 0.0,
+    "bounce": 0.2175,
+    "friction": 0.25,
+    "speed": 1.0
+  },
+  "trigger": "impact",
+  "effects": {
+    "smoke": {
+      "radius": 6,
+      "duration": 18,
+      "color": "#438AFF"
+    },
+    "particle": true,
+    "sound": true
+  },
+  "display": "test:blue_smoke",
+  "menu": {
+    "order": 10,
+    "fields": [
+      {
+        "path": "effects.smoke.radius",
+        "label": "半径",
+        "control": "slider",
+        "min": 1,
+        "max": 12,
+        "step": 0.5
+      }
+    ]
+  }
+}

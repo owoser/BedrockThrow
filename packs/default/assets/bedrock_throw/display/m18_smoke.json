@@ -1,0 +1,12 @@
+{
+  "id": "bedrock_throw:m18_smoke",
+  "icon": "bedrock_throw:icon/m18_smoke",
+  "model": {
+    "held": "bedrock_throw:m18_smoke",
+    "flight": "bedrock_throw:m18_flight"
+  },
+  "texture": "bedrock_throw:entity/m18_smoke",
+  "animation": {
+    "profile": "bedrock_throw:smoke"
+  }
+}

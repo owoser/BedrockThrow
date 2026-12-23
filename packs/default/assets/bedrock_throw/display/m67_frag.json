@@ -1,0 +1,12 @@
+{
+  "id": "bedrock_throw:m67_frag",
+  "icon": "bedrock_throw:icon/m67_frag",
+  "model": {
+    "held": "bedrock_throw:m67_frag",
+    "flight": "bedrock_throw:m67_flight"
+  },
+  "texture": "bedrock_throw:entity/m67_frag",
+  "animation": {
+    "profile": "bedrock_throw:frag"
+  }
+}
