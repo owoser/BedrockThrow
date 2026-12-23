@@ -208,3 +208,19 @@ ZIP 包会被安全展开；拒绝越界路径与危险条目。绝对路径、�
 ## 示例包 `test` 与脚手架
 
 仓库 `examples/packs/test` 是完整的钴蓝烟雾弹示例：自制图标和实体贴图、固定 `#438AFF` 烟雾粒子，以及 `bedrock_throw:m18_smoke + minecraft:blue_dye` 合成 `test:blue_smoke` 的配方。`btpack.exe create` 生成的是复用 M18 官方贴图的骨架，不含这两张 PNG 和配方。可复制资源替换格式见[资源替换完整示例](/development/resources)。
+
+## 燃烧瓶的移动光与吹灭声
+
+在继承 `bedrock_throw:molotov` 的物品定义中可以覆盖以下片段。数值是 0–15 的整数。
+
+```json
+{
+  "effects": {
+    "light": { "low": 10, "level": 15, "flight": 15 }
+  }
+}
+```
+
+- `low` 从打火机出火开始生效，`level` 用于瓶口点燃后，`flight` 用于飞行。设 `"light": false` 关闭移动光。修改亮度后重编包并重新进世界验证。
+- 显示时钟达到 0.25 和 0.365 时分别进入两档。收回动画进度到 0.59 时熄灯。客户端按当前维度合并临时光源，同格取较亮者，不会在服务端放置光源。地面火区沿用火焰表现页的亮度设置。
+- 在显示定义的 `sounds` 添加 `blow` 即可覆盖收回时的真人吹气声。它与打火机 `strike`、火星 `spark` 和地面熄火 `out` 分开。音频文件与路径规则见 [自定义资源](../development/resources.md)。
