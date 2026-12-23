@@ -336,6 +336,10 @@ std::vector<PackState> packStates(pack::Catalog const& catalog, PackConfig const
         auto id = item.pack.empty() ? std::string("default") : item.pack;
         add(id, id == "default" ? "官方默认包" : id, {}, {}, {});
     }
+    // A disabled pack is intentionally absent from the compiled catalog.
+    // Keep its switch accessible across restarts, including ZIP sources.
+    for (auto const& id : config.disabled) add(id, id, {}, "本机配置记录 · 未加载", {});
+    for (auto const& id : config.order) add(id, id, {}, "本机配置记录 · 未加载", {});
     return result;
 }
 } // namespace bt::ui

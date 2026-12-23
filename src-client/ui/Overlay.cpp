@@ -435,7 +435,7 @@ struct Window {
     }
     void togglePack(int index) {
         loadPackConfig();
-        auto packs = ui::packStates(*catalog, packConfig);
+        auto packs = ui::packStates(*pack::authority(), packConfig);
         if (index < 0 || index >= int(packs.size())) return;
         auto const& p = packs[size_t(index)];
         if (p.id == "default") {
@@ -451,7 +451,7 @@ struct Window {
         }
         restartNeeded = true;
         loadPackConfig();
-        status = enabled ? "已启用，下次进入世界或重启后生效" : "已停用，下次进入世界或重启后生效";
+        status = enabled ? "已启用，重启客户端后生效" : "已停用，重启客户端后生效";
     }
     void rescanPacks() {
         bool scheduled = host::rescan();
@@ -462,7 +462,7 @@ struct Window {
         restartNeeded = true;
         loadPackConfig();
         catalogDirty = true;
-        status = "已安排重新扫描，下次进入世界或重启后生效";
+        status = "已安排重新扫描，重启客户端后生效";
     }
 };
 Window win;
@@ -703,7 +703,7 @@ void click(bool right) {
             return;
         }
         win.loadPackConfig();
-        auto packs = ui::packStates(*win.catalog, win.packConfig);
+        auto packs = ui::packStates(*pack::authority(), win.packConfig);
         for (int i = 0; i < packVisibleRows() && i + win.packScroll < int(packs.size()); ++i) {
             float y = packListFirst() + i * packRowHeight();
             if (win.hit(contentX, y + 3, contentW, packRowHeight() - 6)) {
@@ -1154,13 +1154,14 @@ struct Canvas {
         win.syncCatalog();
         if (!win.packLoaded) win.loadPackConfig();
         chip(contentX, 104, 150, "重新扫描包目录", false, 24);
+        auto localPacks = pack::authority();
         auto note = win.restartNeeded
-                        ? "已更改包配置，下次世界或重启后生效"
-                        : (win.catalog && !win.catalog->warnings.empty()
-                               ? fmt::format("本机操作 · 编译警告 {} 条", win.catalog->warnings.size())
-                               : "本机操作 · 不修改世界包");
+                        ? "已更改包配置，重启客户端后生效"
+                        : (!localPacks->warnings.empty()
+                               ? fmt::format("本机操作 · 编译警告 {} 条", localPacks->warnings.size())
+                               : "仅本机 · 重启客户端后生效");
         text(contentX + 160, 110, contentW - 160, note, win.restartNeeded ? orange : muted, .8f);
-        auto packs = ui::packStates(*win.catalog, win.packConfig);
+        auto packs = ui::packStates(*pack::authority(), win.packConfig);
         win.packScroll = std::clamp(win.packScroll, 0, std::max(0, int(packs.size()) - packVisibleRows()));
         if (packs.empty()) {
             box(contentX, packListFirst(), contentW, 150, base);
@@ -1490,7 +1491,7 @@ bool mouse(ll::event::MouseInputEvent& e) {
                                         std::max(0, int(win.nav.size()) - int(navRows)));
         } else if (win.page == Page::Packs) {
             win.loadPackConfig();
-            auto packs = ui::packStates(*win.catalog, win.packConfig);
+            auto packs = ui::packStates(*pack::authority(), win.packConfig);
             win.packScroll = std::clamp(win.packScroll + (e.buttonData() > 0 ? -1 : 1), 0,
                                         std::max(0, int(packs.size()) - packVisibleRows()));
         } else if (win.finish()) {

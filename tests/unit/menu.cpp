@@ -187,6 +187,11 @@ int main() {
     std::map<std::string, bool> enabled;
     for (auto const& state : states) enabled.emplace(state.id, state.enabled);
     assert(enabled.at("default") && !enabled.at("test"));
+    auto restored = packStates({}, config);
+    assert(restored.size() == 2 && restored.front().id == "test" && !restored.front().enabled);
+    config.disabled.clear();
+    restored = packStates({}, config);
+    assert(restored.size() == 2 && restored.back().id == "test" && restored.back().enabled);
     config.disabled = {"default"};
     states = packStates(catalog, config);
     enabled.clear();
