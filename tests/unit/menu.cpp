@@ -84,6 +84,41 @@ int main() {
     assert(hasSmokeLife);
     assert(defaultValue(smoke, smokeFields[0]) == 6);
 
+    // A generated smoke particle owns the real color. The tint rule remains
+    // visible for compatibility, but the UI model locks it and reports the
+    // declared custom color instead of a selectable white preset.
+    smoke.smokeParticle = "test:blue_smoke_smoke";
+    smoke.effects = nlohmann::json{{"smoke", nlohmann::json{{"color", " #438AFF "}}}};
+    auto colorStatus = smokeColorStatus(smoke);
+    assert(colorStatus.particle && colorStatus.custom && colorStatus.value == "#438AFF");
+    assert(lockedField(smoke, rule::tint));
+    assert(!lockedField(smoke, rule::smokeRadius));
+    assert(std::any_of(smokeFields.begin(), smokeFields.end(),
+                       [](auto const& field) { return field.key == rule::tint; }));
+    auto fixedParticle = smoke;
+    fixedParticle.effects = nlohmann::json::object();
+    colorStatus = smokeColorStatus(fixedParticle);
+    assert(colorStatus.particle && !colorStatus.custom && colorStatus.value.empty());
+    assert(lockedField(fixedParticle, rule::tint));
+    auto noParticle = smoke;
+    noParticle.smokeParticle.clear();
+    colorStatus = smokeColorStatus(noParticle);
+    assert(!colorStatus.particle && !colorStatus.custom);
+    assert(!lockedField(noParticle, rule::tint));
+
+    // Read-only authority pages disable rule reset/save while local preference
+    // and tool pages stay usable; conflicts keep reload but block save.
+    auto readonlyRule = actionAvailability(true, false, false, false);
+    assert(!readonlyRule.reset && !readonlyRule.save);
+    auto writableRule = actionAvailability(true, false, true, false);
+    assert(writableRule.reset && writableRule.save);
+    auto localOnly = actionAvailability(false, true, false, false);
+    assert(localOnly.reset && localOnly.save);
+    auto toolPage = actionAvailability(false, false, false, false);
+    assert(toolPage.reset && !toolPage.save);
+    auto conflicted = actionAvailability(true, false, true, true);
+    assert(conflicted.reset && !conflicted.save);
+
     // Control aliases, toggle stepping and numeric parsing all stay in the
     // production model rather than being duplicated by Overlay.cpp.
     auto toggle = smokeFields[0];
@@ -160,5 +195,5 @@ int main() {
     assert(!parsePackConfig("[1,2,3]", config));
     assert(!parsePackConfig("{bad", config));
 
-    std::puts("PASS: MenuModel production-header navigation, grouping, search, editors, controls, parsing and pack state");
+    std::puts("PASS: MenuModel production-header navigation, grouping, search, editors, controls, smoke lock, readonly actions, parsing and pack state");
 }

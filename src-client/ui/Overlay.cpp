@@ -174,6 +174,12 @@ struct Window {
     bool hit(float a, float b, float w, float h) const { return x >= a && x < a + w && y >= b && y < b + h; }
     bool writable() const { return state.permissions & CanWrite; }
     bool debug() const { return state.permissions & Creative; }
+    bool localPage() const { return page == Page::Local || page == Page::Fire || page == Page::Audio; }
+    bool rulePage() const {
+        return page == Page::General || page == Page::Debug || page == Page::Item || page == Page::Presets;
+    }
+    bool canResetAction() const { return ui::actionAvailability(rulePage(), localPage(), writable(), conflict).reset; }
+    bool canSaveAction() const { return ui::actionAvailability(rulePage(), localPage(), writable(), conflict).save; }
 
     pack::Item const* findItem(std::string_view id) const {
         if (!catalog || id.empty()) return nullptr;
@@ -288,7 +294,14 @@ struct Window {
             if (auto item = currentItem()) return ui::defaultValue(*item, field);
         return field.initial;
     }
-    void resetField(ui::EditorField const& field) { set(field.key, defaultValue(field)); }
+    void resetField(ui::EditorField const& field) {
+        if (page == Page::Item)
+            if (auto item = currentItem(); item && ui::lockedField(*item, field.key)) {
+                status = "烟色由粒子资源定义，不能在此修改";
+                return;
+            }
+        set(field.key, defaultValue(field));
+    }
     void resetScope() {
         auto scopeId = scope();
         if (scopeId.empty()) return;
@@ -310,7 +323,8 @@ struct Window {
         } else if (page == Page::Item) {
             if (auto item = currentItem()) {
                 auto& d = draftFor(selectedId);
-                for (auto const& f : fieldsHere()) d[f.key] = ui::defaultValue(*item, f);
+                for (auto const& f : fieldsHere())
+                    if (!ui::lockedField(*item, f.key)) d[f.key] = ui::defaultValue(*item, f);
                 recalcDirty(selectedId);
             }
         } else if (page == Page::Presets) {
@@ -360,6 +374,8 @@ struct Window {
         auto list = fieldsHere();
         auto found = std::find_if(list.begin(), list.end(), [&](auto const& f) { return int(f.key) == keyId; });
         if (found == list.end() || x < sliderX - 6) return;
+        if (page == Page::Item)
+            if (auto item = currentItem(); item && ui::lockedField(*item, found->key)) return;
         float t = std::clamp((x - sliderX) / sliderW, 0.f, 1.f);
         float value = found->lo + std::round(t * (found->hi - found->lo) / found->step) * found->step;
         set(found->key, std::clamp(value, found->lo, found->hi));
@@ -513,7 +529,12 @@ bool writeLocal() {
     return true;
 }
 void save() {
-    if (win.conflict) {
+    if (!win.canSaveAction()) {
+        if (win.rulePage() && !win.writable()) win.status = "当前为只读权限";
+        else if (win.conflict) win.status = "配置已更新，请先点击重新加载";
+        return;
+    }
+    if (win.rulePage() && win.conflict) {
         win.status = "配置已更新，请先点击重新加载";
         return;
     }
@@ -521,8 +542,12 @@ void save() {
     win.searchFocus = false;
     bool localChanged = win.prefs != controls->load() || win.levels != audio::current();
     auto scopeId = win.scope();
-    bool rulesDirty = win.dirty(scopeId);
-    if (rulesDirty && win.writable()) {
+    bool rulesDirty = win.rulePage() && win.dirty(scopeId);
+    if (rulesDirty) {
+        if (!win.writable()) {
+            win.status = "只读权限，无法保存规则修改";
+            return;
+        }
         auto const& draft = win.draftFor(scopeId);
         if (auto why = draft.error()) {
             win.status = why;
@@ -532,12 +557,9 @@ void save() {
         send(EditOp::Apply, scopeId, win.page == Page::Item);
         return;
     }
-    if (rulesDirty && !win.writable()) {
-        win.status = "只读权限，无法保存规则修改";
-        return;
-    }
     if (!writeLocal()) return;
-    win.status = localChanged ? "本机设置已保存" : "没有待保存的修改";
+    if (win.localPage()) win.status = localChanged ? "本机设置已保存" : "没有需要保存的本机修改";
+    else win.status = "没有待保存的修改";
 }
 void click(bool right) {
     if (!win.finish()) return;
@@ -547,6 +569,10 @@ void click(bool right) {
     }
     if (win.sent) return;
     if (win.hit(contentX, H - 32, 132, 24)) {
+        if (!win.canResetAction()) {
+            win.status = "当前为只读权限";
+            return;
+        }
         if (win.conflict) {
             win.reloadCurrentFromServer();
             win.status = "已重新加载";
@@ -569,7 +595,7 @@ void click(bool right) {
         return;
     }
     if (win.hit(W - 120, H - 32, 108, 24)) {
-        save();
+        if (win.canSaveAction()) save();
         return;
     }
     if (win.hit(10, 42, 198, 24)) {
@@ -633,7 +659,6 @@ void click(bool right) {
         return;
     }
     if (win.page == Page::Fire) {
-        if (!win.writable() || win.conflict) return;
         for (int i = 0; i < 9; ++i) {
             float y = first + i * row;
             if (!win.hit(contentX, y, contentW, row - 1)) continue;
@@ -734,6 +759,11 @@ void click(bool right) {
         float y = first + row * i;
         if (!win.hit(contentX, y, contentW, row - 1)) continue;
         win.status.clear();
+        if (win.page == Page::Item)
+            if (auto item = win.currentItem(); item && ui::lockedField(*item, f.key)) {
+                win.status = "烟色由粒子资源定义，不能在此修改";
+                return;
+            }
         if (right || win.x >= resetX) {
             win.resetField(f);
             return;
@@ -814,14 +844,17 @@ std::string pageTitle() {
 }
 std::string pageHint() {
     switch (win.page) {
-    case Page::General: return "管理物品消耗、作用对象和世界保护";
-    case Page::Debug: return "仅对当前有权限的创造玩家生效";
+    case Page::General:
+        return win.writable() ? "管理物品消耗、作用对象和世界保护" : "只读视图 · 当前连接不能修改世界规则";
+    case Page::Debug:
+        return win.writable() ? "仅对当前有权限的创造玩家生效" : "只读视图 · 当前连接不能修改测试选项";
     case Page::Local: return "仅保存在本机，不改变世界规则";
     case Page::Presets: return "载入预设后继续调整，保存后生效";
     case Page::Fire: return "仅本机生效 · 点击调整，右键恢复默认";
     case Page::Audio: return "仅本机生效 · 拖动调音量，右键恢复默认";
     case Page::Packs: return "管理本机包目录、启用状态与重新扫描";
-    case Page::Item: return "由注册表生成 · 修改只写入当前投掷物";
+    case Page::Item:
+        return win.writable() ? "由注册表生成 · 修改只写入当前投掷物" : "只读视图 · 当前连接不能修改此投掷物";
     case Page::Extra: return "附属通过客户端 SDK 注册的扩展菜单";
     }
     return {};
@@ -851,6 +884,26 @@ std::string displayValue(ui::EditorField const& field, float v) {
     }
     return ui::formatNumber(v);
 }
+int hexDigit(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+bool parseHexColor(std::string_view text, int& output) {
+    if (text.size() != 4 && text.size() != 5 && text.size() != 7 && text.size() != 9) return false;
+    if (text[0] != '#') return false;
+    for (size_t i = 1; i < text.size(); ++i)
+        if (hexDigit(text[i]) < 0) return false;
+    auto pair = [&](size_t at) { return hexDigit(text[at]) * 16 + hexDigit(text[at + 1]); };
+    if (text.size() == 4 || text.size() == 5) {
+        int r = hexDigit(text[1]), g = hexDigit(text[2]), b = hexDigit(text[3]);
+        output = (r * 17 << 16) | (g * 17 << 8) | (b * 17);
+    } else {
+        output = (pair(1) << 16) | (pair(3) << 8) | pair(5);
+    }
+    return true;
+}
 
 struct Canvas {
     MinecraftUIRenderContext& ctx;
@@ -869,14 +922,15 @@ struct Canvas {
         CaretMeasureData caret{-1, false};
         ctx.drawText(font, rect(x, y, w, 15 * size), std::move(str), rgb(c), 1.f, align, measure, caret);
     }
-    void chip(float x, float y, float w, std::string label, bool primary = false, float h = 22) {
-        bool over = win.hit(x, y, w, h);
-        box(x, y, w, h, primary ? (over ? 0xa0f8db : accent) : (over ? hover : edge));
-        text(x, y + (h - 12) * .5f, w, std::move(label), primary ? base : ink, .92f, true);
+    void chip(float x, float y, float w, std::string label, bool primary = false, float h = 22, bool enabled = true) {
+        bool over = enabled && win.hit(x, y, w, h);
+        int fill = !enabled ? 0x18232d : primary ? (over ? 0xa0f8db : accent) : (over ? hover : edge);
+        box(x, y, w, h, fill);
+        text(x, y + (h - 12) * .5f, w, std::move(label), !enabled ? muted : primary ? base : ink, .92f, true);
     }
-    void toggle(float x, float y, bool on) {
-        box(x, y + 2, 30, 12, on ? accent : edge);
-        box(on ? x + 20 : x + 2, y + 4, 8, 8, on ? base : muted);
+    void toggle(float x, float y, bool on, bool enabled = true) {
+        box(x, y + 2, 30, 12, on ? (enabled ? accent : 0x365e57) : edge);
+        box(on ? x + 20 : x + 2, y + 4, 8, 8, on ? (enabled ? base : 0xa8c1bb) : muted);
     }
     void icon(std::string const& id, float x, float y, float side) {
         flush();
@@ -973,34 +1027,51 @@ struct Canvas {
         auto scopeId = win.scope();
         auto const& pristine = win.baseFor(scopeId);
         auto draftIt = win.drafts.find(scopeId);
+        auto* item = win.page == Page::Item ? win.currentItem() : nullptr;
+        auto colorStatus = item ? ui::smokeColorStatus(*item) : ui::SmokeColorStatus{};
+        bool pageEditable = win.writable() && !win.conflict;
         for (int i = 0; i < int(rows) && i + win.scroll < int(list.size()); ++i) {
             auto const& f = list[size_t(i + win.scroll)];
             float v = draftIt == win.drafts.end() ? pristine[f.key] : draftIt->second[f.key];
             bool changed = !sameNumber(v, pristine[f.key]);
+            bool locked = item && ui::lockedField(*item, f.key);
+            bool interactive = pageEditable && !locked;
+            bool customColor = locked && f.key == tint && colorStatus.particle;
+            std::string valueText = displayValue(f, v);
+            if (customColor)
+                valueText = colorStatus.custom ? fmt::format("自定义色 {}", colorStatus.value) : "粒子定义色";
             float y = first + i * row;
-            bool over = win.hit(contentX, y, contentW, row - 1);
+            bool over = interactive && win.hit(contentX, y, contentW, row - 1);
             box(contentX, y, contentW, row - 1, over ? hover : i % 2 ? 0x192531 : 0x1c2a37);
             text(contentX + 8, y + 6, 176, fitted(f.label, 12), changed ? orange : ink, .9f);
+            int stateColor = interactive ? accent : muted;
             if (f.toggle()) {
-                text(588, y + 6, 36, v >= .5f ? "开" : "关", v >= .5f ? accent : muted, .87f, true);
-                toggle(630, y + 4, v >= .5f);
+                text(588, y + 6, 36, v >= .5f ? "开" : "关", v >= .5f ? stateColor : muted, .87f, true);
+                toggle(630, y + 4, v >= .5f, interactive);
             } else if (f.choice()) {
-                box(sliderX, y + 3, 184, 16, 0x111a24);
-                text(sliderX, y + 6, 184, fmt::format("<   {}   >", displayValue(f, v)), accent, .91f, true);
+                box(sliderX, y + 3, 184, 16, interactive ? 0x111a24 : base);
+                if (interactive)
+                    text(sliderX, y + 6, 184, fmt::format("<   {}   >", valueText), accent, .91f, true);
+                else {
+                    int swatch = 0;
+                    if (customColor && colorStatus.custom && parseHexColor(colorStatus.value, swatch))
+                        box(sliderX + 24, y + 6, 10, 10, swatch);
+                    text(sliderX, y + 6, 184, valueText, customColor ? accent : muted, customColor ? .86f : .89f, true);
+                }
             } else if (f.kind == ui::Control::Number) {
                 box(sliderX, y + 3, 184, 16, win.editing == int(f.key) ? 0x315647 : base);
-                auto label = win.editing == int(f.key) ? win.buffer + "_" : displayValue(f, v);
-                text(sliderX, y + 6, 184, label, accent, .92f, true);
+                auto label = win.editing == int(f.key) ? win.buffer + "_" : valueText;
+                text(sliderX, y + 6, 184, label, stateColor, .92f, true);
             } else {
                 float t = std::clamp((v - f.lo) / std::max(1e-6f, f.hi - f.lo), 0.f, 1.f);
                 box(sliderX, y + 11, sliderW, 2, edge);
-                box(sliderX, y + 11, sliderW * t, 2, accent);
-                box(sliderX + sliderW * t - 2, y + 7, 4, 10, win.dragField == int(f.key) ? orange : ink);
+                box(sliderX, y + 11, sliderW * t, 2, interactive ? accent : 0x476c67);
+                if (interactive) box(sliderX + sliderW * t - 2, y + 7, 4, 10, win.dragField == int(f.key) ? orange : ink);
                 box(valueX, y + 3, valueW, 16, win.editing == int(f.key) ? 0x315647 : base);
-                auto label = win.editing == int(f.key) ? win.buffer + "_" : displayValue(f, v);
-                text(valueX, y + 6, valueW, label, accent, .9f, true);
+                auto label = win.editing == int(f.key) ? win.buffer + "_" : valueText;
+                text(valueX, y + 6, valueW, label, stateColor, .9f, true);
             }
-            text(resetX, y + 6, 28, "R", over ? accent : muted, .82f, true);
+            if (interactive) text(resetX, y + 6, 28, "R", over ? accent : muted, .82f, true);
         }
         if (list.size() > rows) {
             float h = row * rows;
@@ -1134,35 +1205,53 @@ struct Canvas {
     }
     void drawFooter() {
         bool localDirty = win.prefs != controls->load() || win.levels != audio::current();
+        bool canReset = win.canResetAction();
+        bool canSave = win.canSaveAction();
         std::string resetLabel = win.conflict              ? "重新加载"
                                  : win.page == Page::Packs     ? "重新扫描"
                                  : win.page == Page::Extra     ? "返回通用"
                                  : win.page == Page::Presets   ? "恢复默认规则"
                                  : win.page == Page::Item      ? "重置本物品"
                                                                : "重置本页";
-        chip(contentX, H - 32, 132, resetLabel);
+        std::string saveLabel = win.conflict                    ? "请先重新加载"
+                                : win.rulePage() && !win.writable() ? "只读模式"
+                                : win.page == Page::Packs           ? "仅本机操作"
+                                : win.page == Page::Extra           ? "无保存项"
+                                                                    : "应用并保存";
+        chip(contentX, H - 32, 132, resetLabel, false, 22, canReset);
         chip(W - 206, H - 32, 78, "关闭");
-        chip(W - 120, H - 32, 108, "应用并保存", true, 24);
+        chip(W - 120, H - 32, 108, saveLabel, canSave, 24, canSave);
         auto scopeId = win.scope();
-        bool changed = win.dirty(scopeId);
+        bool changed = win.rulePage() && win.dirty(scopeId);
         std::string status = win.status;
         int color = orange;
         if (status.empty()) {
             if (win.conflict) {
                 status = "存在冲突，先重新加载";
                 color = bad;
+            } else if (win.rulePage() && !win.writable()) {
+                status = "只读模式 · 仅可查看";
+                color = muted;
             } else if (changed) {
                 status = win.page == Page::Item ? "本物品有未保存修改" : "有未保存的修改";
             } else if (localDirty) {
                 status = "本机设置未保存";
+            } else if (win.page == Page::Packs) {
+                status = "本机包操作即时写入配置";
+                color = muted;
+            } else if (win.page == Page::Extra) {
+                status = "由附属模组提供";
+                color = muted;
+            } else if (win.localPage()) {
+                status = "点击或拖动调整 · 右键重置";
+                color = muted;
             } else {
                 status = "滚轮翻页 · 右键重置";
                 color = muted;
             }
         }
         text(contentX + 139, H - 26, 139, fitted(status, 21), color, .77f, true);
-    }
-    void draw() {
+    }    void draw() {
         drawShell();
         drawSidebar();
         switch (win.page) {

@@ -42,12 +42,24 @@ struct PackConfig {
     std::vector<std::string> disabled, order;
     bool valid = false;
 };
+struct SmokeColorStatus {
+    bool particle = false;
+    bool custom = false;
+    std::string value;
+};
+struct ActionAvailability {
+    bool reset = false;
+    bool save = false;
+};
 std::string trim(std::string_view text);
 std::string lowerAscii(std::string_view text);
 bool keyFromName(std::string_view name, rule::Key& key);
 std::string_view kindName(Kind kind);
 std::vector<EditorField> editorFields(pack::Item const& item);
 float defaultValue(pack::Item const& item, EditorField const& field);
+SmokeColorStatus smokeColorStatus(pack::Item const& item);
+bool lockedField(pack::Item const& item, rule::Key key);
+ActionAvailability actionAvailability(bool rulePage, bool localPage, bool writable, bool conflict);
 bool parseNumber(EditorField const& field, std::string_view text, float& value);
 std::string formatNumber(float value);
 float stepValue(EditorField const& field, float value, int direction);

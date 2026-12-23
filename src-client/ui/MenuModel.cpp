@@ -147,6 +147,27 @@ float defaultValue(pack::Item const& item, EditorField const& field) {
     return field.initial;
 }
 
+SmokeColorStatus smokeColorStatus(pack::Item const& item) {
+    SmokeColorStatus result;
+    result.particle = !trim(item.smokeParticle).empty();
+    if (!result.particle || !item.effects.is_object()) return result;
+    auto smoke = item.effects.find("smoke");
+    if (smoke == item.effects.end() || !smoke->is_object()) return result;
+    auto color = smoke->find("color");
+    if (color == smoke->end() || !color->is_string()) return result;
+    result.value = trim(color->get<std::string>());
+    result.custom = !result.value.empty();
+    return result;
+}
+
+bool lockedField(pack::Item const& item, rule::Key key) {
+    return key == rule::tint && smokeColorStatus(item).particle;
+}
+
+ActionAvailability actionAvailability(bool rulePage, bool localPage, bool writable, bool conflict) {
+    return {conflict || !rulePage || writable, localPage || (rulePage && writable && !conflict)};
+}
+
 bool parseNumber(EditorField const& field, std::string_view text, float& value) {
     auto s = trim(text);
     if (s.empty()) return false;
