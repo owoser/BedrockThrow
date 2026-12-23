@@ -265,7 +265,7 @@ struct Flight {
 };
 struct User {
     uint32_t last = 0;
-    bool showHud = true;
+    unsigned hudMode = 0;
     Tick next = 0;
     std::optional<Held> held;
 };
@@ -299,7 +299,6 @@ void handle(User& user, Player& p, TimedInput const& cmd, Tick tick) {
     if (input.op == Op::Begin) {
         if (input.action <= user.last) return;
         user.last = input.action;
-        user.showHud = input.held != 1;
         auto const& stack = p.getSelectedItem();
         auto catalog = pack::authority();
         auto const* def = catalog && !stack.isNull() ? pack::find(*catalog, stack.getTypeName()) : nullptr;
@@ -316,6 +315,7 @@ void handle(User& user, Player& p, TimedInput const& cmd, Tick tick) {
         held.action.start = tick;
         held.action.pressMs = cmd.received;
         held.item = effects::Payload{*def, effectiveRules(global, *def), p.getOrCreateUniqueID(), testing, false};
+        user.hudMode = input.held;
         held.id = input.action;
         held.slot = input.slot;
         held.dimension = int(p.getDimensionId());
@@ -337,7 +337,7 @@ void handle(User& user, Player& p, TimedInput const& cmd, Tick tick) {
         h.direction = p.getViewVector(1.f);
         h.nextPose = 0;
     } else if (input.op == Op::Cancel && !h.action.released) {
-        if (h.visible) hud(p, "");
+        if (h.visible && user.hudMode != transparentHud) hud(p, "");
         h.eye = p.getEyePos();
         h.present(p, tick, BottlePose::Cancel);
         drop(user);
@@ -418,7 +418,7 @@ void game::input(Player& p, uint32_t session, Tick now, std::vector<TimedInput> 
     auto& h = *user.held;
     auto& action = h.action;
     if (action.expired(now) || !h.valid(p) || (!action.deadline && now - action.start > 600)) {
-        if (h.visible) hud(p, "");
+        if (h.visible && user.hudMode != transparentHud) hud(p, "");
         if (action.expired(now)) {
             h.item.inHand = !action.released && h.valid(p);
             log().info("Throw in-hand expiry id={}", h.item.def.id);
@@ -438,17 +438,24 @@ void game::input(Player& p, uint32_t session, Tick now, std::vector<TimedInput> 
         flights.push_back(makeFlight(h.item, h.dimension, h.eye, h.direction * speed + p.getVelocity() * .35f, end));
         log().info("Throw released id={} held_ms={} flight_ticks={}", h.item.def.id, action.lockedMs,
                    flights.back().end - now);
-        if (h.visible) hud(p, "");
+        if (h.visible && user.hudMode != transparentHud) hud(p, "");
         user.next = now + (h.item.debug && h.item.rules[rule::noCooldown] ? 0 : h.item.rules.ticks(rule::cooldown));
         user.held.reset();
         return;
     }
     auto ms = action.elapsed(millis(), 65535);
-    if (user.showHud && !action.released && ms >= thresholdMs && (!h.visible || (now % 2 == 0))) {
+    if (user.hudMode != hideHud && !action.released && ms >= thresholdMs && (!h.visible || (now % 2 == 0))) {
         auto filled = static_cast<size_t>(Action::progress(ms) * 16);
-        std::string line = "§e" + std::string(filled, '|') + "§8" + std::string(16 - filled, '|');
-        if (action.deadline) line += fmt::format("  §c{:.1f}s", (action.deadline - now) / 20.f);
-        hud(p, line);
+        if (user.hudMode == transparentHud) {
+            ChargeHud pkt;
+            pkt.data = {session, h.id, uint16_t(filled), uint16_t(action.deadline ? action.deadline - now : 0)};
+            pkt.sendTo(p);
+        } else {
+            // Existing clients use the native action bar.
+            std::string line = "§e" + std::string(filled, '|') + "§8" + std::string(16 - filled, '|');
+            if (action.deadline) line += fmt::format("  §c{:.1f}s", (action.deadline - now) / 20.f);
+            hud(p, line);
+        }
         h.visible = true;
     }
 }

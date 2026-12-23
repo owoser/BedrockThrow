@@ -10,6 +10,7 @@ bool enable();
 void disable();
 void receive(Settings::Data const&);
 void open(uint32_t);
+void trackCharge(uint32_t session, uint32_t action);
 void leave();
 bool capturesInput();
 bool key(ll::event::KeyInputEvent&);

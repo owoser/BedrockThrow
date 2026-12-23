@@ -16,6 +16,22 @@ struct Input {
     unsigned char slot = 0;
     Op op = Op::Begin;
 };
+// Begin.held selects the HUD transport. Other operations still carry elapsed ms.
+constexpr unsigned hideHud = 1, transparentHud = 2;
+struct ChargeHud final : ll::network::PacketBase<ChargeHud> {
+    static constexpr std::string_view CustomPacketId = "bedrock_throw:charge/" BT_VERSION;
+    static constexpr uint PacketVersion = 1;
+    static constexpr auto Side = ll::network::PacketSide::Client;
+    static constexpr bool Optional = true;
+    struct Data {
+        uint32_t session, action;
+        uint16_t filled, fuseTicksLeft;
+    } data{};
+    static_assert(sizeof(Data) == 12 && std::is_trivially_copyable_v<Data>);
+    void write(BinaryStream& out) const override { out.write(reinterpret_cast<char const*>(&data), sizeof(data)); }
+    Bedrock::Result<void> read(ReadOnlyBinaryStream& in) override { return in.read(&data, sizeof(data)); }
+};
+
 struct Request final : ll::network::PacketBase<Request> {
     static constexpr std::string_view CustomPacketId = "bedrock_throw:action/" BT_VERSION;
     static constexpr uint PacketVersion = 1;

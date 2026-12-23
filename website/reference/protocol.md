@@ -13,7 +13,12 @@
 | `SoundEvent` | S → C | 会话、维度、声音枚举、位置、音量、音高 |
 | `FireArea` | S → C | 会话、区域 ID、维度、原点、寿命、单元与 Create/Update/Snapshot/Remove |
 | `Request` | C → S | 动作输入：session、action、held、slot、Begin/Arm/Release/Cancel |
+| `ChargeHud` | S → C | 可选的蓄力分段与引信倒计时 |
 | 动作/实体同步 | S ↔ C | 动作确认、飞行生成、状态/碰撞/效果事件 |
+
+## 蓄力提示
+
+`Begin.held` 选择蓄力提示。0 沿用原版动作栏，1 关闭，2 请求透明背景。其余操作的时长语义不变。新双端通过可选通道 `bedrock_throw:charge/0.3.0` 发送 12 字节的 `ChargeHud`，依次为 `session:u32`、`action:u32`、`filled:u16`（0–16）和 `fuseTicksLeft:u16`（0 隐藏计时）。首次达到阈值后每两刻更新，客户端只绘制本次动作的分段和剩余秒数。松键、取消、退出或超过 350 毫秒未更新时隐藏。力度和引信仍由权威端计算。旧服可能仍显示原版黑底，请同步更新两端。
 
 ## 打包与长度
 

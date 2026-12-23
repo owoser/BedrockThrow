@@ -71,7 +71,21 @@ std::shared_ptr<AbstractScene> modal;
 std::vector<std::weak_ptr<AbstractScene>> outgoing;
 std::atomic<unsigned>* controls = nullptr;
 Settings::Data state{};
-ll::event::ListenerPtr render;
+ll::event::ListenerPtr render, hudRender;
+bool hooksInstalled = false;
+ChargeHud::Data charge{};
+uint64_t chargeAt = 0;
+
+struct ChargeHandler final : ll::network::PacketHandlerBase<ChargeHandler, ChargeHud, ll::network::PacketSide::Client> {
+    void handlePacket(NetworkIdentifier const&, NetEventCallback&, ll::network::PacketSide,
+                      ChargeHud const& packet) const {
+        auto const& d = packet.data;
+        std::lock_guard lock(guard);
+        if (!d.action || d.session != charge.session || d.action != charge.action || d.filled > 16) return;
+        charge = d;
+        chargeAt = millis();
+    }
+};
 
 std::shared_ptr<pack::Catalog const> emptyCatalog() {
     static auto empty = std::make_shared<pack::Catalog>();
@@ -1302,6 +1316,22 @@ struct Canvas {
         drawTooltip();
     }
 };
+void drawCharge(ll::event::AfterUIRenderEvent& e) {
+    std::lock_guard lock(guard);
+    if (!chargeAt || millis() - chargeAt > 350 || modal || win.queued) return;
+    auto& view = e.screenView();
+    auto& ctx = e.uiRenderContext();
+    if (view.getScreenName() != "hud_screen" || ctx.mClient.getTopScreenName() != "hud_screen") return;
+    auto handle = ctx.mClient.getMinecraftGame_DEPRECATED().getFontRepository()->getFontFromFontType("default");
+    auto* font = fontFor(handle);
+    if (!font) return;
+    glm::vec2 size = view.mSize;
+    std::string line = "§e" + std::string(charge.filled, '|') + "§8" + std::string(16 - charge.filled, '|');
+    if (charge.fuseTicksLeft) line += fmt::format("  §c{:.1f}s", charge.fuseTicksLeft / 20.f);
+    // Leave the hotbar item-name popup and the survival status rows clear.
+    Canvas{ctx, *font, 1.f, 0, 0}.text(0, size.y - 59, size.x, std::move(line), ink, 1.f, true);
+    ctx.flushText(0.f, std::nullopt);
+}
 void renderFrame(ll::event::BeforeUIRenderEvent& e) {
     std::lock_guard lock(guard);
     std::erase_if(outgoing, [](auto const& weak) { return weak.expired(); });
@@ -1390,24 +1420,33 @@ bool enable() {
         WorldBehind::unhook();
         return false;
     }
+    hooksInstalled = true;
     render = ll::event::EventBus::getInstance().emplaceListener<ll::event::BeforeUIRenderEvent>(renderFrame);
-    if (render) return true;
-    icons::disable();
-    ExitHost::unhook();
-    WorldBehind::unhook();
+    hudRender = ll::event::EventBus::getInstance().emplaceListener<ll::event::AfterUIRenderEvent>(drawCharge);
+    if (render && hudRender) return true;
+    disable();
     return false;
+}
+void trackCharge(uint32_t session, uint32_t action) {
+    std::lock_guard lock(guard);
+    charge = {session, action, 0, 0};
+    chargeAt = 0;
 }
 void leave() {
     std::lock_guard lock(guard);
+    trackCharge(0, 0);
     retire();
     win = {};
     state = {};
     icons::refresh();
 }
 void disable() {
-    if (render) {
-        ll::event::EventBus::getInstance().removeListener(render);
-        render.reset();
+    for (auto* listener : {&render, &hudRender}) {
+        if (*listener) ll::event::EventBus::getInstance().removeListener(*listener);
+        listener->reset();
+    }
+    if (hooksInstalled) {
+        hooksInstalled = false;
         icons::disable();
         ExitHost::unhook();
         WorldBehind::unhook();

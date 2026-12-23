@@ -489,7 +489,12 @@ class Client {
         if (op == Op::Release && heldRules[rule::numbers])
             ll::mod::NativeMod::current()->getLogger().info("BT test frames={} duration_ms={}", displayFrames,
                                                             current.held);
-        if (op == Op::Begin) current.held = (preferences.load() & 512) ? 0 : 1;
+        if (op == Op::Begin) {
+            current.held = (preferences.load() & 512) ? transparentHud : hideHud;
+            overlay::trackCharge(current.session, current.held == transparentHud ? current.action : 0);
+        } else if (op != Op::Arm) {
+            overlay::trackCharge(0, 0);
+        }
         current.op = op;
         Request pkt;
         pkt.encode(current);
