@@ -2,6 +2,8 @@
 #include "Game.h"
 #include "Effects.h"
 #include "Panel.h"
+#include "pack/Registry.h"
+#include "pack/Commands.h"
 #include "ll/api/event/server/ServerStoppingEvent.h"
 #include "ll/api/event/EventBus.h"
 #include "ll/api/event/player/PlayerJoinEvent.h"
@@ -27,9 +29,10 @@ class Server {
     ll::event::ListenerPtr join, leave, tick, stop;
     uint64_t now = 0;
     uint32_t serial = 0;
+    bool loadAttempted = false, registryReady = false;
 
     void onJoin(Player& p) {
-        if (p.getLevel().isClientSide()) return;
+        if (!registryReady || p.getLevel().isClientSide()) return;
         std::optional<Hello> greeting;
         {
             std::lock_guard lock(guard);
@@ -42,7 +45,7 @@ class Server {
     }
 
     void advance(Level& level) {
-        if (level.isClientSide()) return;
+        if (!registryReady || level.isClientSide()) return;
         panel::enter(level);
         std::vector<NetworkIdentifier> expired;
         {
@@ -129,6 +132,7 @@ class Server {
         it->second.queue.push_back({input, millis()});
     }
     void acknowledge(NetworkIdentifier const& id, Hello const& message) {
+        if (!registryReady) return;
         std::lock_guard lock(guard);
         auto it = peers.find(id);
         if (it == peers.end() || it->second.ready || !message.valid(1) || message.serial() != it->second.challenge)
@@ -137,10 +141,20 @@ class Server {
         ll::mod::NativeMod::current()->getLogger().info("BT protocol 1 client acknowledged " BT_VERSION);
     }
     bool load() {
+        if (!loadAttempted) {
+            loadAttempted = true;
+            registryReady = pack::activate();
+        }
+        if (!registryReady) {
+            ll::mod::NativeMod::current()->getLogger().error(
+                "Pack registry unavailable; refusing to enter client handshake");
+            return false;
+        }
         ll::mod::NativeMod::current()->getLogger().info("BedrockThrow server " BT_VERSION " loaded");
         return true;
     }
     bool enable() {
+        if (!registryReady) return false;
         if (!effects::installMessages()) return false;
         auto& bus = ll::event::EventBus::getInstance();
         join = bus.emplaceListener<ll::event::PlayerJoinEvent>(
@@ -157,7 +171,10 @@ class Server {
         tick = bus.emplaceListener<ll::event::ServerLevelTickEvent>(
             [this](ll::event::ServerLevelTickEvent& e) { advance(e.level()); });
         stop = bus.emplaceListener<ll::event::ServerStoppingEvent>([this](auto&) { reset(); });
-        if (join && leave && tick && stop) return true;
+        if (join && leave && tick && stop) {
+            bt::commands::setup();
+            return true;
+        }
         disable();
         return false;
     }
@@ -198,7 +215,7 @@ struct Ack final : ll::network::PacketHandlerBase<Ack, Hello, ll::network::Packe
 LL_REGISTER_MOD(bt::Server, bt::server)
 #else
 namespace bt {
-bool startIntegrated() { return server.enable(); }
+bool startIntegrated() { return server.load() && server.enable(); }
 void stopIntegrated() { server.disable(); }
 } // namespace bt
 #endif
