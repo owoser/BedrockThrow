@@ -107,7 +107,14 @@ def build():
         add('crackle',fade(take(181563,[1.6,9.1,19.2][i],.46),.035,.11),.29)
         add('fire',fade(take(181563,[4.73,12.1,25.5][i],1.53),.08,.19),.68)
         add('hiss',fade(take(211096,i*1.4,1.61),.12,.16),.45)
-        add('blow',mix((0,wind(.245,20)),(.057,wind(.205,12)*.39),(.13,tick*.08)),.42)
+        # Preserve the seeded stream for the other cues after retiring the two
+        # synthesized wind layers. Only the location recordings reach this mix.
+        rng.normal(size=int(.245*HZ)+int(.205*HZ))
+        key, start, span, rate = ((406646,1.222,.345,.96), (406647,2.187,.343,1.02),
+                                  (382667,.554,.455,1.055))[i]
+        breath = take(key,start,span,rate)
+        # Remove close-mic rumble, keep the onset and taper into the smoke.
+        add('blow',fade(breath-low(breath,315),.016,.108),.42)
     boom = take(67470,0,1.18)
     debris = mix(*[(rng.uniform(.15,.64),speed(tick,rng.uniform(.45,1.55))*rng.uniform(.03,.15)) for _ in range(9)])
     add('blast',mix((0,boom),(.01,strike(64,10,.6)*.54),(.028,speed(boom,.76)*.57),(0,debris)),.67)
@@ -185,6 +192,11 @@ def preview():
     with wave.open(str(folder/'06-lighter.wav'),'wb') as out:
         out.setparams((1,2,HZ,0,'NONE',''))
         out.writeframes((unit(demo)*24000).astype('<i2').tobytes())
+    with wave.open(str(folder/'07-blow.wav'),'wb') as out:
+        out.setparams((1,2,HZ,0,'NONE',''))
+        for suffix in ('','_2','_3'):
+            breath = decode(SOUNDS/('blow'+suffix+'.ogg'))
+            out.writeframes((np.r_[breath,np.zeros(HZ//3)]*30000).astype('<i2').tobytes())
     all_audio = []
     for group, events in groups.items():
         a = np.concatenate([np.r_[decode(SOUNDS/(name+'.ogg')),np.zeros(int(.17*HZ))] for name in events.split()])

@@ -25,7 +25,7 @@ files = set()
 for key, entry in defs.items():
     paths = entry['sounds']
     assert entry['category'] == 'player' and len(paths) in (1, 3, 4, 5)
-    if key.split('.')[-1] in {'pull','insert','toss','swing','roll','crackle','fire','slosh','jingle','hiss','open','strike','spark','ignite','close'}:
+    if key.split('.')[-1] in {'pull','insert','blow','toss','swing','roll','crackle','fire','slosh','jingle','hiss','open','strike','spark','ignite','close'}:
         assert len(paths) >= 3
     samples = set()
     for name in paths:
@@ -41,6 +41,9 @@ for key, entry in defs.items():
                                        '-i',str(p),'-f','f32le','-'])
         audio = np.frombuffer(raw, '<f4')
         assert np.isfinite(audio).all() and .01 < abs(audio).max() < 1.001, name
+        if key == 'bedrock_throw.blow':
+            assert .30 <= len(audio)/44100 <= .45
+            assert np.sqrt(np.mean(audio[-882:]**2)) < .02
         if key == 'bedrock_throw.ignite':
             assert .08 < len(audio)/44100 < .12 and np.sqrt(np.mean(audio[-880:]**2)) < .02
         if key == 'bedrock_throw.crackle':
