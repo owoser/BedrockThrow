@@ -12,3 +12,7 @@
 打开 `data/bedrock_throw/throwables/molotov.json`。在附属中继承 `bedrock_throw:molotov` 后，按需覆盖 `effects.light` 的 `low`（打火机 10）、`level`（瓶口 15）和 `flight`（飞行 15）。每项范围为 0–15。设 `"light": false` 可关闭这个物品的移动光。落地火区由本机火焰设置另行控制。
 
 显示定义中 `sounds.blow` 对应收回时吹灭瓶口的声音。未覆盖时使用三段真人吹气变体，`out` 用于地面火区熄灭。火焰骨骼与打火机火星使用独立发光材质，玻璃、液体、布条与余烟沿用各自材质。
+
+## 0.3.1 示例入口
+
+默认包 1.0.1 需要核心 0.3.1 或同一兼容范围的后续版本。对照三种定时投掷物的 `physics`，看反弹和摩擦如何随物品变化。M18 的 `effects.smoke.releaseMode` 取 `follow_projectile`，改为 `fixed` 可以固定烟源。旧附属直接继承 M18 且未声明模式时保留固定爆点。燃烧瓶在 `effects.fire_area` 中声明四个 `ceiling*` 字段。M67 的 `effects.particle` 使用内置分场景爆炸。编辑时优先制作独立附属或补丁，便于更新默认包。

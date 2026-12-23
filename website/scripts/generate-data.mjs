@@ -32,6 +32,7 @@ function parseProperties() {
     M18: { id: 'M18', label: 'M18 烟雾弹', kind: 'smoke' },
     M84: { id: 'M84', label: 'M84 闪光震撼弹', kind: 'flash' },
     Molotov: { id: 'Molotov', label: '燃烧瓶', kind: 'bottle' },
+    Physics: { id: 'Physics', label: '弹跳与水阻', kind: 'physics' },
     Debug: { id: 'Debug', label: '创造测试与调试', kind: 'debug' }
   }
   const fields = []
@@ -42,7 +43,7 @@ function parseProperties() {
     const max = number(rawMax)
     const step = number(rawStep)
     const title = rawTitle.replaceAll('\\"', '"').replaceAll('\\\\', '\\')
-    const enumId = key === 'curve' ? 'curve' : key === 'tint' ? 'tint' : ''
+    const enumId = key === 'smokeFollow' ? key : key === 'curve' ? 'curve' : key === 'tint' ? 'tint' : ''
     fields.push({
       key,
       module,
@@ -52,9 +53,9 @@ function parseProperties() {
       min,
       max,
       step,
-      toggle: min === 0 && max === 1 && step === 1,
+      toggle: !enumId && min === 0 && max === 1 && step === 1,
       choice: Boolean(enumId),
-      options: key === 'curve' ? ['线性', '平方', '固定'] : key === 'tint' ? ['灰白', '红色', '绿色', '紫色'] : []
+      options: key === 'smokeFollow' ? ['固定爆点', '跟随弹体'] : key === 'curve' ? ['线性', '平方', '固定'] : key === 'tint' ? ['灰白', '红色', '绿色', '紫色'] : []
     })
   }
   if (fields.length < 50) throw new Error(`unexpectedly parsed only ${fields.length} property rows`)
@@ -63,7 +64,7 @@ function parseProperties() {
 
 function parseVersion() {
   const match = read('version.lua').match(/BT_VERSION\s*=\s*"([^"]+)"/)
-  return match?.[1] ?? '0.3.0'
+  return match?.[1] ?? '0.3.1'
 }
 
 function parseCommands() {

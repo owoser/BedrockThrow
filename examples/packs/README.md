@@ -46,3 +46,5 @@ python -m unittest tests.test_pack_resources -v
 ```
 
 发布单个包为 ZIP 时可运行 `python -m tools.btpack build --pack examples/packs/test --output build/test.zip`。编译或打包失败不会替换上一次完整产物。
+
+0.3.1 的官方 M18 跟随弹体放烟。蓝烟示例保留固定爆点，便于对比和验证旧包兼容性。想改为跟随时，在物品的 `effects.smoke` 添加 `"releaseMode": "follow_projectile"`，将最低核心版本调整为 0.3.1，再校验并编译。触发时机由 `trigger` 单独控制。

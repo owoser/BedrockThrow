@@ -2,7 +2,7 @@
 
 [项目首页](../README.md) · [网络协议](PROTOCOL.md) · [进度与决策](PROGRESS.md)
 
-本文描述 **0.3.0 开发版** 的当前代码结构。0.3.0 尚处于集成阶段，模块边界和离线检查已经建立，游戏内多人、资源回退与独立服联合验收仍以主集成会话记录为准。
+本文对应 **0.3.1 开发版**。单客户端独立服、静态检查与待验场景分别见[测试记录](TESTING.md)。
 
 ## 1. 模块依赖
 
@@ -26,7 +26,7 @@ packs/<id>/ ──tools/btpack──► behavior_pack + resource_pack + registry
 
 | 路径 | 职责 |
 | --- | --- |
-| `src-common/config/Rules.h` | 75 个扁平规则字段、类型页、范围/步长、默认物理与效果计算基础 |
+| `src-common/config/Rules.h` | 89 个扁平规则字段、类型页、范围/步长、默认物理与效果计算基础 |
 | `src-common/pack/Registry.h/.cpp` | `Catalog`、`Item`、`Info`、权威/视图快照、二进制目录编解码、`Settings` 回写 |
 | `src-common/protocol/` | 当前网络包：`Hello`、`Input`、`Settings/Change`、`BottlePose`、`SoundEvent`、`FireArea` |
 | `src-runtime/pack/Host.cpp` | 读取本地 `packs/`，调用 Python 编译器，维护隔离缓存、部署目标与资源回退 |
@@ -34,7 +34,7 @@ packs/<id>/ ──tools/btpack──► behavior_pack + resource_pack + registry
 | `src-runtime/Game.cpp` | 权威动作、持有状态、库存提交、飞行物理、触发与清场 |
 | `src-runtime/Effects.cpp` | 逐物品规则结算、组合效果、伤害、烟区、闪光、耳鸣、火区、状态效果与事件 |
 | `src-runtime/Foley.cpp` | 权威端空间音效路由、距离衰减、每物品声音事件覆盖 |
-| `src-runtime/Panel.cpp` | schema 5 规则保存、全局与每物品编辑、预设导入导出、权威目录发布与同步 |
+| `src-runtime/Panel.cpp` | schema 6 规则保存、全局与每物品编辑、预设导入导出、权威目录发布与同步 |
 | `src-client/core/Client.cpp` | 输入采集、动作预测、视角/姿态插值、注册表视图消费、光束与移动光照 |
 | `src-client/core/Audio.cpp` | 本机短音播放、分组音量、事件名覆盖和音效队列 |
 | `src-client/ui/` | Alt+B 原生绘制面板、动态菜单字段、图标解析与包状态展示 |
@@ -64,7 +64,7 @@ packs/<id>/ ──tools/btpack──► behavior_pack + resource_pack + registry
 
 ### 规则编辑与热更新
 
-`Panel` 把全局字段和每物品字段合并为有效规则，落盘后发布新的权威目录并广播 `Settings`。每件物品使用自身 `defaults` 与规则页覆盖，通用和 Debug 字段来自全局规则。配置保存使用 schema 5，可迁移旧 schema 1–4 并在写入前备份旧文件。
+`Panel` 把全局字段和每物品字段合并为有效规则，落盘后发布新的权威目录并广播 `Settings`。每件物品使用自身 `defaults` 与规则页覆盖，通用和 Debug 字段来自全局规则。配置保存使用 schema 6，可迁移旧 schema 1–5 并在写入前备份旧文件。
 
 `/bt packs reload` 的安全顺序固定为：
 
@@ -89,11 +89,13 @@ host::validate()
 | --- | --- |
 | `gravity` | 每 Tick 向下加速度，默认 `0.045` |
 | `drag` | 每 Tick 速度保留率 `1 - drag`，默认 `0` |
-| `bounce` | 法向反弹系数；官方默认 M67/M84/燃烧瓶 `0.45`，M18 `0.2175` |
-| `friction` | 碰撞后切向速度损失比例；默认 `0.25`，即保留 `0.75` |
+| `bounce` | 法向反弹，M67、M18、M84 分别为 0.24、0.12、0.18 |
+| `friction` | 切向速度损失，M67、M18、M84 分别为 0.38、0.48、0.42 |
 | `speed` | 与动作蓄力速度相乘的发射倍率，默认 `1` |
 
-M67/M84/燃烧瓶的 `0.45` 与 M18 的 `0.2175` 分别还原旧版 `0.6 × 0.75` 与 `0.29 × 0.75` 的整速度阻尼结果；切向速度按 `1 - friction` 保留。运行时对每项参数再做边界约束，避免无效定义破坏碰撞。
+物理步进由 `FlightPhysics.h` 和 `Game.cpp` 执行。每刻最多处理五段碰撞，沿路径比较首个水格与实体方块碰撞的先后。入水限速，水下碰底改用 `waterBounce`。材质影响可调，每次有效反弹后降低后续回弹，法向速度上限为每刻 6 格。静止时复查支撑。燃烧瓶保持碰撞破碎和遇水熄灭。
+
+跟随模式由 Flight 继续推进唯一载体，`Effects.cpp` 每刻按实体 ID 接收烟源坐标。视线查询保留最近 34 刻发射的旧烟团，旧团原地衰减。丢失载体后在最后位置完成烟期。活动上限对同一跟随烟源只计一次。
 
 ### 触发与组合效果
 
@@ -138,7 +140,7 @@ M67/M84/燃烧瓶的 `0.45` 与 M18 的 `0.2175` 分别还原旧版 `0.6 × 0.75
 
 ## 6. 构建与文档站
 
-- 根构建入口：`scripts/build.ps1`（xmake、clang-cl、双端目标与归档校验）。当前 0.3.0 的构建版本以 `version.lua` 和主构建记录为准。
+- 根构建入口：`scripts/build.ps1`（xmake、clang-cl、双端目标与归档校验）。当前 0.3.1 的构建版本以 `version.lua` 和主构建记录为准。
 - Throw Pack 编译器：`python -B -m tools.btpack <compile|build|validate|inspect|create>`，仅依赖 Python 标准库。
 - 文档站：`website/` 下的 VitePress 工程，命令为 `npm ci`、`npm run dev`、`npm run build`、`npm run check`。站点构建只验证文档与数据页，不等同于游戏模组构建。
 - 机器可读参考由 `website/scripts/generate-data.mjs` 从 `src-common/config/Rules.h` 和版本文件生成；不要手改生成文件来掩盖源码差异。

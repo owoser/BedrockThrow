@@ -152,3 +152,9 @@ packs/test/
 - 添加自己的贴图与模型：[模型与动画工作流](/development/models)。
 - 用补丁覆盖已有定义：[覆盖与优先级](/reference/overrides)。
 - 了解编译与资源生成内部：[架构与生命周期](/development/architecture)。
+
+## 对照实验：固定爆点和跟随弹体
+
+完整示例 `test:blue_smoke` 故意省略释放模式，沿用旧包的固定爆点。先单独装它，与官方 M18 对比。想让蓝烟也边滚边喷，可在它的 `effects.smoke` 内添加 `"releaseMode": "follow_projectile"`。保留原来的 `color`，并把清单最低核心版本改为 0.3.1。若希望在空中提前开始喷烟，另将 `trigger` 改为 `"timer"` 并检查 `smokeFuse`。两种修改相互独立。
+
+编译后查 `registry.json` 中该物品的 `rules.smokeFollow` 是否为 1。已保存过该物品的世界还需要在 Alt+B 核对当前生效值。更多设置见[烟源和罐体](/reference/packs#烟源和罐体)。

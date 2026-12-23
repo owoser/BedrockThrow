@@ -114,6 +114,10 @@ for (const file of markdown) {
 
 const data = JSON.parse(readFileSync(join(siteRoot, 'data/properties.json'), 'utf8'))
 if (!Array.isArray(data.fields) || data.fields.length < 50) errors.push('property data is incomplete')
+const mode = data.fields.find(f => f.key === 'smokeFollow')
+if (!mode?.choice || mode.toggle || mode.options.join('/') !== '固定爆点/跟随弹体') errors.push('smoke mode must be a choice')
+if (data.fields.filter(f => f.module === 'Physics').length !== 6) errors.push('physics controls incomplete')
+if (data.fields.filter(f => f.key.startsWith('ceiling')).length !== 4) errors.push('ceiling controls incomplete')
 if (data.stats.properties !== data.fields.length) errors.push('property stats mismatch')
 for (const field of data.fields) {
   if (!field.key || !field.title || !field.module) errors.push(`invalid property row: ${JSON.stringify(field)}`)

@@ -1,6 +1,6 @@
 # Throw Pack 入门
 
-Throw Pack 是 0.3.0 的内容扩展格式：一个目录或安全展开的 ZIP，根下是 `pack.json`、`data/`、`assets/` 与可选的 `patches/`。它既描述玩法规则，也描述资源和菜单展示。
+Throw Pack 是 0.3.1 的内容扩展格式：一个目录或安全展开的 ZIP，根下是 `pack.json`、`data/`、`assets/` 与可选的 `patches/`。它既描述玩法规则，也描述资源和菜单展示。
 
 ## 目录结构
 

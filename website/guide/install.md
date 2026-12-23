@@ -43,7 +43,7 @@ mods/BedrockThrow/
 3. **本地存档要使用额外 Throw Pack 时**，把包目录或受支持的 ZIP 放到 `mods/BedrockThrow/packs/<包 ID>/`。客户端模块加载时会执行 `host::prepare()`，用归档内 `btpack.exe` 编译并缓存到 `cache/compiled`，再部署本地兼容包。
 4. 本地包的**新增、删除、启用、停用、`config/packs.json` 修改或重新扫描缓存**都只在下次模组加载时生效，因此必须**完全退出并重启客户端进程**。只退出存档再重新进入世界不会重新执行客户端 `load()`，不足以生效。
 5. 客户端只安装默认 `default` 包也可以连接独立服。进入世界后按 `Alt+B` 打开面板；服务端同步的投掷物会出现在注册表中并可正常投掷。
-6. 本地存档规则写入 `config/worlds/<世界 ID 十六进制>.json`，本机快捷键、音量与火焰表现写入 `controls.txt`。0.3.0 配置 schema 为 5，可读取 schema 1–4 并在备份后迁移。
+6. 本地存档规则写入 `config/worlds/<世界 ID 十六进制>.json`，本机快捷键、音量及「火焰与爆炸」偏好写入 `controls.txt`。0.3.1 配置 schema 为 6，可读取 schema 1–5 并在备份后迁移。
 
 ## 独立服安装
 
@@ -102,5 +102,5 @@ Set-Location .\mods\BedrockThrow
 
 - 备份 `config/`、`config/worlds/`、`config/server.json`、世界包目录与 `packs/` 源目录。
 - 确认客户端与服务端核心同版，且 `btpack.exe` 与分发资源来自同一版本归档。
-- 确认新包的最低 `bedrock_throw` 版本与依赖满足，并检查 schema 5 迁移备份。
+- 确认新包的最低 `bedrock_throw` 版本与依赖满足，并检查 schema 6 迁移备份。
 - 从 0.2.5 升级时，阅读[迁移说明](/reference/migration)。

@@ -11,14 +11,16 @@
 | `Change` | C → S | session、revision、EditOp、Rules、itemId[128] |
 | `BottlePose` | S → C | 投掷者、接收者会话、动作经过/锁定/持有、道具类型、准备/投出/取消状态 |
 | `SoundEvent` | S → C | 会话、维度、声音枚举、位置、音量、音高 |
-| `FireArea` | S → C | 会话、区域 ID、维度、原点、寿命、单元与 Create/Update/Snapshot/Remove |
+| `FireArea` | S → C | 会话、区域 ID、维度、原点、寿命、底面寿命和火光标志。36 字节头，每格 6 字节，移除时无格数据 |
+| `Blast` | S → C | 可选 24 字节，包含会话、维度、爆心、地面/空中/水下类别及保留字节 |
 | `Request` | C → S | 动作输入：session、action、held、slot、Begin/Arm/Release/Cancel |
 | `ChargeHud` | S → C | 可选的蓄力分段与引信倒计时 |
-| 动作/实体同步 | S ↔ C | 动作确认、飞行生成、状态/碰撞/效果事件 |
+
+0.3.1 的 `Rules` 共 89 个浮点数。`Settings` 固定头为 380 字节，`Change` 为 496 字节。飞行载体由游戏同步，跟随烟源由权威端按载体更新。爆炸表现只下发一次，逐帧绘制由客户端完成。
 
 ## 蓄力提示
 
-`Begin.held` 选择蓄力提示。0 沿用原版动作栏，1 关闭，2 请求透明背景。其余操作的时长语义不变。新双端通过可选通道 `bedrock_throw:charge/0.3.0` 发送 12 字节的 `ChargeHud`，依次为 `session:u32`、`action:u32`、`filled:u16`（0–16）和 `fuseTicksLeft:u16`（0 隐藏计时）。首次达到阈值后每两刻更新，客户端只绘制本次动作的分段和剩余秒数。松键、取消、退出或超过 350 毫秒未更新时隐藏。力度和引信仍由权威端计算。旧服可能仍显示原版黑底，请同步更新两端。
+`Begin.held` 选择蓄力提示。0 沿用原版动作栏，1 关闭，2 请求透明背景。其余操作的时长语义不变。新双端通过可选通道 `bedrock_throw:charge/0.3.1` 发送 12 字节的 `ChargeHud`，依次为 `session:u32`、`action:u32`、`filled:u16`（0–16）和 `fuseTicksLeft:u16`（0 隐藏计时）。首次达到阈值后每两刻更新，客户端只绘制本次动作的分段和剩余秒数。松键、取消、退出或超过 350 毫秒未更新时隐藏。力度和引信仍由权威端计算。旧服可能仍显示原版黑底，请同步更新两端。
 
 ## 打包与长度
 
