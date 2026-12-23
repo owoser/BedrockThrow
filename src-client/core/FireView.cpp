@@ -213,7 +213,12 @@ void tick(Level& level, uint32_t session, unsigned prefs, std::span<Lamp const> 
             float ox = (int(seed % 31) - 15) * .011f, oz = (int((seed >> 6) % 31) - 15) * .011f;
             Vec3 at{p.x + .5f, p.y + c.height / 16.f + .02f, p.z + .5f};
             if (c.face == falling) {
-                if (quality && (prefs & visual::drops) && (age + seed) % 9 == 0) emit("bedrock_throw:drip", at);
+                if (quality && (prefs & visual::drops) && (age + seed) % 9 == 0) {
+                    if (c.y == 0 && a.cells.front().face == ceiling)
+                        emit("bedrock_throw:ceiling_drip", at + Vec3{ox, .97f, oz});
+                    else
+                        emit("bedrock_throw:drip", at);
+                }
                 continue;
             }
             if (isCeiling) {
@@ -231,13 +236,13 @@ void tick(Level& level, uint32_t session, unsigned prefs, std::span<Lamp const> 
                 }
                 if (!draw) continue;
                 emit("bedrock_throw:ceiling_film", anchor);
-                if (budget > 0 && (first || (age + seed) % (quality ? 5u : 7u) == 0))
-                    emit("bedrock_throw:ceiling_tongue", anchor);
-                if (quality == 2 && budget > 0 && (age + seed * 3u) % 8 == 0)
+                // Draw runs every ten ticks. Another modulus of the same tick
+                // would prevent whole rings of cells from ever animating.
+                auto cycle = (age - c.delay) / 10u + seed;
+                if (quality || first || cycle % 2 == 0)
                     emit("bedrock_throw:ceiling_tongue", anchor + Vec3{ox, 0, oz});
-                if (quality && (prefs & visual::drops) &&
-                    (first || (age + seed / 11u) % (quality == 2 ? 11u : 15u) == 0))
-                    emit("bedrock_throw:ceiling_drip", anchor);
+                if (quality == 2 && cycle % 4 == 0)
+                    emit("bedrock_throw:ceiling_tongue", anchor + Vec3{-ox, 0, -oz});
                 continue;
             }
             if (c.face == floorFace) {

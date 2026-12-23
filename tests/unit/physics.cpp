@@ -178,6 +178,13 @@ int main() {
     auto dry = firstWater(Vec3{0.2f, 0.2f, 0.2f}, Vec3{3.8f, 3.8f, 0.6f}, [](int, int y, int) { return y < 0; });
     assert(!dry);
 
+    Config high;
+    high.bounce = 2;
+    high.materialResponse = 2;
+    high.bounceDecay = 1;
+    BounceState amplified;
+    auto fastHit = collide({0, -5, 0}, 1, high, surface("minecraft:slime", 2), amplified);
+    assert(fastHit.velocity.y == 6.f);
     Config wild{-3.f, 4.f, 4.f, 3.f, 0.f, 4.f, 4.f, 7.f, 4.f};
     auto clean = normalized(wild);
     assert(clean.gravity == 0.f && clean.drag == 1.f && clean.bounce == 2.f && clean.friction == 1.f);

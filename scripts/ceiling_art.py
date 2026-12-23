@@ -87,7 +87,7 @@ def film_frame(frame: int) -> Image.Image:
             if edge < 0.12 and ((x * 5 + y * 3 + frame * 3) % 19 == 0):
                 heat = max(heat, 0.79)
             heat = clamp(heat)
-            alpha = 0.62 + 0.38 * clamp(edge * 3.2)
+            alpha = 0.42 + 0.48 * clamp(edge * 3.2)
             image.putpixel((x, y), shade(heat, alpha))
     return image
 
@@ -245,8 +245,8 @@ def build() -> None:
             "minecraft:particle_lifetime_expression": {"max_lifetime": 0.72},
             "minecraft:particle_appearance_billboard": {
                 "size": [
-                    "0.95 * (0.97 + variable.particle_random_2 * 0.06)",
-                    "0.95 * (0.97 + variable.particle_random_2 * 0.06)",
+                    "0.50 * (0.97 + variable.particle_random_2 * 0.06)",
+                    "0.50 * (0.97 + variable.particle_random_2 * 0.06)",
                 ],
                 "facing_camera_mode": "emitter_transform_xz",
                 "uv": flipbook(18),
@@ -267,7 +267,7 @@ def build() -> None:
             "minecraft:particle_appearance_billboard": {
                 "size": [
                     "0.34 * (0.88 + variable.particle_random_2 * 0.24)",
-                    "0.48 * (0.92 + variable.particle_random_2 * 0.16)",
+                    "0.29 * (0.92 + variable.particle_random_2 * 0.16)",
                 ],
                 "facing_camera_mode": "lookat_y",
                 "uv": flipbook(24),
@@ -275,7 +275,7 @@ def build() -> None:
             "minecraft:particle_appearance_tinting": {
                 "color": [1, 1, 1, f"math.min(1, variable.particle_age * 20) * math.min(1, (1 - {fraction}) * 5)"]
             },
-            "minecraft:emitter_shape_point": {"offset": [0, -0.24, 0], "direction": [0, -1, 0]},
+            "minecraft:emitter_shape_point": {"offset": [0, -0.275, 0], "direction": [0, -1, 0]},
         },
     )
     write_effect(
@@ -294,7 +294,7 @@ def build() -> None:
                 "color": [1, 1, 1, f"math.min(1, (1 - {fraction}) * 5)"]
             },
             "minecraft:emitter_shape_point": {"offset": [0, -0.095, 0], "direction": [0, -1, 0]},
-            "minecraft:particle_initial_speed": -1.05,
+            "minecraft:particle_initial_speed": 1.05,
             "minecraft:particle_motion_dynamic": {"linear_acceleration": [0, -10, 0]},
         },
     )

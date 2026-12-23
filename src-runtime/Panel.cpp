@@ -95,7 +95,9 @@ bool number(nlohmann::json const& value, float& output) {
 }
 void roundRule(nlohmann::json& object, Field const& field, float value) {
     // Physics sliders step by hundredths, but pack coefficients may be more precise.
-    object[field.name] = field.page == Physics ? double(value) : std::round(double(value) * 100) / 100;
+    double scale = field.page == Physics ? 10000000.0 : 100.0;
+    double compact = std::round(double(value) * scale) / scale;
+    object[field.name] = field.page == Physics && float(compact) != value ? double(value) : compact;
 }
 
 bool readLegacyGlobal(nlohmann::json const& obj, Rules& result) {

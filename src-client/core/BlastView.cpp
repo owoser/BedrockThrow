@@ -10,11 +10,13 @@
 #include "mc/network/NetworkIdentifier.h"
 #include "mc/world/level/BlockPos.h"
 #include "mc/world/level/BlockSource.h"
+#include "mc/world/level/block/Block.h"
 #include "mc/world/level/Level.h"
 #include "mc/world/level/dimension/Dimension.h"
 #include <algorithm>
 #include <cmath>
 #include <mutex>
+#include <optional>
 
 namespace bt::blastview {
 namespace {
@@ -25,6 +27,7 @@ struct Active {
     bt::Blast::Data data;
     unsigned age = 0;
     uint32_t emitted = 0;
+    std::optional<Vec3> spray;
 };
 std::mutex guard;
 std::vector<bt::Blast::Data> pending;
@@ -100,18 +103,27 @@ void tick(Level& level, uint32_t session, unsigned prefs, std::vector<bt::firevi
                 if (fn()) a.emitted |= layer;
             };
             if (data.surface == BlastSurface::Water) {
-                once(Core, 0, 2, [&] { return emit("bedrock_throw:blast_core", center); });
-                once(Splash, 0, 2, [&] { return emit("bedrock_throw:blast_splash", center); });
+                // Only raise the spray through contiguous water to an open surface.
+                if (!a.spray && a.age <= 2) {
+                    for (int dy = 0; dy <= 4 && at.y + dy < region.getMaxHeight(); ++dy) {
+                        BlockPos p{at.x, at.y + dy, at.z};
+                        auto name = region.getLiquidBlock(p).getTypeName();
+                        if (name == "minecraft:water" || name == "minecraft:flowing_water") continue;
+                        if (region.getBlock(p).isAir()) a.spray = Vec3{center.x, float(p.y) - .10f, center.z};
+                        break;
+                    }
+                }
+                once(Bubble, 0, 3, [&] { return emit("bedrock_throw:blast_bubble", center); });
+                if (a.spray) once(Splash, 0, 2, [&] { return emit("bedrock_throw:blast_splash", *a.spray); });
                 if (quality >= 1) {
-                    once(Bubble, 1, 3, [&] { return emit("bedrock_throw:blast_bubble", center); });
                     if (prefs & visual::smoke)
-                        once(Foam, 2, 4, [&] { return emit("bedrock_throw:blast_foam", center); });
+                        once(Foam, 2, 4, [&] { return emit("bedrock_throw:blast_foam", a.spray.value_or(center)); });
                     if (quality >= 2) {
                         once(BubbleTail, 6, 8,
                              [&] { return emit("bedrock_throw:blast_bubble", center + Vec3{0, .16f, 0}); });
                         if (prefs & visual::smoke)
                             once(FoamTail, 7, 9,
-                                 [&] { return emit("bedrock_throw:blast_foam", center + Vec3{0, .22f, 0}); });
+                                 [&] { return emit("bedrock_throw:blast_foam", a.spray.value_or(center) + Vec3{0, .22f, 0}); });
                     }
                 }
             } else {

@@ -67,6 +67,14 @@ def exercise(mod):
     run(mod, *compile_args)
     default_items = check_output(output, OFFICIAL)
     assert not default_items["bedrock_throw:m18_smoke"].get("smoke_particle")
+    smoke = default_items["bedrock_throw:m18_smoke"]["rules"]
+    assert smoke["smokeFollow"] == smoke["smokeRetain"] == smoke["smokeEmitter"] == 1
+    assert smoke["smokeResidual"] == 3
+    for short, bounce, friction in [("m67_frag", .24, .38), ("m18_smoke", .12, .48), ("m84_flash", .18, .42)]:
+        vals = default_items["bedrock_throw:" + short]["rules"]
+        assert (vals["bounce"], vals["friction"], vals["waterBounce"]) == (bounce, friction, 0)
+    fire = default_items["bedrock_throw:molotov"]["rules"]
+    assert (fire["ceilingFire"], fire["ceilingRadius"], fire["ceilingLife"], fire["ceilingLight"]) == (1, 2, 4, 1)
     baseline = tree(output)
     run(mod, "create", "--root", mod, "--id", "test")
     custom = mod / "packs/test"
@@ -82,6 +90,7 @@ def exercise(mod):
     custom_item = items["test:blue_smoke"]
     assert custom_item["flight"] == "test:blue_smoke_flight"
     assert custom_item["rules"]["smokeLife"] == 18
+    assert custom_item["rules"]["smokeFollow"] == 0
     assert items["bedrock_throw:m18_smoke"]["rules"]["smokeLife"] != 18
     assert custom_item["smoke_particle"].startswith("test:")
     staged = tree(output)

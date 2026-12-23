@@ -150,7 +150,8 @@ inline Collision collide(Vec3 velocity, int face, Config const& rawConfig, Surfa
     result.impactSpeed = std::max(0.f, inward);
     float base = submerged ? config.waterBounce : config.bounce;
     float coefficient = std::max(0.f, base) * material.bounce * std::max(0.f, state.scale);
-    float rebound = std::max(0.f, inward) * coefficient;
+    // High-bounce profiles must not multiply speed without bound between opposing walls.
+    float rebound = std::min(6.f, std::max(0.f, inward) * coefficient);
     float minImpact = std::max(.02f, config.gravity * 1.25f);
     if (coefficient > .0001f && inward >= minImpact && rebound >= minBounceSpeed) {
         setComponent(result.velocity, axis, rebound * float(sign));

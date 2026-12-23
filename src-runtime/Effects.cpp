@@ -1183,7 +1183,10 @@ void clear() {
     std::lock_guard guard(smokeLock);
     clouds.clear();
 }
-size_t size() { return areas.size(); }
+size_t size() {
+    // Follow-mode smoke already owns one live Flight in the world limit.
+    return std::count_if(areas.begin(), areas.end(), [](Area const& a) { return !a.source; });
+}
 extern "C" __declspec(dllexport) bool BT_SmokeOccludes(int dim, float ax, float ay, float az, float bx, float by,
                                                        float bz) {
     Vec3 a{ax, ay, az}, line = Vec3{bx, by, bz} - a;
