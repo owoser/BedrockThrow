@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-12-22T13:42:40Z",
-  "updated_at": "2026-12-23T08:19:26Z",
+  "updated_at": "2026-12-23T08:33:22Z",
   "files": {
     ".agents/skills/minecraft-modeling-item/scripts/test_workflow.py": {
       "role": "observe",
@@ -59,9 +59,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "8724a87853c0149e510c499825caacb1af550910d49589e92c92130ae1b45c44",
-      "size": 48527,
-      "normalized_sha256": "8724a87853c0149e510c499825caacb1af550910d49589e92c92130ae1b45c44"
+      "sha256": "25affb12cc0768718cf89a36694045fecd75a36232416cc48bb36da41daa89e1",
+      "size": 48606,
+      "normalized_sha256": "25affb12cc0768718cf89a36694045fecd75a36232416cc48bb36da41daa89e1"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -1778,9 +1778,9 @@
     },
     "tests/check_distribution.py": {
       "role": "observe",
-      "sha256": "bf3afec27c847ee742cf4bc56aaa4eecd22efa814ce14d42770a513737e5dd24",
-      "size": 6001,
-      "normalized_sha256": "bf3afec27c847ee742cf4bc56aaa4eecd22efa814ce14d42770a513737e5dd24"
+      "sha256": "cbfa85bfe90bab6c12bf14a07ebbd56f3a2a8cf7d1a2c90dbd7e36437daec39a",
+      "size": 6335,
+      "normalized_sha256": "cbfa85bfe90bab6c12bf14a07ebbd56f3a2a8cf7d1a2c90dbd7e36437daec39a"
     },
     "tests/check_items.py": {
       "role": "observe",
@@ -1862,9 +1862,9 @@
     },
     "tools/btpack/cli.py": {
       "role": "index",
-      "sha256": "7811f8286e65e593b62527d0bbc7dc5133027538b580fb4dd6bd88f259d073d1",
-      "size": 14019,
-      "normalized_sha256": "7811f8286e65e593b62527d0bbc7dc5133027538b580fb4dd6bd88f259d073d1"
+      "sha256": "904f34916637cd2f8b5d108006b5e9abce90e18e1dd940fcce080af55491b27e",
+      "size": 14395,
+      "normalized_sha256": "904f34916637cd2f8b5d108006b5e9abce90e18e1dd940fcce080af55491b27e"
     },
     "tools/btpack/compiler.py": {
       "role": "index",

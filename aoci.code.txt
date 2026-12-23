@@ -264,7 +264,7 @@ Host.h[IE7T]: F:提供启动部署、独立预览、资源比较和本机包开�
 
 ===E:/code/LL3/Plugins/Game/BedrockThrow/tools/btpack/===
 __main__.py[EE4T]: F:支持以 Python 模块启动投掷物包工具并传递退出码 | R:code:tools/btpack/cli.py | A:main | S:-
-cli.py[XE8M]: F:处理编译、单包归档、校验、检查和蓝烟脚手架子命令并输出诊断 | R:code:tools/btpack/compiler.py,code:scripts/build-btpack.ps1 | A:main,build_parser | S:指定单包时输出 ZIP，创建脚手架默认拒绝覆盖现有目录，冻结版可直接供宿主调用
+cli.py[XE8M]: F:处理投掷物包编译、单包归档、校验、检查和蓝烟脚手架命令并输出诊断 | R:code:tools/btpack/compiler.py,code:scripts/build-btpack.ps1 | A:main,build_parser | S:指定单包时输出 ZIP，脚手架默认拒绝覆盖。冻结版以程序目录为默认根，命令行重定向按 UTF-8 输出，显式传参的嵌入调用保留原流编码
 compiler.py[XE9L]: F:扫描目录与压缩包，校验依赖顺序、继承和补丁，生成版本化目录与双包并发布缓存 | R:code:tools/btpack/fields.py,code:tools/btpack/resources.py,code:schemas/registry.schema.json | A:compile_project,prepare_project,discover_packs,publish_staging | S:默认包不能停用，子定义不复用父身份，发布前检查宿主容量，内容版本使用安全短分段，规则差异不能导致资源重下，生成失败保留原输出
 fields.py[DC8L]: F:归一化物品页规则、效果组合、物理、触发与菜单路径，检查跨字段关系 | R:code:src-common/config/Rules.h,code:schemas/rules.json,code:schemas/item.schema.json | A:normalize,normalize_rules,normalize_effects,normalize_menu | S:规范化原地替换输入，包不得覆写全局及调试字段，映射到菜单的效果参数要同步有效规则
 resources.py[XE9L]: F:聚合基础模板与命名空间资源，生成真实物品、飞行体、附件、配方、玩家动作条件和视听映射 | R:code:tools/btpack/compiler.py,code:resource_pack/animations/hold.animation.json,code:resource_pack/render_controllers/player_arms.json | A:generate | S:声音及粒子标识回写物品，普通烟雾保留空粒子以支持预设，显式空中片段挂到飞行体，瓶类保留原点火槽
