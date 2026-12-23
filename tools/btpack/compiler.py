@@ -1614,6 +1614,14 @@ def _read_manifest(path: Path, label: str) -> dict[str, Any]:
     return value
 
 
+def _changed_content_version(digest: str) -> Version:
+    """Encode a changed payload fingerprint in Bedrock-safe 16-bit segments."""
+    fingerprint = int(digest[:8], 16)
+    hi = (fingerprint >> 16) & 0xFFFF
+    lo = fingerprint & 0xFFFF
+    return Version([0, 4 + (hi % 65531), lo])
+
+
 def versionize_manifests(output: Path, base: Path) -> tuple[str, bool]:
     """Synchronize BP/RP manifest versions from stable exported content."""
     output_behavior = output / "behavior_pack"
@@ -1625,8 +1633,7 @@ def versionize_manifests(output: Path, base: Path) -> tuple[str, bool]:
     base_version = Version(DEFAULT_CONTENT_VERSION)
     changed = output_digest != base_digest
     if changed:
-        revision = (int(output_digest[:8], 16) & 0x7FFFFFFF) or 1
-        version = Version([base_version.manifest_list()[0], base_version.manifest_list()[1], revision])
+        version = _changed_content_version(output_digest)
     else:
         version = base_version
     version_list = version.manifest_list()

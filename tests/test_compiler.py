@@ -26,6 +26,7 @@ from tools.btpack.compiler import (
     ScanError,
     Version,
     VersionRange,
+    _changed_content_version,
     _payload_digest_pair,
     _check_safe_relative,
     compile_project,
@@ -298,10 +299,27 @@ class CompileTests(unittest.TestCase):
         bp = json.loads((self.output / "behavior_pack" / "manifest.json").read_text(encoding="utf-8"))
         rp = json.loads((self.output / "resource_pack" / "manifest.json").read_text(encoding="utf-8"))
         self.assertNotEqual(bp["header"]["version"], [0, 3, 0])
-        self.assertEqual(bp["header"]["version"], rp["header"]["version"])
+        digest = _payload_digest_pair(self.output / "behavior_pack", self.output / "resource_pack")
+        fingerprint = int(digest[:8], 16)
+        expected = [0, 4 + (((fingerprint >> 16) & 0xFFFF) % 65531), fingerprint & 0xFFFF]
+        self.assertEqual(bp["header"]["version"], expected)
+        self.assertEqual(rp["header"]["version"], bp["header"]["version"])
         self.assertEqual(bp["modules"][0]["version"], rp["header"]["version"])
         self.assertEqual(bp["dependencies"][0]["version"], rp["header"]["version"])
         self.assertEqual(rp["dependencies"][0]["version"], rp["header"]["version"])
+        self.assertTrue(all(0 <= segment <= 65535 for segment in bp["header"]["version"]))
+        self.assertGreaterEqual(bp["header"]["version"][1], 4)
+        self.assertLessEqual(bp["header"]["version"][1], 65534)
+
+    def test_changed_content_version_uses_two_safe_16_bit_segments(self) -> None:
+        version = _changed_content_version("ffff0000" + "0" * 56)
+        self.assertEqual(version.manifest_list(), [0, 8, 0])
+        for digest in ("00000000", "ffffffff", "12345678", "8000ffff"):
+            segments = _changed_content_version(digest + "0" * 56).manifest_list()
+            self.assertEqual(segments[0], 0)
+            self.assertTrue(all(0 <= value <= 65535 for value in segments), segments)
+            self.assertGreaterEqual(segments[1], 4)
+            self.assertLessEqual(segments[1], 65534)
 
     def test_rule_only_change_keeps_content_version(self) -> None:
         item_path = self.packs / "test" / "data" / "test" / "throwables" / "blue_smoke.json"
