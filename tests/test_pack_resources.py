@@ -292,6 +292,11 @@ class ResourceCompilerTests(unittest.TestCase):
                 self.assertFalse((rp / f"entity/{flight}.entity.json").exists())
             arms = read_json(rp / "render_controllers/player_arms.json")["render_controllers"]["x"]
             self.assertNotIn("bedrock_throw:m67_frag", arms["general"])
+            for path, kind in (("attachables/test_blue_bottle.json", "attachable"),
+                               ("entity/test_blue_bottle_flight.entity.json", "client_entity")):
+                materials = read_json(rp / path)["minecraft:" + kind]["description"]["materials"]
+                self.assertEqual(materials, {"default": "entity_alphatest", "glass": "entity_alphablend",
+                                             "light": "entity_emissive_alpha"})
             self.assertIn("'test:blue_bottle'", arms["general"])
             self.assertIn("'test:blue_bottle'", arms["bottle"])
             self.assertNotIn("bedrock_throw:molotov'", arms["bottle"])
@@ -327,7 +332,10 @@ class ResourceCompilerTests(unittest.TestCase):
             data = read_json(ROOT / f"packs/default/data/bedrock_throw/throwables/{key}.json")
             self.assertNotIn("defaults", data)
             self.assertEqual(set(data["rules"]), {row[0] for row in RULES if row[1] == page})
-            self.assertEqual(data["effects"], {name: True for name in effects})
+            modules = {name: True for name in effects}
+            if key == "molotov":
+                modules["light"] = {"low": 10, "level": 15, "flight": 15}
+            self.assertEqual(data["effects"], modules)
             self.assertEqual(data["menu"], {"order": order})
 
     def test_example_palettes_preserve_metal_alpha_and_recipe(self) -> None:

@@ -92,21 +92,20 @@ float lightNumber(nlohmann::json const& j, char const* key, float fallback) {
     return std::isfinite(value) ? value : fallback;
 }
 int lightLevel(pack::Item const& def, Rules const&, float pose, float cancel, bool flight) {
-    auto vanilla = [&](float p, float c) {
-        if (def.kind != Bottle || p >= 1.f || c < 0.f || c >= .59f) return 0;
-        return p >= .365f ? 5 : p >= .25f ? 3 : 0;
-    };
     auto const& effects = def.effects;
-    if (!effects.is_object() || effects.empty()) return flight && def.kind == Bottle ? 5 : vanilla(pose, cancel);
+    if (!effects.is_object() || effects.empty()) {
+        if (def.kind != Bottle) return 0;
+        return flight ? wickLevel : int(bottleLight(pose, cancel));
+    }
     auto it = effects.find("light");
     if (it == effects.end() || it->is_null() || (it->is_boolean() && !it->get<bool>())) return 0;
-    float high = 5.f, low = 3.f;
+    float high = wickLevel, low = lighterLevel;
     float offAt = .25f, highAt = .365f, cancelOff = .59f;
     if (it->is_number()) {
         high = low = it->get<float>();
     } else if (it->is_object()) {
-        high = lightNumber(*it, "level", lightNumber(*it, "high", lightNumber(*it, "intensity", 5.f)));
-        low = lightNumber(*it, "low", lightNumber(*it, "lowLevel", std::min(high, 3.f)));
+        high = lightNumber(*it, "level", lightNumber(*it, "high", lightNumber(*it, "intensity", high)));
+        low = lightNumber(*it, "low", lightNumber(*it, "lowLevel", std::min(high, low)));
         offAt = lightNumber(*it, "lowAt", offAt);
         highAt = lightNumber(*it, "highAt", highAt);
         cancelOff = lightNumber(*it, "cancelAt", cancelOff);

@@ -86,6 +86,29 @@ def bottle_bones(suffix):
 
 
 hand, air = bottle_bones(""), bottle_bones("_flight")
+materials = read(rp/"render_controllers/molotov.json")["render_controllers"]["controller.render.bedrock_throw.molotov"]["materials"]
+slots = {k:v for entry in materials for k,v in entry.items()}
+assert {k for k,v in slots.items() if v == "Material.light"} == {"fire_*","cinder_*","lighter_flame","lighter_spark"}
+assert {k for k,v in slots.items() if v == "Material.glass"} == {"glass_body","wisp","after_smoke"}
+tex = Image.open(rp/"textures/entity/bedrock_throw/molotov_default.png").convert("RGBA")
+for path, kind in (("attachables/bedrock_throw_molotov.json","attachable"),("entity/molotov_flight.entity.json","client_entity")):
+    assert read(rp/path)["minecraft:"+kind]["description"]["materials"]["light"] == "entity_emissive_alpha"
+for name in ("fire_core","fire_gold","fire_outer","fire_tip","lighter_flame","lighter_spark","cinder_0"):
+    for part in hand[name]["cubes"]:
+        for face in part["uv"].values():
+            x,y = face["uv"]
+            w,h = face["uv_size"]
+            alphas = set(tex.crop((x,y,x+w,y+h)).getchannel("A").tobytes())
+            assert 0 < max(alphas) <= 80, (name,alphas)
+            if name == "lighter_spark": assert 0 not in alphas
+for strip, alpha in enumerate((16,32,60)):
+    tile = tex.crop((strip*16,48,(strip+1)*16,64))
+    assert set(tile.getchannel("A").tobytes()) == {0,alpha}
+    # Nonzero RGB on a transparent emissive pixel leaves a bright rectangle in game.
+    assert all(tile.getpixel((x,y)) == (0,0,0,0) for x in range(16) for y in range(16)
+               if not tile.getpixel((x,y))[3])
+assert tex.getpixel((56,24))[3] == 255  # liquid surface
+
 lighter = read(root / "assets/blockbench/lighter/lighter.bbmodel")
 lighter_names = {g["name"] for g in lighter["groups"]}
 assert all(name.startswith("lighter_") for name in lighter_names)

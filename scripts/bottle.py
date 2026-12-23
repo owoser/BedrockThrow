@@ -100,8 +100,30 @@ def model(bones, cube):
          cube([.61,2.04,-.51],[.74,.74,1.02],9,turn=-21),cube([.84,2.27,-.56],[.28,.28,1.12],10))
     bone('lighter_wick','lighter_root',[-.3,3.16,0],cube([-.49,3.08,-.22],[.38,.25,.44],6))
     cards('lighter_flame','lighter_wick',[-.3,3.23,0],1.26,1.88,12)
-    bone('lighter_spark','lighter_root',[.6,2.9,0],*[cube([x,y,-.33],[.16,.47,.14],7,turn=a)
-        for x,y,a in [(.6,3.28,15),(.16,3.65,36),(1.22,3.37,-28)]])
+    # The amber liquid surface shares the old spark tile. Sample a solid
+    # patch of the emissive gold flame instead so the fuel stays opaque.
+    sparks = [cube([x,y,-.33],[.16,.47,.14],13,turn=a)
+              for x,y,a in [(.6,3.28,15),(.16,3.65,36),(1.22,3.37,-28)]]
+    for spark in sparks:
+        for face in spark['uv'].values():
+            face.update(uv=[22,59],uv_size=[3,3])
+    bone('lighter_spark','lighter_root',[.6,2.9,0],*sparks)
+
+
+def emissive_texture(path):
+    # Encode only after embedding the ordinary preview PNG in both editor projects.
+    # With USE_EMISSIVE and ALPHA_TEST, zero is cut out and lower nonzero
+    # alpha emits more light. Do not touch glass, smoke or the liquid highlight.
+    from PIL import Image
+    img = Image.open(path).convert('RGBA')
+    for x in range(48):
+        for y in range(48,64):
+            r,g,b,a = img.getpixel((x,y))
+            if a:
+                img.putpixel((x,y),(r,g,b,(16,32,60)[x//16]))
+            else:
+                img.putpixel((x,y),(0,0,0,0))
+    img.save(path)
 
 
 def key(pairs):
@@ -159,7 +181,7 @@ def motion(flight=False):
 
 def configure(desc,visual,animations):
     for d,flight in ((desc,False),(visual,True)):
-        d['materials']={'default':'entity_alphatest','glass':'entity_alphablend','light':'entity_alphatest'}
+        d['materials']={'default':'entity_alphatest','glass':'entity_alphablend','light':'entity_emissive_alpha'}
         d['render_controllers']=['controller.render.bedrock_throw.molotov']
         name='animation.bedrock_throw.molotov.'+('air' if flight else 'movement')
         d.setdefault('animations',{})['flicker']=name

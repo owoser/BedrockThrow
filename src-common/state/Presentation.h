@@ -16,9 +16,10 @@ constexpr unsigned recoveryDelay(unsigned cooldownTicks) { return std::max(recov
 constexpr unsigned returnDuration(float from, bool bottle) {
     return bottle ? (from < .365f ? 450 : 700) : (from < .35f ? 450 : 600);
 }
+constexpr int lighterLevel = 10, wickLevel = 15;
 constexpr unsigned bottleLight(float pose, float cancel) {
     if (pose >= 1.f || cancel < 0 || cancel >= .59f) return 0;
-    return pose >= .365f ? 5 : pose >= .25f ? 3 : 0;
+    return pose >= .365f ? wickLevel : pose >= .25f ? lighterLevel : 0;
 }
 // The action clock is sampled at display time. Server physics still runs in ticks.
 inline float poseTime(uint64_t now, uint64_t press, uint64_t arm, uint64_t release) {

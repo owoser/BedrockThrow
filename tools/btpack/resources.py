@@ -964,7 +964,7 @@ class _Compiler:
         materials = {"default": "entity_alphatest"}
         controller = "controller.render.bedrock_throw"
         if is_bottle:
-            materials.update({"glass": "entity_alphablend", "light": "entity_alphatest"})
+            materials.update({"glass": "entity_alphablend", "light": "entity_emissive_alpha"})
             controller = "controller.render.bedrock_throw.molotov"
         attachable = {
             "format_version": "1.10.0",

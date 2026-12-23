@@ -6,7 +6,7 @@
       "materials": {
         "default": "entity_alphatest",
         "glass": "entity_alphablend",
-        "light": "entity_alphatest"
+        "light": "entity_emissive_alpha"
       },
       "textures": {
         "default": "textures/entity/bedrock_throw/molotov_default"

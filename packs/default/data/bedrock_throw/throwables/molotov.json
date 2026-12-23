@@ -40,7 +40,11 @@
     "fire_area": true,
     "particle": true,
     "sound": true,
-    "light": true
+    "light": {
+      "low": 10,
+      "level": 15,
+      "flight": 15
+    }
   },
   "display": "bedrock_throw:molotov",
   "menu": {

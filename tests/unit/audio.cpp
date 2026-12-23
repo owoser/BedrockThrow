@@ -37,7 +37,8 @@ int main() {
     static_assert(recoveryDelay(0) == 520 && recoveryDelay(10) == 520 && recoveryDelay(16) == 800);
     static_assert(returnDuration(.2f, false) == 450 && returnDuration(.35f, false) == 600);
     static_assert(returnDuration(.3f, true) == 450 && returnDuration(.365f, true) == 700);
-    static_assert(bottleLight(.249f, 0) == 0 && bottleLight(.25f, 0) == 3 && bottleLight(.365f, 0) == 5);
+    static_assert(bottleLight(.249f, 0) == 0 && bottleLight(.25f, 0) == 10 && bottleLight(.365f, 0) == 15);
+    static_assert(bottleLight(.364f, 0) == 10 && bottleLight(.65f, .58f) == 15);
     static_assert(bottleLight(.65f, -.1f) == 0 && bottleLight(.65f, .59f) == 0 && bottleLight(1.f, 0) == 0);
     assert(poseTime(2519, 1000, 0, 2000) > 1.51f && poseTime(2520, 1000, 0, 2000) == 0.f);
     constexpr auto returnMs = returnDuration(.65f, false);

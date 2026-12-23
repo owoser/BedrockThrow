@@ -283,6 +283,7 @@ def export(item,atlas,animations):
         lighter['bones']=[b for b in lighter['bones'] if b['name'].startswith('lighter_')]
         del lighter['bones'][0]['parent']
         project('lighter',independent,png)
+        bottle.emissive_texture(png)
         model['bones']=[b for b in model['bones'] if not b['name'].startswith('lighter_') and b['name']!='after_smoke']
     del model['bones'][0]['binding']
     model['bones'][1]['rotation']=[0,0,55]

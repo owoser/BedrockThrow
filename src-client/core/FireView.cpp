@@ -5,6 +5,11 @@
 #include "ll/api/service/TargetedBedrock.h"
 #include "mc/client/game/ClientInstance.h"
 #include "mc/client/player/LocalPlayer.h"
+#include "mc/network/MinecraftPackets.h"
+#include "mc/network/NetEventCallback.h"
+#include "mc/network/NetworkIdentifier.h"
+#include "mc/network/packet/UpdateBlockPacket.h"
+#include "mc/world/level/BlockPalette.h"
 #include "mc/world/level/Level.h"
 #include "mc/world/level/BlockSource.h"
 #include "mc/world/level/block/Block.h"
@@ -41,8 +46,33 @@ bool available(BlockSource& region, Pos p) {
     auto found = lights.find(p);
     return found != lights.end() && block.getTypeName() == name(found->second);
 }
+// Dispatch to the current client dimension just like a received block update.
+// Never send to the server. A previous dimension has no active packet target.
+bool update(BlockSource& region, BlockPos const& at, Block const& block, bool active) {
+    auto& level = region.getLevel();
+    if (!level.isClientSide()) return false;
+    if (active) {
+        auto callback = level.getNetEventCallback();
+        auto id = level.blockNetworkIdsAreHashes() ? block.mSerializationIdHashForNetwork : block.mNetworkId;
+        if (callback && level.getBlockPalette().getBlock(id) == block) {
+            auto pkt = std::static_pointer_cast<UpdateBlockPacket>(MinecraftPackets::createPacket(MinecraftPacketIds::UpdateBlock));
+            if (pkt) {
+                auto const& before = region.getBlock(at);
+                pkt->mPos = at;
+                pkt->mLayer = 0u;
+                pkt->mUpdateFlags = 3;
+                pkt->mRuntimeId = id;
+                callback->handle(NetworkIdentifier::INVALID_ID(), std::move(pkt));
+                auto const& after = region.getBlock(at);
+                if (after == block) return true;
+                if (!(after == before) || !region.getExtraBlock(at).isAir()) return false;
+            }
+        }
+    }
+    return region.setBlock(at, block, 2, nullptr, BlockChangeContext{});
+}
 // Only the local render world. Never restore a stale saved block over new server data.
-void reconcile(BlockSource& region, Lights const& wanted) {
+void reconcile(BlockSource& region, Lights const& wanted, bool active = true) {
     if (!region.getLevel().isClientSide()) return;
     auto air = Block::tryGetFromRegistry(HashedString("minecraft:air"));
     if (!air) return;
@@ -51,7 +81,7 @@ void reconcile(BlockSource& region, Lights const& wanted) {
         auto at = blockAt(pos);
         if (!region.hasChunksAt(at, 0, false) || region.getBlock(at).getTypeName() != name(b)) return true;
         if (auto it = wanted.find(pos); it != wanted.end() && it->second == b) return false;
-        return region.setBlock(at, *air, 2, nullptr, BlockChangeContext{});
+        return update(region, at, *air, active);
     });
     for (auto const& [pos, b] : wanted) {
         if (lights.contains(pos)) continue;
@@ -59,7 +89,7 @@ void reconcile(BlockSource& region, Lights const& wanted) {
         if (!region.hasChunksAt(at, 0, false) || !region.getBlock(at).isAir() || !region.getExtraBlock(at).isAir())
             continue;
         auto lamp = Block::tryGetFromRegistry(HashedString(name(b)));
-        if (lamp && region.setBlock(at, *lamp, 2, nullptr, BlockChangeContext{})) lights.emplace(pos, b);
+        if (lamp && update(region, at, *lamp, active)) lights.emplace(pos, b);
     }
 }
 void choose(Lights& wanted, BlockSource& region, Pos pos, int b) {
@@ -103,7 +133,7 @@ void tick(Level& level, uint32_t session, unsigned prefs, std::span<Lamp const> 
     if (d != dimension || session != current) {
         if (!lights.empty()) {
             if (auto old = level.getDimension(DimensionType(dimension)).lock())
-                reconcile(old->getBlockSourceFromMainChunkSource(), {});
+                reconcile(old->getBlockSourceFromMainChunkSource(), {}, d == dimension);
             lights.clear();
         }
         areas.clear();
