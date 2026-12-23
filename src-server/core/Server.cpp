@@ -30,6 +30,9 @@ class Server {
     uint64_t now = 0;
     uint32_t serial = 0;
     bool loadAttempted = false, registryReady = false;
+#ifdef BT_CLIENT
+    bool clientCommandsRegistered = false;
+#endif
 
     void onJoin(Player& p) {
         if (!registryReady || p.getLevel().isClientSide()) return;
@@ -46,6 +49,14 @@ class Server {
 
     void advance(Level& level) {
         if (!registryReady || level.isClientSide()) return;
+#ifdef BT_CLIENT
+        // The client has no ServerInstance during mod enable. Register only
+        // after the integrated server has produced a real server level tick.
+        if (!clientCommandsRegistered) {
+            clientCommandsRegistered = true;
+            bt::commands::setup();
+        }
+#endif
         panel::enter(level);
         std::vector<NetworkIdentifier> expired;
         {
@@ -172,7 +183,9 @@ class Server {
             [this](ll::event::ServerLevelTickEvent& e) { advance(e.level()); });
         stop = bus.emplaceListener<ll::event::ServerStoppingEvent>([this](auto&) { reset(); });
         if (join && leave && tick && stop) {
+#ifndef BT_CLIENT
             bt::commands::setup();
+#endif
             return true;
         }
         disable();

@@ -605,8 +605,10 @@ class Client {
         overlay::receive(data);
     }
     bool load() {
-        if (!host::prepare())
+        if (!host::prepare()) {
             ll::mod::NativeMod::current()->getLogger().error("BedrockThrow host packages unavailable");
+            return false;
+        }
         overlay::load(preferences);
         ll::mod::NativeMod::current()->getLogger().info("BedrockThrow client " BT_VERSION " loaded");
         return true;
