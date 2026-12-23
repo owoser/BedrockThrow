@@ -3,75 +3,194 @@ param(
     [ValidateSet('both','client','server')][string]$Side = 'both',
     [string]$OutputRoot = (Join-Path $PSScriptRoot '../../Artifacts/BedrockThrow')
 )
+Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-$repo = Split-Path -Parent $PSScriptRoot
-$targets = if ($Side -eq 'both') { 'server','client' } else { $Side }
-$packs = @{}
-foreach ($kind in 'behavior','resource') {
-    $packs[$kind] = Get-Content -LiteralPath "$repo/${kind}_pack/manifest.json" -Raw | ConvertFrom-Json
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$targets = if ($Side -eq 'both') { @('server', 'client') } else { @($Side) }
+$utf8 = [Text.UTF8Encoding]::new($false)
+
+$versionSource = [IO.File]::ReadAllText((Join-Path $repo 'version.lua'))
+$versionMatch = [regex]::Match($versionSource, 'BT_VERSION\s*=\s*["'']([^"'']+)["'']')
+if (!$versionMatch.Success) { throw 'version.lua does not declare BT_VERSION' }
+$expectedVersion = $versionMatch.Groups[1].Value
+
+$bp = Get-Content -LiteralPath (Join-Path $repo 'behavior_pack/manifest.json') -Raw | ConvertFrom-Json
+$rp = Get-Content -LiteralPath (Join-Path $repo 'resource_pack/manifest.json') -Raw | ConvertFrom-Json
+$bpVersion = ($bp.header.version -join '.')
+$rpVersion = ($rp.header.version -join '.')
+if ($bpVersion -ne $expectedVersion -or $rpVersion -ne $expectedVersion) {
+    throw "Pack manifest version mismatch (expected $expectedVersion)"
 }
-$dep = $packs.behavior.dependencies[0]
-$revision = $packs.resource.header.version -join '.'
-if ($dep.uuid -ne $packs.resource.header.uuid -or ($dep.version -join '.') -ne $revision -or
-    ($packs.behavior.header.version -join '.') -ne $revision) { throw 'Pack dependency mismatch' }
-$version = $null
-foreach ($target in $targets) {
-    $mod = "$repo/build/$target/BedrockThrow"
-    $meta = Get-Content -LiteralPath "$mod/manifest.json" -Raw | ConvertFrom-Json
-    if ($meta.platform -ne $target -or $meta.name -ne 'BedrockThrow' -or $meta.entry -ne 'BedrockThrow.dll' -or
-        $meta.version -notmatch '^\d+\.\d+\.\d+([-.][0-9A-Za-z.-]+)?$' -or
-        ($version -and $version -ne $meta.version)) { throw "Inconsistent build for $target" }
-    $version = $meta.version
+$resourceDependency = @($bp.dependencies | Where-Object { $_.uuid -eq $rp.header.uuid })
+if ($resourceDependency.Count -ne 1 -or ($resourceDependency[0].version -join '.') -ne $rpVersion) {
+    throw 'Behavior/resource pack dependency mismatch'
 }
+
+$btpackExe = Join-Path $repo 'build/v30/bin/btpack.exe'
+$btpackLicense = Join-Path $repo 'build/v30/bin/btpack-LICENSE.txt'
+foreach ($required in @($btpackExe, $btpackLicense)) {
+    if (!(Test-Path -LiteralPath $required) -or (Get-Item -LiteralPath $required).Length -le 0) {
+        throw "Required btpack asset is missing: $required"
+    }
+}
+
+function Add-ArchiveFile {
+    param(
+        [System.Collections.Specialized.OrderedDictionary]$Files,
+        [string]$ArchivePath,
+        [string]$SourcePath
+    )
+    if ([string]::IsNullOrWhiteSpace($ArchivePath) -or $ArchivePath.Contains('\') -or
+        $ArchivePath.StartsWith('/') -or $ArchivePath.Contains(':')) {
+        throw "Unsafe archive path: $ArchivePath"
+    }
+    if ($Files.Contains($ArchivePath)) { throw "Duplicate archive entry: $ArchivePath" }
+    if (!(Test-Path -LiteralPath $SourcePath -PathType Leaf)) { throw "Missing source file: $SourcePath" }
+    $extension = [IO.Path]::GetExtension($SourcePath).ToLowerInvariant()
+    if ($extension -in @('.pdb', '.bbmodel', '.log', '.env', '.pyc')) {
+        throw "Forbidden distribution file: $SourcePath"
+    }
+    $Files[$ArchivePath] = (Resolve-Path -LiteralPath $SourcePath).Path
+}
+
+function Add-ArchiveTree {
+    param(
+        [System.Collections.Specialized.OrderedDictionary]$Files,
+        [string]$SourceDirectory,
+        [string]$ArchivePrefix
+    )
+    if (!(Test-Path -LiteralPath $SourceDirectory -PathType Container)) {
+        throw "Missing source directory: $SourceDirectory"
+    }
+    $root = (Resolve-Path -LiteralPath $SourceDirectory).Path
+    foreach ($file in Get-ChildItem -LiteralPath $root -File -Recurse) {
+        $relative = [IO.Path]::GetRelativePath($root, $file.FullName).Replace('\', '/')
+        if ($relative -match '(^|/)(cache|tests|__pycache__)(/|$)') {
+            throw "Forbidden distribution path: $relative"
+        }
+        Add-ArchiveFile $Files ($ArchivePrefix.TrimEnd('/') + '/' + $relative) $file.FullName
+    }
+}
+
+$versionByTarget = $null
 foreach ($target in $targets) {
+    $client = $target -eq 'client'
+    $modRoot = Join-Path $repo "build/$target/BedrockThrow"
+    $metaPath = Join-Path $modRoot 'manifest.json'
+    $dllPath = Join-Path $modRoot 'BedrockThrow.dll'
+    if (!(Test-Path -LiteralPath $metaPath) -or !(Test-Path -LiteralPath $dllPath)) {
+        throw "Missing $target build output"
+    }
+    $meta = Get-Content -LiteralPath $metaPath -Raw | ConvertFrom-Json
+    if ($meta.platform -ne $target -or $meta.name -ne 'BedrockThrow' -or
+        $meta.entry -ne 'BedrockThrow.dll' -or $meta.version -ne $expectedVersion) {
+        throw "Inconsistent $target build metadata"
+    }
+    if ($versionByTarget -and $versionByTarget -ne $meta.version) {
+        throw 'Client/server version mismatch'
+    }
+    $versionByTarget = $meta.version
+
     $directory = Join-Path $OutputRoot $target
     [IO.Directory]::CreateDirectory($directory) | Out-Null
-    $client = $target -eq 'client'
-    $ext = if ($client) { 'mcmod' } else { 'zip' }
+    $extension = if ($client) { 'mcmod' } else { 'zip' }
     $prefix = if ($client) { '' } else { 'BedrockThrow/' }
-    $destination = Join-Path $directory "BedrockThrow-$target-v$version.$ext"
-    $tmp = "$destination.$([guid]::NewGuid()).tmp"
-    $files = [ordered]@{}
-    foreach ($name in 'manifest.json','BedrockThrow.dll') {
-        $files["$prefix$name"] = "$repo/build/$target/BedrockThrow/$name"
+    $destination = Join-Path $directory "BedrockThrow-$target-v$($meta.version).$extension"
+    $temporary = "$destination.$([guid]::NewGuid()).tmp"
+    $files = [System.Collections.Specialized.OrderedDictionary]::new()
+    $inline = [ordered]@{}
+
+    Add-ArchiveFile $files "${prefix}manifest.json" $metaPath
+    Add-ArchiveFile $files "${prefix}BedrockThrow.dll" $dllPath
+    Add-ArchiveFile $files "${prefix}btpack.exe" $btpackExe
+    Add-ArchiveFile $files "${prefix}btpack-LICENSE.txt" $btpackLicense
+
+    Add-ArchiveTree $files (Join-Path $repo 'packs/default') "${prefix}packs/default"
+    Add-ArchiveTree $files (Join-Path $repo 'schemas') "${prefix}schemas"
+    foreach ($kind in @('behavior_pack', 'resource_pack')) {
+        $source = Join-Path $repo $kind
+        Add-ArchiveTree $files $source "${prefix}base/$kind"
+        $legacyBase = if ($client) { "${prefix}" } else { "${prefix}world/" }
+        $legacyName = if ($kind -eq 'behavior_pack') { 'behavior_packs' } else { 'resource_packs' }
+        Add-ArchiveTree $files $source "${legacyBase}${legacyName}/BedrockThrow"
     }
-    $packRoot = if ($client) { "" } else { "world/" }
-    foreach ($kind in 'behavior','resource') {
-        $src = Join-Path $repo "${kind}_pack"
-            foreach ($file in Get-ChildItem -LiteralPath $src -File -Recurse) {
-                if ($file.Extension -notin '.json','.lang','.png','.ogg') { throw "Unrecognized pack file $file" }
-                $relative = [IO.Path]::GetRelativePath($src,$file.FullName).Replace('\','/')
-                $files["$packRoot${kind}_packs/BedrockThrow/$relative"] = $file.FullName
-            }
+
+    if (!$client) {
+        $examples = @(
+            [pscustomobject]@{ Kind = 'behavior'; Manifest = $bp },
+            [pscustomobject]@{ Kind = 'resource'; Manifest = $rp }
+        )
+        foreach ($entry in $examples) {
+            $head = $entry.Manifest.header
+            $example = ConvertTo-Json -InputObject @([ordered]@{ pack_id = $head.uuid; version = @($head.version) }) -Depth 6
+            $inline["${prefix}world/world_$($entry.Kind)_packs.example.json"] = $example + "`n"
+        }
     }
+
     try {
-        $zip = [IO.Compression.ZipFile]::Open($tmp,'Create')
+        $zip = [IO.Compression.ZipFile]::Open($temporary, 'Create')
         try {
-            foreach ($entry in $files.GetEnumerator()) {
-                [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,$entry.Value,$entry.Key) | Out-Null
+            foreach ($item in ($files.GetEnumerator() | Sort-Object Key)) {
+                [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $item.Value, $item.Key) | Out-Null
             }
-            if (!$client) {
-                foreach ($kind in 'behavior','resource') {
-                    $head = $packs[$kind].header
-                    $json = ConvertTo-Json -InputObject @(@{pack_id=$head.uuid;version=$head.version}) -Depth 5
-                    $entry = $zip.CreateEntry("world/world_${kind}_packs.example.json")
-                    $writer = [IO.StreamWriter]::new($entry.Open())
-                    try { $writer.WriteLine($json) } finally { $writer.Dispose() }
+            foreach ($item in ($inline.GetEnumerator() | Sort-Object Key)) {
+                $archiveEntry = $zip.CreateEntry($item.Key)
+                $stream = $archiveEntry.Open()
+                try {
+                    $bytes = $utf8.GetBytes([string]$item.Value)
+                    $stream.Write($bytes, 0, $bytes.Length)
+                } finally {
+                    $stream.Dispose()
                 }
             }
-        } finally { $zip.Dispose() }
-        $zip = [IO.Compression.ZipFile]::OpenRead($tmp)
+        } finally {
+            $zip.Dispose()
+        }
+
+        $zip = [IO.Compression.ZipFile]::OpenRead($temporary)
         try {
-            foreach ($entry in $files.GetEnumerator()) {
-                $stream = $zip.GetEntry($entry.Key).Open()
-                try { $hash = (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash }
-                finally { $stream.Dispose() }
-                if ($hash -ne (Get-FileHash -LiteralPath $entry.Value).Hash) { throw "Archive mismatch $($entry.Key)" }
+            $expectedCount = $files.Count + $inline.Count
+            if ($zip.Entries.Count -ne $expectedCount) {
+                throw "Archive entry count mismatch for $destination"
             }
-        } finally { $zip.Dispose() }
-        [IO.File]::Move($tmp,$destination,$true)
+            $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+            foreach ($entry in $zip.Entries) {
+                if (!$seen.Add($entry.FullName)) { throw "Duplicate archive entry $($entry.FullName)" }
+            }
+            foreach ($item in $files.GetEnumerator()) {
+                $archiveEntry = $zip.GetEntry($item.Key)
+                if (!$archiveEntry) { throw "Missing archive entry $($item.Key)" }
+                $stream = $archiveEntry.Open()
+                try {
+                    $entryHash = (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash
+                } finally {
+                    $stream.Dispose()
+                }
+                $sourceHash = (Get-FileHash -LiteralPath $item.Value -Algorithm SHA256).Hash
+                if ($entryHash -ne $sourceHash) { throw "Archive hash mismatch $($item.Key)" }
+            }
+            foreach ($item in $inline.GetEnumerator()) {
+                $archiveEntry = $zip.GetEntry($item.Key)
+                if (!$archiveEntry) { throw "Missing generated entry $($item.Key)" }
+                $stream = $archiveEntry.Open()
+                $reader = [IO.StreamReader]::new($stream, $utf8, $true)
+                try {
+                    $actual = $reader.ReadToEnd()
+                } finally {
+                    $reader.Dispose()
+                }
+                if ($actual -ne [string]$item.Value) { throw "Generated entry mismatch $($item.Key)" }
+            }
+        } finally {
+            $zip.Dispose()
+        }
+
+        [IO.File]::Move($temporary, $destination, $true)
         Write-Host "Verified $([IO.Path]::GetFullPath($destination))"
     } finally {
-        if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp }
+        if (Test-Path -LiteralPath $temporary) {
+            Remove-Item -LiteralPath $temporary -Force
+        }
     }
 }

@@ -1,0 +1,128 @@
+# SPDX-License-Identifier: GPL-3.0-only
+"""Validate clean installations of both released archives, including the bundled CLI."""
+from pathlib import Path
+import hashlib
+import json
+import subprocess
+import sys
+import tempfile
+from zipfile import ZipFile, ZIP_DEFLATED
+
+OFFICIAL = {"bedrock_throw:" + name for name in ("m67_frag", "m18_smoke", "m84_flash", "molotov")}
+
+
+def load(file):
+    return json.loads(file.read_text(encoding="utf-8-sig"))
+
+
+def tree(path):
+    return {p.relative_to(path).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in path.rglob("*") if p.is_file()}
+
+
+def unpack(file, dest, prefix):
+    with ZipFile(file) as archive:
+        names = archive.namelist()
+        assert len(names) == len(set(names))
+        for name in names:
+            assert ".." not in name and "\\" not in name and ":" not in name and not name.startswith("/")
+            assert not name.endswith((".pdb", ".bbmodel", ".log", ".env"))
+            assert "/source/" not in name and "cache/" not in name and "tests/" not in name
+        archive.extractall(dest)
+    mod = dest / prefix
+    assert (mod / "BedrockThrow.dll").stat().st_size > 0
+    assert (mod / "btpack.exe").is_file() and (mod / "btpack-LICENSE.txt").is_file()
+    assert (mod / "packs/default/pack.json").is_file()
+    return mod
+
+
+def run(mod, *args, ok=True):
+    proc = subprocess.run([str(mod / "btpack.exe"), *map(str, args)], cwd=mod.parent,
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=80)
+    assert (proc.returncode == 0) == ok, (args, proc.returncode, proc.stdout[-1200:])
+
+
+def check_output(output, ids):
+    doc = load(output / "registry.json")
+    items = {row["id"]: row for row in doc["items"]}
+    assert set(items) == ids and len(items) == len(doc["items"])
+    bp, rp = output / "behavior_pack", output / "resource_pack"
+    b, r = [load(p / "manifest.json") for p in (bp, rp)]
+    assert {"uuid": r["header"]["uuid"], "version": r["header"]["version"]} in b["dependencies"]
+    for folder, key, expected in ((bp / "items", "item", ids), (rp / "attachables", "attachable", ids),
+                                  (bp / "entities", "entity", {x["flight"] for x in items.values()}),
+                                  (rp / "entity", "client_entity", {x["flight"] for x in items.values()})):
+        actual = [load(p)["minecraft:" + key]["description"]["identifier"] for p in folder.rglob("*.json")]
+        assert set(actual) == expected and len(actual) == len(expected), (folder, actual, expected)
+    for file in ("animations/hold.animation.json", "render_controllers/player_arms.json"):
+        content = (rp / file).read_text(encoding="utf8")
+        assert all(item_id in content for item_id in ids), file
+    return items
+
+
+def exercise(mod):
+    output = mod / "cache/compiled"
+    compile_args = ("compile", "--root", mod, "--output", output)
+    run(mod, *compile_args)
+    check_output(output, OFFICIAL)
+    baseline = tree(output)
+    run(mod, "create", "--root", mod, "--id", "test")
+    custom = mod / "packs/test"
+    definition = custom / "data/test/throwables/blue_smoke.json"
+    assert definition.is_file()
+    run(mod, *compile_args)
+    ids = OFFICIAL | {"test:blue_smoke"}
+    items = check_output(output, ids)
+    custom_item = items["test:blue_smoke"]
+    assert custom_item["flight"] == "test:blue_smoke_flight"
+    assert custom_item["rules"]["smokeLife"] == 18
+    assert items["bedrock_throw:m18_smoke"]["rules"]["smokeLife"] != 18
+    assert custom_item["smoke_particle"].startswith("test:")
+    staged = tree(output)
+    assert staged["resource_pack/manifest.json"] != baseline["resource_pack/manifest.json"]
+    run(mod, *compile_args)
+    assert tree(output) == staged, "repeated compile changed output bytes"
+    data = load(definition)
+    data["effects"]["smoke"]["duration"] = 17
+    if "smokeLife" in data.get("rules", {}):
+        data["rules"]["smokeLife"] = 17
+    definition.write_text(json.dumps(data), encoding="utf8")
+    run(mod, *compile_args)
+    assert check_output(output, ids)["test:blue_smoke"]["rules"]["smokeLife"] == 17
+    assert tree(output / "resource_pack") == {k[14:]: v for k, v in staged.items() if k.startswith("resource_pack/")}
+    with ZipFile(mod / "packs/test.zip", "w", ZIP_DEFLATED) as archive:
+        for file in custom.rglob("*"):
+            if file.is_file():
+                archive.write(file, file.relative_to(custom))
+    previous = tree(output)
+    run(mod, *compile_args, ok=False)
+    assert tree(output) == previous, "failed duplicate install changed working output"
+    custom.rename(mod / "outside-test")
+    run(mod, *compile_args)
+    check_output(output, ids)
+    config = mod / "config/packs.json"
+    config.parent.mkdir(exist_ok=True)
+    config.write_text('{"disabled":["test"]}', encoding="utf8")
+    run(mod, *compile_args)
+    check_output(output, OFFICIAL)
+    assert "test:blue_smoke" not in (output / "resource_pack/animations/hold.animation.json").read_text()
+    print("PASS installed CLI, fifth item, rule-only change, stability, rollback, ZIP and disable")
+
+
+def main(client, server):
+    with tempfile.TemporaryDirectory(prefix="BT 发行验收 ") as tmp:
+        path = Path(tmp)
+        a = unpack(client, path / "client", "")
+        b = unpack(server, path / "server", "BedrockThrow")
+        versions = [load(p / "manifest.json") for p in (a, b)]
+        assert [v["platform"] for v in versions] == ["client", "server"]
+        assert versions[0]["version"] == versions[1]["version"]
+        for name in ("base", "packs"):
+            assert tree(a / name) and tree(a / name) == tree(b / name)
+        assert (a / "btpack.exe").read_bytes() == (b / "btpack.exe").read_bytes()
+        print("PASS dual artifacts", versions[0]["version"], len(tree(a / "base")), "shared base files")
+        exercise(a)
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:])
