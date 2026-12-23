@@ -150,7 +150,7 @@ void packsReload(CommandOrigin const& origin, CommandOutput& out) {
     if (!host::validate())
         return out.error("重载前校验失败；当前注册表与规则保持不变，请查看服务端日志");
     if (!host::sameResources())
-        return out.error("检测到资源或行为包内容变更；禁止热重载资源，请重启世界/服务器");
+        return out.error("检测到资源或行为包内容变更；禁止热重载资源，请重启客户端或独立服");
     if (!panel::reload())
         return out.error("规则重载失败；当前注册表与规则保持不变，请查看服务端日志");
     auto current = currentCatalog();
@@ -212,8 +212,8 @@ void debug(CommandOrigin const& origin, CommandOutput& out) {
 } // namespace
 
 void setup() {
-    static bool registered = false;
-    if (registered) return;
+    // LL owns and clears CommandHandle instances with each server command
+    // registry. Do not cache a "registered" state or any LL reference here.
     auto& registrar = ll::command::CommandRegistrar::getServerInstance();
     auto& command = registrar.getOrCreateCommand("bt", "BedrockThrow 投掷包与物品管理", CommandPermissionLevel::Any);
     command.overload().execute(&status);
@@ -225,6 +225,5 @@ void setup() {
     command.overload<ItemInfoArgs>().text("items").text("info").required("id").execute(&itemsInfo);
     command.overload<GiveArgs>().text("give").required("id").optional("count").execute(&give);
     command.overload().text("debug").execute(&debug);
-    registered = true;
 }
 } // namespace bt::commands

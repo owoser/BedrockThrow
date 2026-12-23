@@ -4,6 +4,7 @@
 #include "Panel.h"
 #include "pack/Registry.h"
 #include "pack/Commands.h"
+#include "ll/api/event/command/ServerCommandRegisterEvent.h"
 #include "ll/api/event/server/ServerStoppingEvent.h"
 #include "ll/api/event/EventBus.h"
 #include "ll/api/event/player/PlayerJoinEvent.h"
@@ -31,7 +32,9 @@ class Server {
     uint32_t serial = 0;
     bool loadAttempted = false, registryReady = false;
 #ifdef BT_CLIENT
-    bool clientCommandsRegistered = false;
+    // Re-bound by LL for every integrated-server world. Never cache a
+    // CommandHandle or CommandRegistry reference across world lifecycles.
+    ll::event::ListenerPtr commandRegister;
 #endif
 
     void onJoin(Player& p) {
@@ -49,14 +52,6 @@ class Server {
 
     void advance(Level& level) {
         if (!registryReady || level.isClientSide()) return;
-#ifdef BT_CLIENT
-        // The client has no ServerInstance during mod enable. Register only
-        // after the integrated server has produced a real server level tick.
-        if (!clientCommandsRegistered) {
-            clientCommandsRegistered = true;
-            bt::commands::setup();
-        }
-#endif
         panel::enter(level);
         std::vector<NetworkIdentifier> expired;
         {
@@ -168,6 +163,16 @@ class Server {
         if (!registryReady) return false;
         if (!effects::installMessages()) return false;
         auto& bus = ll::event::EventBus::getInstance();
+#ifdef BT_CLIENT
+        // LL clears and rebuilds the server CommandRegistrar for every world.
+        // Run after LL's builtin listener so our handles are recreated against
+        // the fresh registry rather than reusing destroyed signatures.
+        commandRegister = bus.emplaceListener<ll::event::command::ServerCommandRegisterEvent>(
+            [](ll::event::command::ServerCommandRegisterEvent& event) {
+                if (event.isClientHostedServer()) bt::commands::setup();
+            },
+            ll::event::EventPriority::Low);
+#endif
         join = bus.emplaceListener<ll::event::PlayerJoinEvent>(
             [this](ll::event::PlayerJoinEvent& e) { onJoin(e.self()); });
         leave = bus.emplaceListener<ll::event::PlayerDisconnectEvent>([this](ll::event::PlayerDisconnectEvent& e) {
@@ -182,17 +187,23 @@ class Server {
         tick = bus.emplaceListener<ll::event::ServerLevelTickEvent>(
             [this](ll::event::ServerLevelTickEvent& e) { advance(e.level()); });
         stop = bus.emplaceListener<ll::event::ServerStoppingEvent>([this](auto&) { reset(); });
+#ifdef BT_CLIENT
+        if (commandRegister && join && leave && tick && stop) return true;
+#else
         if (join && leave && tick && stop) {
-#ifndef BT_CLIENT
             bt::commands::setup();
-#endif
             return true;
         }
+#endif
         disable();
         return false;
     }
     bool disable() {
         effects::uninstallMessages();
+#ifdef BT_CLIENT
+        if (commandRegister) ll::event::EventBus::getInstance().removeListener(commandRegister);
+        commandRegister.reset();
+#endif
         for (auto* listener : {&join, &leave, &tick, &stop}) {
             if (*listener) ll::event::EventBus::getInstance().removeListener(*listener);
             listener->reset();
