@@ -319,6 +319,12 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    # Frozen Windows builds otherwise use the local ANSI code page for pipes
+    # and log files. Keep native console handling and embedded callers intact.
+    if argv is None:
+        for stream in (sys.stdout, sys.stderr):
+            if hasattr(stream, "reconfigure") and not stream.isatty():
+                stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     parser = build_parser()
     args = parser.parse_args(list(argv) if argv is not None else None)
     try:

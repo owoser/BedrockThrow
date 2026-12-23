@@ -38,8 +38,9 @@ def unpack(file, dest, prefix):
 
 def run(mod, *args, ok=True):
     proc = subprocess.run([str(mod / "btpack.exe"), *map(str, args)], cwd=mod.parent,
-                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=80)
-    assert (proc.returncode == 0) == ok, (args, proc.returncode, proc.stdout[-1200:])
+                          capture_output=True, timeout=80)
+    assert (proc.returncode == 0) == ok, (args, proc.returncode, proc.stderr[-1200:], proc.stdout[-1200:])
+    return proc.stdout.decode("utf-8")
 
 
 def check_output(output, ids):
@@ -71,6 +72,10 @@ def exercise(mod):
     custom = mod / "packs/test"
     definition = custom / "data/test/throwables/blue_smoke.json"
     assert definition.is_file()
+    validation = json.loads(run(mod, "validate", "--root", mod, "--json"))
+    assert validation["ok"] and "test:blue_smoke" in validation["items"]
+    names = {pack["id"]: pack["name"] for pack in validation["packs"]}
+    assert names["test"] == load(custom / "pack.json")["name"] == "测试投掷包"
     run(mod, *compile_args)
     ids = OFFICIAL | {"test:blue_smoke"}
     items = check_output(output, ids)
