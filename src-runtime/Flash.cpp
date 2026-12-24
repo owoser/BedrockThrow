@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "Flash.h"
+#include "protocol/Flash.h"
+#ifndef BT_FLASH_UNIT_TEST
 #include "Effects.h"
 #include "Panel.h"
-#include "protocol/Flash.h"
 #include "ll/api/mod/NativeMod.h"
 #include "ll/api/service/Bedrock.h"
 #include "mc/platform/UUID.h"
@@ -30,6 +31,10 @@ namespace bt::smoke {
 float thickness(int dimension, Vec3 const& from, Vec3 const& to);
 }
 #endif
+#else
+// BT_FLASH_UNIT_TEST includes the real source after defining minimal engine,
+// panel and packet harness types in tests/unit/flash_runtime.cpp.
+#endif
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <array>
@@ -46,9 +51,15 @@ float thickness(int dimension, Vec3 const& from, Vec3 const& to);
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <vector>
 
 namespace bt::flash {
 using namespace rule;
+#ifdef BT_FLASH_UNIT_TEST
+namespace test {
+void captureSnapshot(FlashSnapshot const& packet, Player& player);
+}
+#endif
 namespace {
 
 constexpr mce::UUID SlowModifierId{0x4254464C41534831ull, 0x434F4E4355535301ull};
@@ -85,6 +96,34 @@ std::mutex queryLock;
 std::deque<PendingQuery> pendingQueries;
 std::unordered_map<NetworkIdentifier, std::chrono::steady_clock::time_point> queryNextAllowed;
 Tick lastServerTick = 0;
+
+// Shared by the packet handler and the runtime test harness. The caller must
+// not hold queryLock. Timestamps are injected so cooldown behaviour is
+// deterministic without sleeping or replacing the production algorithm.
+bool admitQuery(NetworkIdentifier const& network, std::chrono::steady_clock::time_point now,
+                std::uint32_t session, std::uint32_t revision) {
+    if (!session) return false;
+    std::lock_guard guard(queryLock);
+    auto next = queryNextAllowed.find(network);
+    if (next != queryNextAllowed.end()) {
+        if (now < next->second) return false;
+        next->second = now + queryCooldown;
+    } else {
+        if (queryNextAllowed.size() >= maxQueryConnections) {
+            for (auto it = queryNextAllowed.begin(); it != queryNextAllowed.end();) {
+                if (it->second <= now)
+                    it = queryNextAllowed.erase(it);
+                else
+                    ++it;
+            }
+            if (queryNextAllowed.size() >= maxQueryConnections) return false;
+        }
+        queryNextAllowed.emplace(network, now + queryCooldown);
+    }
+    if (pendingQueries.size() >= maxPendingQueries) return false;
+    pendingQueries.push_back(PendingQuery{network, session, revision});
+    return true;
+}
 
 std::uint32_t nextRevision() {
     auto value = revisionCounter.fetch_add(1, std::memory_order_relaxed) + 1;
@@ -262,6 +301,14 @@ void fillChannels(FlashSnapshot::Data& out, Sample const& sample) {
     }
 }
 
+void deliverPacket(FlashSnapshot const& packet, Player& player) {
+#ifdef BT_FLASH_UNIT_TEST
+    test::captureSnapshot(packet, player);
+#else
+    packet.sendTo(player);
+#endif
+}
+
 void sendSnapshot(Player& player, Record const& rec, Tick now) {
     if (!messagesReady.load(std::memory_order_relaxed)) return;
     auto session = panel::sessionOf(player);
@@ -299,7 +346,7 @@ void sendSnapshot(Player& player, Record const& rec, Tick now) {
         data.dimension = rec.dimension;
         data.flags = ClearSnapshot;
     }
-    packet.sendTo(player);
+    deliverPacket(packet, player);
 }
 
 void sendClear(Player& player, int dimension, Tick now, std::uint32_t revision) {
@@ -312,7 +359,7 @@ void sendClear(Player& player, int dimension, Tick now, std::uint32_t revision) 
     packet.data.serverTick = now;
     packet.data.dimension = dimension;
     packet.data.flags = ClearSnapshot;
-    packet.sendTo(player);
+    deliverPacket(packet, player);
 }
 
 } // namespace
@@ -554,25 +601,7 @@ struct QueryHandler final
     void handlePacket(NetworkIdentifier const& network, NetEventCallback&, ll::network::PacketSide,
                       FlashQuery const& packet) const {
         if (!packet.data.valid() || !messagesReady.load(std::memory_order_relaxed)) return;
-        auto now = std::chrono::steady_clock::now();
-        std::lock_guard guard(queryLock);
-        auto next = queryNextAllowed.find(network);
-        if (next != queryNextAllowed.end()) {
-            if (now < next->second) return;
-            next->second = now + queryCooldown;
-        } else {
-            if (queryNextAllowed.size() >= maxQueryConnections) {
-                for (auto it = queryNextAllowed.begin(); it != queryNextAllowed.end();)
-                    if (it->second <= now)
-                        it = queryNextAllowed.erase(it);
-                    else
-                        ++it;
-                if (queryNextAllowed.size() >= maxQueryConnections) return;
-            }
-            queryNextAllowed.emplace(network, now + queryCooldown);
-        }
-        if (pendingQueries.size() >= maxPendingQueries) return;
-        pendingQueries.push_back(PendingQuery{network, packet.data.session, packet.data.revision});
+        admitQuery(network, std::chrono::steady_clock::now(), packet.data.session, packet.data.revision);
     }
 };
 } // namespace bt::flash
