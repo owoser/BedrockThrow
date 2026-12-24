@@ -547,7 +547,8 @@ LL_TYPE_INSTANCE_HOOK(PerceptionSetTarget, ll::memory::HookPriority::High, Mob, 
     Traits traits = traitsFor(*this);
     Policy policy = basePolicy();
     Input input = inputFor(*this, *target, traits, now, policy);
-    bool effect = input.smokeThickness > 0.f || input.smokeLoad > 0.f || input.blind > 0.f;
+    bool effect = input.smokeThickness > 0.f || input.smokeLoad > 0.f || input.blind > 0.f ||
+                  input.concuss > 0.f || input.deaf > 0.f;
     bool recovery = false;
     {
         std::lock_guard lock(stateMutex);
