@@ -1,29 +1,35 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "ClientLifecycle.h"
+#include <atomic>
 #include <cassert>
+#include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <cstdio>
+#include <future>
+#include <mutex>
 #include <optional>
+#include <thread>
 
 using bt::clientlifecycle::Greeting;
 using bt::clientlifecycle::Phase;
+using bt::clientlifecycle::SerializedState;
 using bt::clientlifecycle::State;
 
 namespace {
 using Lifecycle = State<std::uint64_t>;
+using LockedLifecycle = SerializedState<std::uint64_t>;
 constexpr std::uint64_t Local = 0;
 constexpr std::uint64_t RemoteA = 100;
 constexpr std::uint64_t RemoteB = 200;
-} // namespace
 
-int main() {
+void testBasicLifecycle() {
     Lifecycle lifecycle;
     assert(lifecycle.currentPhase() == Phase::Idle);
     assert(lifecycle.stage(1, RemoteA) == Greeting::Rejected);
     assert(lifecycle.stage(0, RemoteA) == Greeting::Rejected);
 
-    // Early greeting: it is staged while joining and activated exactly once at
-    // level join, with its original source retained for later packets.
+    // Early greeting: staged while joining, then activated once at level join.
     lifecycle.beginJoin(false);
     assert(lifecycle.currentPhase() == Phase::Joining);
     assert(lifecycle.stage(7, RemoteA) == Greeting::Staged);
@@ -41,10 +47,9 @@ int main() {
     assert(lifecycle.accepts(9, RemoteA));
     assert(!lifecycle.accepts(9, RemoteB));
     assert(lifecycle.stage(9, RemoteA) == Greeting::Duplicate);
-    assert(lifecycle.stage(8, RemoteA) == Greeting::Rejected);
+    assert(lifecycle.stage(7, RemoteA) == Greeting::Rejected); // retired superseded serial
 
-    // Late greeting: join completes first, the greeting arrives later, and
-    // the next game tick promotes it using the same expected connection.
+    // Late greeting: join completes first, then the next tick promotes it.
     lifecycle.leave();
     lifecycle.beginJoin(false);
     auto lateJoin = lifecycle.joinLevel(std::optional<std::uint64_t>{RemoteB});
@@ -56,34 +61,36 @@ int main() {
     assert(!lifecycle.needsPromotion());
     assert(lifecycle.promote(std::optional<std::uint64_t>{RemoteB}) == 0);
 
-    // Cancel clears the active and pending state. A late greeting from the
-    // cancelled attempt cannot leak into the next join generation.
+    // Cancel clears active and pending state. An already staged/active serial
+    // is retired so the next generation cannot promote it again.
     lifecycle.stage(13, RemoteA);
     lifecycle.leave();
     assert(lifecycle.currentPhase() == Phase::Idle);
     assert(lifecycle.activeSessionValue() == 0 && lifecycle.pendingCount() == 0);
-    assert(lifecycle.stage(13, RemoteA) == Greeting::Rejected);
+    assert(lifecycle.stage(12, RemoteB) == Greeting::Rejected);
     lifecycle.beginJoin(false);
     assert(lifecycle.currentGeneration() != 0);
     auto afterCancel = lifecycle.joinLevel(std::optional<std::uint64_t>{RemoteA});
     assert(afterCancel.session == 0);
 
-    // Reconnect with a late old-source greeting and a real new-source
-    // greeting in either order. Matching by source selects the live server.
+    // Reconnect with an old-source greeting and the live source in either
+    // order: source binding selects the live server, never the stale source.
+    std::uint32_t generationSerial = 20;
     for (bool oldFirst : {true, false}) {
+        auto oldSerial = generationSerial++;
+        auto freshSerial = generationSerial++;
         lifecycle.beginJoin(false);
-        std::uint64_t expected = RemoteB;
         if (oldFirst) {
-            assert(lifecycle.stage(20, RemoteA) == Greeting::Staged);
-            assert(lifecycle.stage(21, RemoteB) == Greeting::Staged);
+            assert(lifecycle.stage(oldSerial, RemoteA) == Greeting::Staged);
+            assert(lifecycle.stage(freshSerial, RemoteB) == Greeting::Staged);
         } else {
-            assert(lifecycle.stage(21, RemoteB) == Greeting::Staged);
-            assert(lifecycle.stage(20, RemoteA) == Greeting::Staged);
+            assert(lifecycle.stage(freshSerial, RemoteB) == Greeting::Staged);
+            assert(lifecycle.stage(oldSerial, RemoteA) == Greeting::Staged);
         }
-        auto reconnected = lifecycle.joinLevel(std::optional<std::uint64_t>{expected});
-        assert(reconnected.session == 21);
-        assert(lifecycle.accepts(21, RemoteB));
-        assert(!lifecycle.accepts(20, RemoteA));
+        auto reconnected = lifecycle.joinLevel(std::optional<std::uint64_t>{RemoteB});
+        assert(reconnected.session == freshSerial);
+        assert(lifecycle.accepts(freshSerial, RemoteB));
+        assert(!lifecycle.accepts(oldSerial, RemoteA));
         lifecycle.leave();
     }
 
@@ -97,9 +104,8 @@ int main() {
     assert(lifecycle.promote(std::optional<std::uint64_t>{RemoteB}) == 31);
     lifecycle.leave();
 
-    // Integrated/local server can have an absent or non-matching network
-    // identity. The local-server marker and player host hint must keep it
-    // playable instead of filtering the legitimate greeting away.
+    // Integrated/local server can have an absent or non-matching identity.
+    // The local marker and player host hint must keep it playable.
     lifecycle.beginJoin(true);
     assert(lifecycle.stage(40, Local) == Greeting::Staged);
     auto localJoin = lifecycle.joinLevel(std::optional<std::uint64_t>{RemoteA});
@@ -114,21 +120,10 @@ int main() {
     lifecycle.leave();
 
     // Missing local-network identity on a non-local transport keeps the
-    // compatibility fallback so transports that do not expose an id still work.
+    // compatibility fallback for transports that do not expose an id.
     lifecycle.beginJoin(false);
     assert(lifecycle.stage(42, RemoteA) == Greeting::Staged);
     assert(lifecycle.joinLevel(std::nullopt).session == 42);
-    lifecycle.leave();
-
-    // Same source re-handshake replaces the older serial instead of creating a
-    // second candidate. A duplicated active handshake remains idempotent.
-    lifecycle.beginJoin(false);
-    assert(lifecycle.stage(50, RemoteA) == Greeting::Staged);
-    assert(lifecycle.stage(51, RemoteA) == Greeting::Staged);
-    assert(lifecycle.pendingCount() == 1);
-    assert(lifecycle.joinLevel(std::optional<std::uint64_t>{RemoteA}).session == 51);
-    assert(lifecycle.stage(51, RemoteA) == Greeting::Duplicate);
-    assert(lifecycle.stage(52, RemoteA) == Greeting::Rejected);
     lifecycle.leave();
 
     // A join event without a preceding start event is handled defensively.
@@ -137,18 +132,196 @@ int main() {
     assert(lifecycle.stage(60, RemoteA) == Greeting::Staged);
     assert(lifecycle.promote(std::optional<std::uint64_t>{RemoteA}) == 60);
     lifecycle.leave();
+}
 
-    // Reuse a session serial over a new connection after reconnect.
+void testTimeoutReissueAndRetiredSerials() {
+    Lifecycle lifecycle;
     lifecycle.beginJoin(false);
-    assert(lifecycle.stage(1, RemoteA) == Greeting::Staged);
-    assert(lifecycle.joinLevel(std::optional<std::uint64_t>{RemoteA}).session == 1);
+    assert(lifecycle.stage(20, RemoteA) == Greeting::Staged);
+    assert(lifecycle.joinLevel(std::optional<std::uint64_t>{RemoteA}).session == 20);
+
+    // ACK missing/retransmitted: same source + same challenge stays idempotent.
+    assert(lifecycle.stage(20, RemoteA) == Greeting::Duplicate);
+    // Integrated server timed out its peer and issued a fresh, lower serial.
+    // The old serial is retired after rekey; the fresh one is accepted.
+    assert(lifecycle.stage(11, RemoteA) == Greeting::Renewed);
+    assert(lifecycle.activeSessionValue() == 11);
+    assert(lifecycle.accepts(11, RemoteA));
+    assert(!lifecycle.accepts(20, RemoteA));
+    assert(lifecycle.stage(20, RemoteA) == Greeting::Rejected);
+    assert(lifecycle.stage(11, RemoteA) == Greeting::Duplicate);
+    // A later same-source greeting from a different transport is not allowed
+    // to steal an active session.
+    assert(lifecycle.stage(12, RemoteB) == Greeting::Rejected);
+
+    // After a world transition, the previous active serial cannot be replayed
+    // into the new generation, while a fresh serial can be staged.
     lifecycle.leave();
     lifecycle.beginJoin(false);
-    assert(lifecycle.stage(1, RemoteB) == Greeting::Staged);
-    assert(lifecycle.joinLevel(std::optional<std::uint64_t>{RemoteB}).session == 1);
-    assert(lifecycle.accepts(1, RemoteB));
-    assert(!lifecycle.accepts(1, RemoteA));
+    assert(lifecycle.stage(11, RemoteA) == Greeting::Rejected);
+    assert(lifecycle.stage(21, RemoteA) == Greeting::Staged);
+    assert(lifecycle.joinLevel(std::optional<std::uint64_t>{RemoteA}).session == 21);
+    lifecycle.leave();
 
-    std::puts("PASS: client lifecycle early/late greetings, cancel, reconnect, source filtering and local-server fallback");
+    // Same-source pre-join replacement retains the newest greeting and
+    // retires the older challenge.
+    lifecycle.beginJoin(false);
+    assert(lifecycle.stage(30, RemoteA) == Greeting::Staged);
+    assert(lifecycle.stage(13, RemoteA) == Greeting::Staged);
+    assert(lifecycle.pendingCount() == 1);
+    assert(lifecycle.stage(30, RemoteA) == Greeting::Rejected);
+    assert(lifecycle.joinLevel(std::optional<std::uint64_t>{RemoteA}).session == 13);
+    lifecycle.leave();
+
+    // Local integrated server can expose more than one source during join.
+    // The freshest staged greeting wins when no local-network id is available.
+    lifecycle.beginJoin(true);
+    assert(lifecycle.stage(40, RemoteA) == Greeting::Staged);
+    assert(lifecycle.stage(14, RemoteB) == Greeting::Staged);
+    auto local = lifecycle.joinLevel(std::nullopt);
+    assert(local.session == 14);
+    assert(lifecycle.accepts(14, RemoteB));
+    assert(!lifecycle.accepts(40, RemoteA));
+    lifecycle.leave();
+}
+
+void testAtomicApplication() {
+    LockedLifecycle lifecycle;
+    std::atomic<int> writes{0};
+
+    lifecycle.beginJoin(false, [&] { writes.store(0); });
+    assert(lifecycle.stage(10, RemoteA) == Greeting::Staged);
+    assert(lifecycle.joinLevel(std::optional<std::uint64_t>{RemoteA}, false, [&] { writes.store(0); }).session == 10);
+    assert(lifecycle.session() == 10);
+    assert(lifecycle.applyPacket(10, RemoteA, [&] { writes.store(1); }));
+    assert(writes.load() == 1);
+
+    // Once the world is cleared, a packet that was valid before cannot write.
+    lifecycle.leave([&] { writes.store(0); });
+    assert(!lifecycle.applyPacket(10, RemoteA, [&] { writes.store(99); }));
+    assert(writes.load() == 0);
+
+    // Same numeric session on a new source must not pass the old source's
+    // packet into the new world. A concurrent leave cannot interleave between
+    // validation and application because both happen under the state mutex.
+    lifecycle.beginJoin(false, [&] { writes.store(0); });
+    assert(lifecycle.stage(10, RemoteB) == Greeting::Staged);
+    assert(lifecycle.joinLevel(std::optional<std::uint64_t>{RemoteB}, false, [&] { writes.store(0); }).session == 10);
+    assert(!lifecycle.applyPacket(10, RemoteA, [&] { writes.store(88); }));
+    assert(writes.load() == 0);
+    assert(lifecycle.applyPacket(10, RemoteB, [&] { writes.store(2); }));
+    assert(writes.load() == 2);
+
+    std::mutex waitMutex;
+    std::condition_variable waitCv;
+    bool release = false;
+    std::promise<void> callbackEntered;
+    std::promise<void> leaveStarting;
+    std::atomic<bool> leaveDone{false};
+    std::thread packet([&] {
+        bool accepted = lifecycle.applyPacket(10, RemoteB, [&] {
+            callbackEntered.set_value();
+            std::unique_lock lock(waitMutex);
+            waitCv.wait(lock, [&] { return release; });
+            writes.store(7);
+        });
+        assert(accepted);
+    });
+    callbackEntered.get_future().wait();
+    std::thread transition([&] {
+        leaveStarting.set_value();
+        lifecycle.leave([&] { writes.store(0); });
+        leaveDone.store(true);
+    });
+    leaveStarting.get_future().wait();
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    assert(!leaveDone.load());
+    {
+        std::lock_guard lock(waitMutex);
+        release = true;
+    }
+    waitCv.notify_one();
+    packet.join();
+    transition.join();
+    assert(leaveDone.load());
+    assert(writes.load() == 0);
+    assert(lifecycle.session() == 0);
+
+    // A beginJoin transition arriving during packet application must wait for
+    // that application to finish, then clear it before publishing the new
+    // generation. The late callback never lands after cleanup.
+    lifecycle.beginJoin(false, [&] { writes.store(0); });
+    assert(lifecycle.stage(52, RemoteA) == Greeting::Staged);
+    assert(lifecycle.joinLevel(std::optional<std::uint64_t>{RemoteA}, false, [&] { writes.store(0); }).session == 52);
+    std::promise<void> joinCallbackEntered, joinStarting;
+    std::atomic<bool> joinDone{false};
+    {
+        std::lock_guard lock(waitMutex);
+        release = false;
+    }
+    {
+        std::thread packet([&] {
+            bool accepted = lifecycle.applyPacket(52, RemoteA, [&] {
+                joinCallbackEntered.set_value();
+                std::unique_lock lock(waitMutex);
+                waitCv.wait(lock, [&] { return release; });
+                writes.store(8);
+            });
+            assert(accepted);
+        });
+        joinCallbackEntered.get_future().wait();
+        std::thread transition([&] {
+            joinStarting.set_value();
+            lifecycle.beginJoin(false, [&] { writes.store(0); });
+            joinDone.store(true);
+        });
+        joinStarting.get_future().wait();
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        assert(!joinDone.load());
+        {
+            std::lock_guard lock(waitMutex);
+            release = true;
+        }
+        waitCv.notify_one();
+        packet.join();
+        transition.join();
+    }
+    assert(joinDone.load());
+    assert(writes.load() == 0);
+    assert(lifecycle.currentPhase() == Phase::Joining);
+    assert(lifecycle.session() == 0);
+
+    // Early Settings are allowed for a pending candidate, but replacing that
+    // candidate serial retires the old one immediately.
+    assert(lifecycle.stage(60, RemoteA) == Greeting::Staged);
+    assert(lifecycle.session() == 0);
+    assert(lifecycle.applyPacket(60, RemoteA, [&] { writes.store(4); }));
+    assert(writes.load() == 4);
+    assert(lifecycle.stage(61, RemoteA) == Greeting::Staged);
+    assert(!lifecycle.applyPacket(60, RemoteA, [&] { writes.store(91); }));
+    assert(writes.load() == 4);
+
+    // Reissued active serial updates the atomic mirror and old session packets
+    // stay rejected, including after a source-preserving timeout reissue.
+    assert(lifecycle.joinLevel(std::optional<std::uint64_t>{RemoteA}, false, [&] { writes.store(0); }).session == 61);
+    assert(lifecycle.stage(62, RemoteA) == Greeting::Renewed);
+    assert(lifecycle.session() == 62);
+    assert(!lifecycle.applyPacket(61, RemoteA, [&] { writes.store(90); }));
+    assert(lifecycle.applyPacket(62, RemoteA, [&] { writes.store(3); }));
+    assert(writes.load() == 3);
+    // Rekey also retires every superseded pending greeting; the old session is
+    // not resurrected by a late duplicate from another or the same source.
+    assert(lifecycle.stage(62, RemoteB) == Greeting::Rejected);
+    assert(lifecycle.stage(61, RemoteA) == Greeting::Rejected);
+    lifecycle.leave([&] { writes.store(0); });
+}
+
+} // namespace
+
+int main() {
+    testBasicLifecycle();
+    testTimeoutReissueAndRetiredSerials();
+    testAtomicApplication();
+    std::puts("PASS: client lifecycle source/generation, timeout reissue, atomic apply and no reverse-lock deadlock");
     return 0;
 }

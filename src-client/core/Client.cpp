@@ -203,8 +203,7 @@ class Client {
     std::atomic<unsigned> preferences{'B' + 256 + 512 + visual::defaults};
     unsigned appliedPreferences = 0;
     bool hasAppliedPreferences = false;
-    std::mutex lifecycleLock;
-    clientlifecycle::State<NetworkIdentifier> lifecycle;
+    clientlifecycle::SerializedState<NetworkIdentifier> lifecycle;
     std::optional<NetworkIdentifier> localNetwork() {
         auto ci = ll::service::getClientInstance();
         if (!ci) return std::nullopt;
@@ -274,7 +273,7 @@ class Client {
     void completeSwitch(Player& p) {
         int target = std::exchange(switchTo, -1);
         hotbarIntent = 0;
-        if (target >= 0 && session.load() == current.session && p.isAlive() &&
+        if (target >= 0 && lifecycle.session() == current.session && p.isAlive() &&
             p.getSelectedItemSlot() == current.slot && p.getSelectedItem().getTypeName() == itemId)
             p.mInventory->selectSlot(target, ContainerID::Inventory);
         cancelAt = 0;
@@ -295,7 +294,7 @@ class Client {
         samples.clear();
     }
     void sampleFlights(Level& level, int dimension) {
-        if (!level.isClientSide() || !session.load()) return;
+        if (!level.isClientSide() || !lifecycle.session()) return;
         {
             std::lock_guard guard(spawnMutex);
             for (auto const& pending : pendingSpawns)
@@ -337,7 +336,7 @@ class Client {
             cancelAt = millis();
             cancelFrom = kind == Bottle ? bottlePose(unsigned(cancelAt - press)) : poseTime(cancelAt, press, 0, 0);
         }
-        if (holding && current.session == session.load()) send(Op::Cancel);
+        if (holding && current.session == lifecycle.session()) send(Op::Cancel);
         holding = rDown = false;
         press = armAt = releaseAt = 0;
     }
@@ -388,7 +387,7 @@ class Client {
             auto pose = bottle ? bottlePose(elapsed, data.held)
                                : poseTime(elapsed + 1, 1, data.armed ? data.armed + 1 : 0, 0);
             unsigned duration = returnDuration(pose, bottle);
-            bool done = age > 1500 || data.session != session.load() ||
+            bool done = age > 1500 || data.session != lifecycle.session() ||
                         (phase == BottlePose::Throw && age >= recoveryMs) ||
                         (phase == BottlePose::Cancel && age >= duration);
             if (p && (p->getDimensionId() != local.getDimensionId() || !p->isAlive() ||
@@ -432,7 +431,8 @@ class Client {
         }
         others(*p, *level, simulation);
         auto global = snapshot();
-        if (simulation && session.load()) audio::tick(*p, session.load(), global[rule::numbers]);
+        auto activeSession = lifecycle.session();
+        if (simulation && activeSession) audio::tick(*p, activeSession, global[rule::numbers]);
         if (switchTo >= 0 && (millis() >= cancelAt + returnMs() || !playable(*ci))) completeSwitch(*p);
         if (focusInterrupted.exchange(false) || (holding && !playable(*ci))) interrupt();
         auto chosen = choose(*p, global);
@@ -442,7 +442,7 @@ class Client {
         // on that empty slot until the fuse expires or the player changes slots.
         bool lastArmed =
             armAt && !releaseAt && p->getSelectedItem().isNull() && p->getSelectedItemSlot() == current.slot;
-        bool active = session.load() && (chosen || lastArmed);
+        bool active = activeSession && (chosen || lastArmed);
         if (!active && !equipped && !press) return;
         auto now = millis();
         bool committed = armAt || releaseAt;
@@ -464,7 +464,7 @@ class Client {
         static const HashedString swingShort("bt_ring");
         if (previousSlot != p->getSelectedItemSlot() || selectedId != previousId) {
             using audio::Cue;
-            if (session.load() && !previousId.empty() && previousKind != Unknown && !lastArmed && !committed &&
+            if (activeSession && !previousId.empty() && previousKind != Unknown && !lastArmed && !committed &&
                 p->isAlive()) {
                 Kind old = previousKind;
                 Cue cue = Cue(unsigned(Cue::StowFrag) + old);
@@ -585,7 +585,7 @@ class Client {
         if (!e.buttonData()) {
             if (holding) {
                 holding = false;
-                if (current.session == session.load()) {
+                if (current.session == lifecycle.session()) {
                     send(Op::Release);
                     releasedMs = current.held;
                     releaseAt = std::max(millis(), press + (kind == Bottle ? bottleReady(releasedMs) : prepareTicks * 50));
@@ -601,7 +601,7 @@ class Client {
             e.cancel();
             return;
         }
-        auto id = session.load();
+        auto id = lifecycle.session();
         if (!id || e.isCancelled()) return;
         auto* p = client->getLocalPlayer();
         if (!p || !clientworld::usable(*p, *client)) return;
@@ -631,49 +631,20 @@ class Client {
     }
 
   public:
-    std::atomic<uint32_t> session{0};
     void beginJoin(bool localServer = false) {
-        {
-            std::lock_guard guard(lifecycleLock);
-            lifecycle.beginJoin(localServer);
-            session.store(0, std::memory_order_release);
-        }
-        resetWorldState();
+        lifecycle.beginJoin(localServer, [this] { resetWorldState(); });
     }
     void joinLevel(std::optional<NetworkIdentifier> const& expected, bool localHint = false) {
-        clientlifecycle::JoinResult joined;
-        {
-            std::lock_guard guard(lifecycleLock);
-            joined = lifecycle.joinLevel(expected, localHint);
-            session.store(joined.session, std::memory_order_release);
-        }
-        if (joined.implicitBegin) resetWorldState();
+        (void)lifecycle.joinLevel(expected, localHint, [this] { resetWorldState(); });
     }
-    void leaveWorld() {
-        {
-            std::lock_guard guard(lifecycleLock);
-            lifecycle.leave();
-            session.store(0, std::memory_order_release);
-        }
-        resetWorldState();
-    }
+    void leaveWorld() { lifecycle.leave([this] { resetWorldState(); }); }
     bool stageGreeting(uint32_t serial, NetworkIdentifier const& source) {
-        std::lock_guard guard(lifecycleLock);
         return lifecycle.stage(serial, source) != clientlifecycle::Greeting::Rejected;
     }
     void promoteGreeting() {
-        {
-            std::lock_guard guard(lifecycleLock);
-            if (!lifecycle.needsPromotion()) return;
-        }
+        if (!lifecycle.needsPromotion()) return;
         auto expected = localNetwork();
-        std::lock_guard guard(lifecycleLock);
-        auto ready = lifecycle.promote(expected);
-        if (ready) session.store(ready, std::memory_order_release);
-    }
-    bool acceptsSession(uint32_t serial, NetworkIdentifier const& source) {
-        std::lock_guard guard(lifecycleLock);
-        return lifecycle.accepts(serial, source);
+        (void)lifecycle.promote(expected);
     }
     bool deferSwitch(PlayerInventory& inventory, int slot) {
         auto ci = ll::service::getClientInstance();
@@ -681,7 +652,7 @@ class Client {
         if (!ci || !p || !clientworld::usable(*p, *ci) || p->mInventory.get() != &inventory) return false;
         hotbarIntent = 0;
         if (!holding || armAt || releaseAt || !playable(*ci) || !p->isAlive() ||
-            current.session != session.load() || current.slot != p->getSelectedItemSlot() ||
+            current.session != lifecycle.session() || current.slot != p->getSelectedItemSlot() ||
             p->getSelectedItem().getTypeName() != itemId || slot == current.slot || millis() < press + 110)
             return false;
         interrupt();
@@ -689,32 +660,38 @@ class Client {
         return true;
     }
     void frame(float alpha) {
-        if (session.load()) animate(false, alpha);
+        if (lifecycle.session()) animate(false, alpha);
     }
     void observe(BottlePose::Data const& data, NetworkIdentifier const& source) {
-        if (!session.load() || !data.valid() || !acceptsSession(data.session, source)) return;
-        auto catalog = pack::view();
-        if (!catalog) return;
-        auto* def = pack::find(*catalog, data.itemId());
-        if (!def) return;
-        std::lock_guard guard(lock);
-        if (!session.load() || data.session != session.load() || data.age > 30000 || data.held > 65535 ||
-            data.armed > 30000 || data.phase > BottlePose::Cancel || pending.size() >= 256)
+        // Poses are continuous presentation updates, so they are only valid for
+        // the activated session. Settings may arrive for a pending candidate
+        // because the server can sync immediately after the greeting ACK.
+        if (!data.valid() || data.age > 30000 || data.held > 65535 || data.armed > 30000 ||
+            data.phase > BottlePose::Cancel || lifecycle.session() != data.session)
             return;
-        pending.insert_or_assign(ActorUniqueID{data.owner},
-                                 Remote{data, millis(), *def, effectiveRules(rules, *def)});
+        (void)lifecycle.applyPacket(data.session, source, [&] {
+            auto catalog = pack::view();
+            if (!catalog) return;
+            auto* def = pack::find(*catalog, data.itemId());
+            if (!def) return;
+            std::lock_guard guard(lock);
+            if (pending.size() >= 256) return;
+            pending.insert_or_assign(ActorUniqueID{data.owner},
+                                     Remote{data, millis(), *def, effectiveRules(rules, *def)});
+        });
     }
     void receive(Settings::Data const& data, NetworkIdentifier const& source) {
-        if (!acceptsSession(data.session, source)) return;
-        {
-            std::lock_guard guard(lock);
-            if (data.rules.error()) return;
-            rules = data.rules;
-            creativeEditor = (data.permissions & Creative) != 0;
-        }
-        pack::receive(data);
-        applySmokeRules();
-        overlay::receive(data);
+        if (data.rules.error()) return;
+        (void)lifecycle.applyPacket(data.session, source, [&] {
+            {
+                std::lock_guard guard(lock);
+                rules = data.rules;
+                creativeEditor = (data.permissions & Creative) != 0;
+            }
+            pack::receive(data);
+            applySmokeRules();
+            overlay::receive(data);
+        });
     }
     bool load() {
         if (!host::prepare()) {
@@ -757,7 +734,7 @@ class Client {
             lamps.clear();
             applyLocalPreferences();
             promoteGreeting();
-            auto id = session.load(std::memory_order_relaxed);
+            auto id = lifecycle.session();
             if (!id) return;
             auto& level = e.level();
             if (!level.isClientSide()) return;
@@ -793,7 +770,7 @@ class Client {
                 if (bDown) return;
                 if (holding) interrupt();
                 bDown = true;
-                if (auto s = session.load()) {
+                if (auto s = lifecycle.session()) {
                     overlay::open(s);
                 } else if (auto* who = ci->getLocalPlayer(); who && clientworld::usable(*who, *ci)) {
                     who->sendMessage("BedrockThrow · 当前世界未连接到兼容服务端");
@@ -803,7 +780,7 @@ class Client {
             if (e.keyCode() != 'R') return;
             bool edge = e.isDown() && !rDown;
             rDown = e.isDown();
-            if (!holding || current.session != session.load()) return;
+            if (!holding || current.session != lifecycle.session()) return;
             auto ci = ll::service::getClientInstance();
             if (!ci || !playable(*ci) || e.isCancelled()) {
                 interrupt();
@@ -837,15 +814,11 @@ class Client {
     }
     bool disable() {
         Hotbar::unhook();
-        audio::clear();
         ObserveFlight::unhook();
         Graphics::unhook();
         FocusLost::unhook();
         FocusGained::unhook();
-        clearFlights();
-        pack::clearView();
-        applySmokeRules();
-        fireview::clear();
+        lifecycle.leave([this] { resetWorldState(); });
         smokeview::disable();
         flashview::disable();
         overlay::disable();
@@ -855,11 +828,6 @@ class Client {
             p->reset();
         }
         holding = rDown = false;
-        {
-            std::lock_guard guard(lifecycleLock);
-            lifecycle.leave();
-            session.store(0, std::memory_order_release);
-        }
         return true;
     }
 };
