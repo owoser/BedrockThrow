@@ -20,7 +20,7 @@ assets/<namespace>/
 - 官方四件沿用 `bedrock_throw` 与 `Kind` 对应的基础资源；其他包使用自己的包 ID。
 - 自定义部件使用自己的资源 ID，不覆盖父包文件。
 - 显示的 `display` 描述支持 `extends`；可继承父模型与动画 profile，再覆写 `icon`、`texture` 或动画项。
-- 资源生成阶段会按类型改写 `smoke_particle` 与 `sounds` 映射；不要手工依赖未生成的内部文件名。
+- 资源生成阶段会按 `effects.smoke.particle`、`display.smoke_particle`、`effects.smoke.color` 的优先级解析或生成 `smoke_particle`，并回写 `sounds` 映射。不要手工依赖未生成的内部文件名，也不要把旧单段 `smoke_white/red/green/purple` 当作标准形态模板。
 
 ### display 描述示例
 
@@ -58,6 +58,12 @@ assets/<namespace>/
 | `sounds/blue_smoke/vent.ogg` | `resource_pack/sounds/test/blue_smoke/vent.ogg` | 自动事件 `test.blue_smoke.vent` |
 
 完整可复制的几何、图标/贴图、动画和声音 JSON 与文件路径见[资源替换完整示例](/development/resources)。
+
+### 烟雾粒子的两条路径
+
+- 标准路径不写 `smoke_particle`。客户端从权威烟雾副本采样七种形态，`cloud` 主体、`root` 根部、`edge` 烟冠、`inner` 内部、`wisp` 卷丝、`thin` 薄烟与完全回填、`vortex` 洞口与局部回填，再配合白、红、绿、紫四色形成 28 个内置粒子 ID。四张 32×32 贴图和粒子定义由仓库 `scripts/smoke_art.py` 生成，普通包作者无需重建。
+- 自定义路径可让 `effects.smoke.particle` 或 `display.smoke_particle` 指向本包已有的粒子，也可以只写 `effects.smoke.color`，由编译器生成 `<namespace>:<key>_smoke` 并回写 `item.smoke_particle`。显式粒子优先于颜色生成，两者都为空才使用内置四色。
+- 示例 `examples/packs/test` 的 `test:blue_smoke` 走 `effects.smoke.color=#438AFF` 路径，编译得到 `test:blue_smoke_smoke`。运行时该烟团带 `CustomParticle=1`，客户端跳过标准七形态采样，改由服务端按权威体素触发自定义粒子。自定义粒子文件缺失时只缺少该类视觉，不会叠加标准白烟，也不会改变服务端厚度、遮挡或伤害。
 
 ## 建模前：确认模型身份与动作
 
@@ -100,7 +106,7 @@ assets/<namespace>/
 
 沿用官方燃烧瓶的 `effects.fire_area` 即可使用新火焰，旧包无需新增字段。通过[火区参数](../reference/packs.md)调整范围和时间。修改手持瓶口的发光贴图不会改变场景火带。
 
-![独立服实机画面，顶面的火滴与地面的火焰](../../docs/fire-ribbon.png)
+![隔离实机图，燃烧瓶顶面的火滴与地面火焰，仅对应这一轮场景](../../docs/fire-ribbon.png)
 
 1. **确定外形。** 先按地面、墙面和顶面分别画出运动方向。保留石面和空隙，确认颜色与轮廓后再制帧。概念图与实机截图分开保存。
 2. **修改基础资源。** 核心维护者依次运行 `python -B scripts/fire_art.py` 和 `python -B scripts/ceiling_art.py`。两者共用色板、火膜和火舌绘制方法，输出横排 16 帧的透明像素图集。普通附属包作者无需运行它们。
@@ -115,15 +121,18 @@ Set-Location .\mods\BedrockThrow
 .\btpack.exe compile --root . --output .\cache\manual-model-check --json
 ```
 
-检查输出中的 `attachables`、`entity`、`models/entity`、`textures`、`animations`、`sounds` 和 `registry.json` 是否指向自定义 `test:*` 资源。需要运行仓库资源检查时可使用 `python -B tests/check_assets.py` 等维护者脚本。
+检查输出中的 `attachables`、`entity`、`models/entity`、`textures`、`animations`、`sounds` 和 `registry.json` 是否指向自定义 `test:*` 资源。需要运行仓库资源检查时可使用 `python -B tests/check_assets.py`、`python -B tests/test_smoke_art.py` 和 `python -B tests/test_fire_art.py` 等维护者脚本。
+
+验证证据分为两组。离线资源检查包括 `scripts/smoke_art.py` 的透明贴图与帧条带、`scripts/fire_art.py` 与 `scripts/ceiling_art.py` 的图集、编辑器预览和单测接触表，只能证明像素、形状、UV 与重建一致，不能代替游戏内透明排序、光影和性能。隔离实机图必须来自同一检出双端和隔离世界或独立服，记录提交、版本、画质、机位、曝光与光影。上面的 `fire-ribbon.png` 是燃烧瓶场景的隔离实机图，不证明最新烟雾外观或 Arke/Photon 组合已经通过。
 
 然后在隔离的本地世界与独立服测试：
 
 1. 准备、蓄力、松手、R 温雷、切槽与取消。
 2. 第一/第三人称姿态、透明排序、拉环方向、布条接触和光照。
 3. 贴图在深浅背景、快捷栏和小尺寸下的辨识度。
-4. 自定义烟色/声音/粒子是否存在，资源包缺失时是否有明确回退。
-5. 将该定义导出并重新导入 Blockbench / 资源校验器，确认无丢失引用。
+4. 自定义烟色、声音和粒子是否存在且没有叠画。自定义粒子缺失时只缺少对应视觉，不应回退标准白烟。
+5. 核对标准七形态四色、蓝烟自定义路径、穿行扰动回填和画质切换的实机表现，并记录未测范围。
+6. 将该定义导出并重新导入 Blockbench / 资源校验器，确认无丢失引用。
 
 ## Throw Pack 接入清单
 
@@ -134,4 +143,4 @@ Set-Location .\mods\BedrockThrow
 - [ ] `menu.fields` 只引用当前 kind 的规范规则 Key；若不在 `menu.fields` 声明，面板仍会补齐该 kind 的模块属性。
 - [ ] 编译后检查 `registry.json` 的 `display`、`flight`、`smoke_particle`、`sounds`。
 - [ ] 客户端本地包放入 `mods/BedrockThrow/packs/` 后完全重启客户端；独立服只更新服务端包并重启服务端，客户端重新连接接收资源。
-- [ ] 未指定烟色的 M18 可切换 `tint` 预设；填写 `effects.smoke.color` 或显式 `smoke_particle` 后烟色行显示真实固定色并锁定预设。
+- [ ] 未指定烟色的 M18 可切换 `tint` 预设；填写 `effects.smoke.color` 或显式 `smoke_particle` 后烟色行显示真实固定色并锁定预设，快照按自定义粒子处理且客户端不叠加标准七形态。

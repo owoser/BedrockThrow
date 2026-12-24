@@ -2,7 +2,7 @@
 
 [项目首页](../README.md) · [网络协议](PROTOCOL.md) · [进度与决策](PROGRESS.md)
 
-本文对应 **0.4.0 开发版**，以当前源码为准。规则、Throw Pack、权威烟雾、M84 三通道、生物感知和只读查询接口已进入仓库。客户端 `SmokeView`/`FlashView` 已通过 `Client.cpp` 与 Alt+B “画质与无障碍”页接线。首轮隔离暂存包在进入本地世界时触发 `TrajectoryMoveHook` 读取未绑定 `mLevel` 的崩溃，`bd72feb` 已为轨迹钩子增加零关卡保护，`4212e35`、`12711d1` 与 `66d0408` 加固客户端世界门禁和 View 过渡，仍需同源双端实机复测。实机状态以[进度记录](PROGRESS.md)和[测试记录](TESTING.md)为准。
+本文对应 **0.4.0 开发版**，以当前源码为准。规则、Throw Pack、权威烟雾、M84 三通道、生物感知、只读查询接口与内联 TaCZ 适配边界已进入仓库。离线单测、编译和纯算法采样不等同于双端实机通过，隔离实机按[进度记录](PROGRESS.md)和[测试记录](TESTING.md)分项记录。最新烟雾外观、穿行回填、弹丸交互和第三方光影仍待下一轮同源双端复测。
 
 ## 1. 模块依赖
 
@@ -37,7 +37,7 @@ packs/<id>/ ──tools/btpack──► behavior_pack + resource_pack + registry
 | `src-runtime/Game.cpp` | 权威动作、持有状态、库存提交、飞行物理、触发与清场 |
 | `src-runtime/Effects.cpp` | 逐物品规则结算、组合效果、伤害、火区与事件，并驱动 `smoke::tick`、`flash::tick`、`perception::tick/clear` |
 | `src-runtime/Smoke.cpp`、`Flash.cpp`、`Perception.cpp` | 权威烟雾世界采样与同步、M84 状态/同步/查询、AI 感知 Hook 与过滤 |
-| `src-runtime/Trajectory.cpp`、`compat/TaczProbe.*` | 仅扫描活跃烟雾维度的真实实体轨迹段，运行时探测 TaCZ `1.2.0-beta.3` 并降级 |
+| `src-runtime/Trajectory.cpp`、`compat/TaczProbe.*` | 内联在现有模组目标内，仅扫描活跃烟雾维度的真实实体轨迹段，精确探测 TaCZ `1.2.0-beta.3` 并按能力报告降级，不链接 TaCZ 库 |
 | `src-runtime/PerceptionApi.cpp`、`sdk/include/bedrock_throw_server_api.h` | 0.4.0 只读服务端查询函数表：烟雾线段、闪光状态、感知结果 |
 | `src-runtime/Foley.cpp` | 权威端空间音效路由、距离衰减、每物品声音事件覆盖 |
 | `src-runtime/Panel.cpp` | schema 7 规则保存、schema 1–6 备份迁移、全局与每物品编辑、预设导入导出、权威目录发布与同步 |
@@ -102,7 +102,12 @@ host::validate()
 
 物理步进由 `FlightPhysics.h` 和 `Game.cpp` 执行。每刻最多处理五段碰撞，沿路径比较首个水格与实体方块碰撞的先后。入水限速，水下碰底改用 `waterBounce`。材质影响可调，每次有效反弹后降低后续回弹，法向速度上限为每刻 6 格。静止时复查支撑。燃烧瓶保持碰撞破碎和遇水熄灭。
 
-M18 烟雾由 `bt::smoke::World` 以 0.5 格默认边长维护，单团默认预算 4096 体素、每维最多 8 个烟源。固定模式在触发点扩散，跟随模式只更新唯一载体烟源，释放后的主体烟体留在释放位置并按寿命消散。地形密封、局部方块变化、线性有效浓度、实际厚度 DDA、射线/球体/盒体挖洞回填和重叠上限都在共享状态层完成。权威端按会话和维度发送分块快照、增量、交互、移除和请求重同步。M67 通过 `smoke::disperse` 驱散烟体。`aiCover` 仍控制该物品是否参与公共视线遮挡。
+M18 烟雾由 `bt::smoke::World` 以默认 0.5 格边长、6 格半径、5 格高度、单团 4096 体素预算和每维 8 个活跃烟团上限维护。固定模式在触发点扩散，跟随模式只更新唯一载体烟源，旧位置作为 `Detached` 尾巴衰减，释放后的主体烟体留在释放位置并按寿命消散。
+
+- 地形密封、局部方块变化、线性有效浓度、实际厚度 DDA、射线/球体/盒体挖洞回填、M67 驱散和重叠上限都在共享状态层完成。
+- 玩家与活体生物穿行按前后 AABB 中心和逐团 `smokeWalkRadius` 做扫掠盒判定，按 `smokeWalkStrength` 相对原始目标浓度降浓并在 `smokeWalkRefill` 内回填。扰动按烟团逐刻累计，单团每刻最多 24 格，所有烟团合计最多 64 格，多个实体同刻作用于同一烟团时共享 24 格额度，交错命中保留更深或更久的孔洞。
+- 服务端实际发送 `SmokeSnapshot`、`SmokeDelta` 和 `SmokeRemove`，客户端发送 `SmokeRequest`。`SmokeEvent` 目前只保留编解码和客户端应用路径，服务端不发独立事件包，挖洞、穿行扰动和 M67 驱散结果统一并入 `SmokeDelta op=Terrain` 或完整快照。
+- `aiCover` 是逐物品规则，决定该烟团是否进入 AI 有效烟雾并集。`aiCover=false` 的烟团仍保留视觉表现、M84 视觉衰减和弹道挖洞，但不进入 AI 遮挡判定。
 
 ### 触发与组合效果
 
@@ -126,11 +131,29 @@ M18 烟雾由 `bt::smoke::World` 以 0.5 格默认边长维护，单团默认预
 
 客户端 `Client.cpp` 以本地动作时钟做表现插值，提交输入后等待权威结果。`SampleFlights` 追踪已注册飞行实体 ID，只为已知物品的飞行模型补间；`Audio.cpp` 从 `SoundEvent` 读取可选事件名，无法使用时回退到默认 `bedrock_throw.*` 音色。服务端 `Foley.cpp` 在声音映射查找时同时处理近距离爆炸与远距离音色。
 
-`FireView.cpp` 消费 `FireArea` 快照并生成客户端火焰/光照，保持每 Tick 粒子和光照预算。`SmokeView.cpp`/`SmokeRender.cpp` 消费 `Smoke*` 副本，标准烟团按画质输出表面、内层和边缘粒子，`CustomParticle` 烟团交给包自定义粒子层，通用采样主动跳过它，避免重复叠加白烟。名牌遮挡按每团 `PvpHideName` 与 `occlusionMilli` 判断，M18 感知规则提供全局开关和默认阈值。当前只交付标准粒子和自定义粒子资源路径，不注入世界体素着色器或接管深度缓冲。`FlashView.cpp` 消费 `FlashSnapshot`，处理本机白屏或深色闪光、暗角、耳鸣与环境衰减。权威端在 `Server.cpp` 启用 `flash::installMessages`、`perception::enable` 和 `trajectory::enable`，并在世界步进后调用 `trajectory::tick`，退出与停服按逆序清理。
+`FireView.cpp` 消费 `FireArea` 快照并生成客户端火焰/光照，保持每 Tick 粒子和光照预算。`SmokeView.cpp`/`SmokeRender.cpp` 消费 `Smoke*` 副本，当前只交付粒子表现路径，不注入世界体素着色器或接管深度缓冲。
+
+- 标准烟团在客户端按权威体素采样，输出七种形态和四色。`smoke_cloud` 为主体、`smoke_root` 为近地根部、`smoke_edge` 为烟冠与外缘、`smoke_inner` 为内部烟芯、`smoke_wisp` 为内部卷丝、`smoke_thin` 为薄烟与完全回填、`smoke_vortex` 为洞口与局部回填。白、红、绿、紫四种 tint 共对应 28 个 `bedrock_throw:smoke_<family>_<color>` 粒子 ID。
+- `scripts/smoke_art.py` 确定性生成 4 张 32×32 RGBA 贴图（`bt_smoke_volume`、`bt_smoke_crown`、`bt_smoke_wisp`、`bt_smoke_vortex`）和上述 28 个粒子定义。旧单段 `smoke_<color>` 文件仅作兼容资源保留，不参与当前七形态标准采样。
+- 每刻采样预算按低、中、高画质分为 64、112、144 次，视距为 32、42、56 格。“烟雾粒子回退”只把采样预算固定为 64，当前 `status().fallback` 恒为 `true`，Alt+B 显示“标准粒子模式”。采样候选只来自现有有效体素，锚点留在所属体素内，洞口、消散和缺失邻居不产生锚点。
+- `CustomParticle` 烟团由权威端每 6 Tick 在有效密度不低于 24 的权威体素上触发包声明粒子，至多 28 个位置，跟随时若启用喷口组件，喷口也改用该自定义粒子。客户端标准采样跳过该烟团，避免重复叠加。自定义粒子资源缺失时只缺少视觉层，不回退成内置白烟，服务端厚度与遮挡不受影响。
+- 名牌遮挡按每团 `PvpHideName` 与 `occlusionMilli` 判断。客户端默认隐藏开关与阈值从权威目录中 M18 的 `pvpHideName` 与 `perceptionThickness` 读取，不提供客户端透视开关。
+
+`FlashView.cpp` 消费 `FlashSnapshot`，处理本机白屏或深色闪光、暗角、耳鸣与环境衰减。权威端在 `Server.cpp` 启用 `flash::installMessages`、`perception::enable` 和 `trajectory::enable`，并在世界步进后调用 `trajectory::tick`，退出与停服按逆序清理。
 
 ### 生物感知与只读查询
 
-`bt::perception` 使用共享状态机维护视觉、听觉、近战接触、最后目击、恢复等待和特殊生物乘数，经 `Actor::canSee` Hook 接入原版可见性。`Effects.cpp` 的每刻调用将 `perception::configure(panel::current())`、`tick` 和 `clear` 纳入统一生命周期。`GetBedrockThrowServerApi` 提供版本化只读烟雾线段、闪光状态与感知查询，不开放写入型注册或管理能力。
+`bt::perception` 使用共享状态机维护视觉、听觉、近战接触、最后目击、恢复等待和特殊生物乘数，经 `Actor::canSee` 与 `Mob::$setTarget` 两个 Hook 接入原版可见性和目标选择。`Server.cpp` 在启用服务端时要求 `perception::enable()` 成功，任一 Hook 不可用就记录 `canSee`、`setTarget` 可用性并回滚本次效果与闪光协议安装。感知模块没有单独的全局规则开关，`aiCover=false` 只让具体烟团退出 AI 遮挡计算，不能关闭整个感知模块。
+
+`Effects.cpp` 每刻当前只调用 `perception::tick`，清场调用 `perception::clear`。`perception::configure(Rules)` 接口存在，但当前运行时没有调用点，基础策略保持共享默认 Policy，逐烟团规则通过命中烟团的 `Volume.rules` 参与策略选择，这是仍需接入的已知边界。AI 遮挡使用 `segmentInfluence` 中各 `aiCover=true` 烟团计算的 `coverThickness` 并集及其有效单团厚度和，装饰烟不进入重叠因子的分子或分母。M84 视觉衰减继续读取全部烟雾并集。`GetBedrockThrowServerApi` 提供版本化只读烟雾线段、闪光状态与感知查询，`query_perception` 与 `query_perception_snapshot` 在感知未启用时返回 `BT_UNAVAILABLE`，不开放写入型注册或管理能力。
+
+### 内联 TaCZ 适配边界
+
+- 适配代码直接编入现有 BedrockThrow 模组目标，不引入 TaCZ 头文件、静态库、独立桥接模组、额外清单或发行包，核心烟雾逻辑不出现 TaCZ 类型。
+- `compat/TaczProbe` 只读取 LeviLamina 模组注册表与 `lip.toml` 根表，精确匹配官方仓库 `github.com/MRUIAW/TACZ-Bedrock` 与 `1.2.0-beta.3` 版本契约，并要求只有一个启用候选。未安装、禁用、多候选、版本不符或版本缺失时不启用 `tacz:bullet` 专用分支，保留通用实体投射物扫描和降级报告。
+- `Trajectory.cpp` 只观察 `Actor::moveTo`、`Actor::$remove`、`ProjectileComponent::onHit` 这些实际存在的 Hook，并以每 2 Tick、单次最多 2048 个实体的轮转扫描补充实体位置。纯命中扫描、不创建实体、或绕过这些入口并在两次观测之间完整生灭的弹丸没有可恢复的真实段，`capabilities()` 如实报告缺失能力，不构造准星射线替代。
+- `capabilities().carved` 只统计已提交给烟雾挖洞接口的轨迹段数，不能当作实际改动体素格数。实际写入格数由烟雾运行时调试统计记录。Beta4 仅保留未来边界，不写猜测符号或空实现。
+- 当前可承诺的只是离线验证的探测、通用扫描、去重和降级契约。TaCZ Beta3 的真实霰弹逐颗、同刻生灭、音频统一压制、卸载重载及客户端表现仍需按[进度记录](PROGRESS.md)和[测试记录](TESTING.md)隔离复核，未通过前不得写成已支持的实机结论。
 
 ## 5. 限制与安全边界
 
