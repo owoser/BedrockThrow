@@ -4,7 +4,7 @@
 .clang-format[FC3T]: F:指定 LLVM 风格、四格缩进、115 列与左靠指针排版 | R:- | A:- | S:不自动重排头文件
 .gitattributes[FV5T]: F:为自动识别的文本固定 LF 检出，稳定跨平台基线指纹 | R:code:AGENTS.md | A:- | S:文本按原始字节校验
 .gitignore[FV6T]: F:隔离构建目录、宿主设置、本机素材与凭据，放行项目正式认知卷 | R:code:docs/REPOSITORY.md | A:- | S:隐藏正式卷会使 scan 无法建基线，运行资产由内层忽略规则过滤
-AGENTS.md[SW7S]: F:约定仓库级认知的完整读取、压缩后重载、自评、维护与冲突恢复边界 | R:- | A:aoci_rules,aoci_overview,aoci_maintain,aoci_update_entry | S:压缩后必须用新事件重载，语义由宿主依据绑定证据创作，批次不可裁剪
+AGENTS.md[SW7S]: F:约定项目认知的读取、压缩后重载、维护与恢复，指引场景特效制图和实测 | R:code:docs/MODELING.md | A:aoci_rules,aoci_overview,aoci_maintain,aoci_update_entry | S:压缩后以新事件重载，宿主基于绑定证据创作完整批次。已确认样图可复用，指定模型需以解码结果为证
 LICENSE[SG6M]: F:提供双端代码、测试与项目脚本所采用的 GNU GPL 第三版完整条款 | R:code:THIRD_PARTY_NOTICES.md | A:GPL-3.0-only | S:独立 SDK 和资源各有许可
 README.md[SG7S]: F:介绍投掷物包、四件道具的操作和配置，并提供双端构建与文档入口 | R:code:docs/TESTING.md,code:scripts/build.ps1 | A:Alt+B,/bt | S:双端必须同版，独立服内容包仅需服务器安装，用户视听偏好保存在本机
 THIRD_PARTY_NOTICES.md[SV7T]: F:界定项目代码、独立 SDK 和美术许可，列出拟音素材来源、使用位置和重建方法 | R:code:LICENSE,code:sdk/LICENSE,code:LICENSES/CC-BY-4.0.txt,code:scripts/foley.py | A:- | S:原始录音按 CC0 保留，剪辑混音中新创作的部分另按 CC BY 4.0 提供
@@ -56,13 +56,13 @@ molotov.json[FB4T]: F:取得玻璃瓶后解锁煤与线参与的燃烧瓶配方 
 
 ===E:/code/LL3/Plugins/Game/BedrockThrow/docs/===
 ARCHITECTURE.md[SG7S]: F:梳理双端生命周期、权威和展示目录、投掷物理及持续烟源数据流 | R:code:src-common/pack/Registry.cpp,code:src-runtime/Game.cpp | A:prepare,sameResources | S:跟随烟源与飞行载体合算一个实例，远端目录不改变本机包开关
-MODELING.md[SU7S]: F:规定基岩投掷物骨架、双视角配准、活动表面与烟火爆炸的制作验收 | R:code:scripts/build_items.py,code:scripts/build_effects.py | A:bt_grip,Material.light | S:呼吸跟随父骨骼，透明发光贴图的空像素清零，飞行模型不携带手槽
+MODELING.md[SU7M]: F:规范投掷物骨架、双视角配准、活动表面、包资源和场景火焰从概念图到实机的制作验收 | R:code:scripts/build_items.py,code:scripts/fire_art.py,code:scripts/ceiling_art.py,code:src-client/core/FireSurface.h | A:bt_grip,Material.light | S:呼吸继承父骨骼，发光贴图透明像素清零，飞行模型无手槽。特效先重建图集再验证错相接缝，概念图与实机证据分开
 PROGRESS.md[SW5T]: F:按版本记录开源边界、投掷物包、环境交互与后续里程碑 | R:code:docs/TESTING.md | A:- | S:后续服务端扩展计划不构成已开放接口
 PROTOCOL.md[SN7S]: F:记录握手、动作、规则目录、空间音效、火格及爆心的载荷和校验契约 | R:code:src-common/protocol/Settings.h,code:src-common/protocol/FireArea.h,code:src-common/protocol/Blast.h | A:Change,Settings,Blast,FireArea,ChargeHud | S:完整版本在通道后缀，规则扩展至八十九项，底面时长与亮度标记紧随操作码
 REPOSITORY.md[SV6T]: F:定义公开单仓边界、分层许可、认知资产与版本交付规则 | R:code:THIRD_PARTY_NOTICES.md | A:- | S:构建和公开 SDK 同源，运行资产不得随正式卷提交
 SDK.md[SE7T]: F:说明客户端扩展函数表与无代码投掷物包的接入边界 | R:code:sdk/include/bedrock_throw_client_api.h | A:GetBedrockThrowClientApi | S:服务端接口一节是草案，不能据此调用宿主导出
 TECHNICAL_SPEC.md[SB7S]: F:约定投掷与引信时钟、物品异常处理、各类效果和环境响应 | R:code:docs/PROTOCOL.md,code:src-common/state/FlightPhysics.h | A:- | S:启烟时机和烟源移动分开控制，附着火受区域总寿命限制
-TESTING.md[SQ7S]: F:登记构建、单测、隔离服配置迁移、动态烟源及场景粒子验证与待验项 | R:code:docs/PROGRESS.md,code:scripts/build.ps1 | A:- | S:本版实机覆盖单客户端独立服，上版光影和存档记录不替代复测
+TESTING.md[SQ7S]: F:登记双端构建、规则迁移、烟源和爆炸验证，记录连片火焰、墙脚、滴液及熄灭复查 | R:code:docs/MODELING.md,code:scripts/build.ps1 | A:- | S:本次单客户端独立服实测与画质离线检查分列，旧版光影和存档结果不代表复测
 
 ===E:/code/LL3/Plugins/Game/BedrockThrow/resource_pack/animations/===
 bedrock_throw_m67_frag.animation.json[FU5L]: F:保存破片弹待机、拔销、蓄力、出手至落地的分段关键帧 | R:- | A:animation.bedrock_throw.m67_frag.pull_pin | S:拔销同时驱动外壳、圆环和插销
@@ -96,13 +96,13 @@ bedrock_throw_molotov_flight.geo.json[FU5T]: F:携带玻璃、液面、布条和
 
 ===E:/code/LL3/Plugins/Game/BedrockThrow/resource_pack/particles/===
 cinder.particle.json[FU3T]: F:生成快速上浮淡出的橙色细小火星 | R:- | A:bedrock_throw:cinder | S:-
-drip.particle.json[FU4T]: F:以向下加速度模拟短暂滴落的窄火苗 | R:- | A:bedrock_throw:drip | S:-
-flame.particle.json[FU5T]: F:用主火焰图集和随机宽度绘制直立火舌 | R:- | A:bedrock_throw:flame | S:-
-flame_alt.particle.json[FU4T]: F:切换备用火焰图集并降低火舌高度形成变化 | R:- | A:bedrock_throw:flame_alt | S:-
-flame_low.particle.json[FU4T]: F:以扁矮火苗表现低处燃烧 | R:- | A:bedrock_throw:flame_low | S:-
+drip.particle.json[FU4T]: F:让下落火格中的窄滴液从上沿加速下坠并淡出 | R:code:scripts/fire_art.py,code:scripts/ceiling_art.py | A:bedrock_throw:drip | S:和顶面脱落段共用滴液图集，发射偏移及速度不同
+flame.particle.json[FU5T]: F:以主火焰图集的二十三帧每秒速率和微变宽度绘制高火舌 | R:code:scripts/fire_art.py | A:bedrock_throw:flame | S:向上偏移与半高相同以贴住火根
+flame_alt.particle.json[FU4T]: F:使用第二套错相图集绘制中等高度的直立火舌 | R:code:scripts/fire_art.py | A:bedrock_throw:flame_alt | S:与主火舌寿命相同，帧速率不同
+flame_low.particle.json[FU4T]: F:压低备用图集的火舌高度以表现低焰与燃尽阶段 | R:code:scripts/fire_art.py,code:src-client/core/FireView.cpp | A:bedrock_throw:flame_low | S:-
 flash.particle.json[FU4T]: F:绘制迅速扩张并消隐的暖白闪光 | R:- | A:bedrock_throw:flash | S:-
 lick.particle.json[FU3T]: F:沿竖轴朝向镜头显示细长焰尖 | R:- | A:bedrock_throw:lick | S:-
-pool.particle.json[FU5T]: F:以方形火池图集覆盖燃烧表面 | R:- | A:bedrock_throw:pool | S:固定在发射器水平面
+pool.particle.json[FU5T]: F:以固定水平贴片循环播放地表火纹，用于火格中心和相邻过渡 | R:code:scripts/fire_art.py,code:src-client/core/FireView.cpp | A:bedrock_throw:pool | S:贴片半宽半高为半格，寿命覆盖十刻发射周期
 shards.particle.json[FU4T]: F:使瓶体碎片高速散射后加速下坠 | R:- | A:bedrock_throw:shards | S:-
 smoke_green.particle.json[FU3T]: F:用柔边绿色粒子模拟逐渐上浮的烟团 | R:- | A:bedrock_throw:smoke_green | S:-
 smoke_purple.particle.json[FU3T]: F:在一点七秒内扩散并淡化紫色烟雾 | R:- | A:bedrock_throw:smoke_purple | S:-
@@ -112,8 +112,8 @@ soot.particle.json[FU3T]: F:用小幅上升的柔边贴片表现烟灰 | R:- | A
 splash.particle.json[FU4T]: F:让飞溅火滴播放备用火焰序列并受重力下落 | R:code:scripts/fire_art.py | A:bedrock_throw:splash | S:-
 steam.particle.json[FU3T]: F:通过迅速上升的小团粒子显示蒸汽 | R:- | A:bedrock_throw:steam | S:-
 tip.particle.json[FU3T]: F:播放窄高的火焰顶端帧序列 | R:- | A:bedrock_throw:tip | S:-
-wall_x.particle.json[FU4T]: F:将流火图集沿法线为横轴的墙面铺开 | R:code:scripts/fire_art.py | A:bedrock_throw:wall_x | S:贴片固定在 YZ 面
-wall_z.particle.json[FU4T]: F:显示纵轴朝向墙面的下流火焰 | R:code:scripts/fire_art.py | A:bedrock_throw:wall_z | S:使用 XY 平面而非跟随镜头
+wall_x.particle.json[FU4T]: F:在法线沿横轴的墙面铺设逐帧下流的火膜 | R:code:scripts/fire_art.py,code:src-client/core/FireView.cpp | A:bedrock_throw:wall_x | S:固定在 YZ 面，发射点上移零点四八格抵消基准偏移
+wall_z.particle.json[FU4T]: F:在法线沿纵深方向的墙面播放十六帧流火 | R:code:scripts/fire_art.py,code:src-client/core/FireView.cpp | A:bedrock_throw:wall_z | S:与另一墙面共用纹理但固定在 XY 面
 blast_bubble.particle.json[FU4T]: F:从水下爆心一次发出十颗向上加速的气泡 | R:code:src-client/core/BlastView.cpp | A:bedrock_throw:blast_bubble | S:原地发射，不移到水面
 blast_core.particle.json[FU4T]: F:表现破片爆炸最初八十毫秒的中心亮闪 | R:code:scripts/blast_art.py | A:bedrock_throw:blast_core | S:水下不绘制此层
 blast_debris.particle.json[FU4T]: F:将十枚碎屑沿爆心散开并在重力作用下落下 | R:code:scripts/blast_art.py | A:bedrock_throw:blast_debris | S:仅视觉碎片
@@ -126,8 +126,8 @@ blast_splash.particle.json[FU4T]: F:让三束飞溅水花向外抛起并快速�
 blast_wave_air.particle.json[FU4T]: F:让空中冲击环全轴朝向观察者展开 | R:code:scripts/blast_art.py | A:bedrock_throw:blast_wave_air | S:-
 blast_wave_ground.particle.json[FU4T]: F:沿发射器水平面展开贴地冲击环 | R:code:scripts/blast_art.py | A:bedrock_throw:blast_wave_ground | S:地面环固定在水平面
 ceiling_drip.particle.json[FU4T]: F:描绘从顶面脱离并向下加速的燃烧滴液 | R:code:src-client/core/FireView.cpp | A:bedrock_throw:ceiling_drip | S:由权威下落格触发
-ceiling_film.particle.json[FU5T]: F:在水平底面播放贴附火膜帧动画 | R:code:scripts/ceiling_art.py,code:src-client/core/FireView.cpp | A:bedrock_throw:ceiling_film | S:不跟随视角转动，错开火舌发射
-ceiling_tongue.particle.json[FU4T]: F:从火膜下缘垂下朝向观察者的动态短焰 | R:code:scripts/ceiling_art.py | A:bedrock_throw:ceiling_tongue | S:-
+ceiling_film.particle.json[FU5T]: F:将顶面火膜固定在水平底面下方并循环播放十六帧火纹 | R:code:scripts/ceiling_art.py,code:src-client/core/FireView.cpp | A:bedrock_throw:ceiling_film | S:半宽半高均为半格，错相补缝依赖稳定尺寸
+ceiling_tongue.particle.json[FU4T]: F:以可变宽度、固定下移量播放朝向观察者的短垂火舌 | R:code:scripts/ceiling_art.py | A:bedrock_throw:ceiling_tongue | S:与固定在底面的火膜独立发射
 vent_green.particle.json[FU3T]: F:在移动烟源处释放短寿命绿色喷流 | R:code:scripts/build_effects.py | A:bedrock_throw:vent_green | S:-
 vent_purple.particle.json[FU3T]: F:用三枚轻微侧飘的紫色粒子标记出烟口 | R:code:scripts/build_effects.py | A:bedrock_throw:vent_purple | S:-
 vent_red.particle.json[FU3T]: F:让红烟喷口小团沿斜向上方飘散 | R:code:scripts/build_effects.py | A:bedrock_throw:vent_red | S:-
@@ -155,13 +155,13 @@ build.ps1[OV7T]: F:先构建独立编译器再按目标编译动态库并校验�
 build_effects.py[XU7T]: F:统一生成四色烟团与喷口、火区及爆炸资源，整合拟音并追加耳鸣 | R:code:scripts/blast_art.py,code:scripts/ceiling_art.py,code:scripts/foley.py | A:main,particle | S:喷口有独立运动与寿命，不能用大烟团直接替代
 build_items.py[XU8M]: F:从建模源生成官方图标、工程、手持和飞行资源、实体及配方 | R:code:scripts/bottle.py,code:scripts/build_poses.py,code:behavior_pack/entities/m18_flight.json | A:main,export | S:复制破片弹模板后必须延长烟雾罐计时，飞行瓶排除打火机，预览保存后再编码自发光
 build_poses.py[XU8S]: F:合并玩家手臂、物品姿势及原生动作，重建其他道具轨道 | R:code:scripts/build_items.py | A:- | S:呼吸位移上移到父骨骼一次，隐藏副手表现时保留库存
-fire_art.py[XU6S]: F:绘制火焰、流火与火池图集并生成帧动画和碎片粒子 | R:code:scripts/build_effects.py | A:build,atlas,effect | S:墙面和水平面需分别指定朝向
+fire_art.py[XU7S]: F:绘制起伏火纹、墙面分流和随风火舌，导出地表、墙面、飞溅与碎片粒子 | R:code:scripts/ceiling_art.py,code:scripts/build_effects.py,code:src-client/core/FireView.cpp | A:build,film_frame,flame_frame,atlas,effect | S:火膜固定半格半宽配合客户端半格过渡。地面和顶面共享绘制函数，普通下落段引用顶面脚本生成的滴液图集
 foley.py[XU7M]: F:切分与混合空间音效变体，生成动作试听以及独立的吹灭录音对照 | R:code:THIRD_PARTY_NOTICES.md,code:scripts/build_effects.py | A:build,audition,preview | S:吹灭用真人录音，保留原随机序列的消耗以免其他音效随之变化
 join-lab.mjs[OQ6T]: F:通过本地控制通道加入隔离服并处理资源确认按钮 | R:- | A:- | S:验证目标地址和端口，已有其他连接时拒绝接管，超时关闭连接
 package.ps1[OV8S]: F:按平台组装模组、包模板、可执行编译器、许可和声明文件并核对归档 | R:code:scripts/build.ps1,code:version.lua | A:Side,OutputRoot | S:客户端根直接放模组文件，服务端带模组目录前缀，临时归档复验后才替换
 build-btpack.ps1[OV7S]: F:冻结命令行编译器并收集运行时许可、基础模板及规则表 | R:code:tools/btpack/cli.py,code:scripts/package.ps1 | A:Python | S:依赖安装环境的 Python 和 PyInstaller 许可文件
 blast_art.py[XU6L]: F:绘制爆心、双向冲击环、碎屑余烟及水爆等十一组像素图集并导出粒子定义 | R:code:scripts/build_effects.py,code:src-client/core/BlastView.h | A:build | S:帧序与寿命应匹配客户端时钟，空爆与地爆的朝向不同
-ceiling_art.py[XU6M]: F:生成底面附着火膜、下垂火舌与下落火滴的动态像素图集和粒子描述 | R:code:scripts/build_effects.py,code:src-client/core/FireView.cpp | A:build,write_atlas,write_effect | S:水平膜和竖向火舌各自控制尺寸和朝向，避免相邻格重叠
+ceiling_art.py[XU6S]: F:复用火膜与火舌绘制函数，输出顶面火焰、短垂焰和下坠液滴图集及粒子 | R:code:scripts/fire_art.py,code:scripts/build_effects.py,code:src-client/core/FireView.cpp | A:build,write_atlas,write_effect | S:火膜保持水平且不变尺寸，火舌独立朝向镜头。滴液图集还供普通下落段采样
 
 ===E:/code/LL3/Plugins/Game/BedrockThrow/sdk/===
 LICENSE[SE5T]: F:授予 SDK 使用、修改与再分发权限并声明免责 | R:code:docs/SDK.md | A:MIT | S:副本需保留版权和许可声明
@@ -176,10 +176,11 @@ bedrock_throw_client_api.h[LE8T]: F:定义物品展示注册、图标查询刷�
 Audio.cpp[IU7T]: F:按会话维度接收空间音效、应用本机混音和包事件覆盖 | R:code:src-common/protocol/SoundEvent.h,code:src-common/state/Audio.h | A:play,tick,clear | S:远爆与闪光保留方位并将距离缩放到原生衰减范围
 Audio.h[IU5T]: F:声明客户端混音、指定事件播放及音频队列生命周期 | R:code:src-client/core/Audio.cpp | A:apply,current,play,tick,clear | S:事件留空沿用原装音色表
 Client.cpp[EU9L]: F:启动本地投掷物包与内置服，衔接会话、游戏输入、透明蓄力提示、手持动作和移动光 | R:code:src-client/ui/Overlay.cpp,code:src-common/pack/Registry.cpp,code:src-client/core/FireView.cpp,code:src-runtime/pack/Host.cpp | A:bt::Client | S:仅游戏界面聚焦并捕获鼠标时响应投掷，开始时登记会话和动作号，松手或取消清除提示，按实际物品定义选择光照
-FireView.cpp[IU8M]: F:绘制火区及底面火膜与火舌，推进爆炸并汇合临时灯位，投递本机方块更新 | R:code:src-common/protocol/FireArea.h,code:src-client/core/BlastView.cpp,code:src-client/core/FireView.h | A:tick,clear | S:下落依据权威格，底面按延迟计时。只占用已加载空气和自有灯，跨维度清理不能覆盖外部变更
+FireView.cpp[IU8M]: F:按有效火格调度连续表面、过渡、火舌与滴液，推进爆炸并合并地面与移动灯位 | R:code:src-client/core/FireSurface.h,code:src-common/protocol/FireArea.h,code:src-client/core/BlastView.cpp,code:src-client/core/FireView.h | A:tick,clear | S:每刻一百一十二次发射优先火根和接缝。墙脚需已点燃平地和实墙支撑。灯位仅占用已加载空气或自有灯，跨维度回收不覆盖外部更改
 FireView.h[IU6T]: F:传递临时灯的坐标与亮度，声明火区更新和清理入口 | R:code:src-client/core/FireView.cpp | A:Lamp,tick,clear | S:-
 BlastView.cpp[IU8S]: F:接收一次性爆炸消息，在当前维度按时序、画质和距离调度各层粒子与临时光 | R:code:src-common/protocol/Blast.h,code:src-client/core/BlastView.h,code:src-client/core/FireView.cpp | A:tick,clear | S:气泡在水下爆点发射，最多向上检查四格才决定是否在敞开水面溅射，切换会话清队列
 BlastView.h[CU7T]: F:定义爆炸分层寿命、亮度、距离降级、队列容量和渲染更新接口 | R:code:src-client/core/BlastView.cpp,code:src-common/state/FirePrefs.h | A:effectiveQuality,tick,clear | S:按距离平方判断十六和三十二格档位，灯光十五级六刻，每刻限九十六次发射
+FireSurface.h[KU7T]: F:建立火区快照的同面邻接与墙脚索引，计算边角过渡、续播时机及分层发射额度 | R:code:src-common/state/Fire.h,code:src-client/core/FireView.cpp | A:Links,connect,due,join,Layer | S:仅正轴持有接缝，完整四格才能补角。中低画质以公共角替代两边，缺角不得跨空连接。下落格不参与
 
 ===E:/code/LL3/Plugins/Game/BedrockThrow/src-client/ui/===
 ItemIcons.cpp[IE8S]: F:解析资源包图集与物品覆盖项，缓存纹理并导出附属菜单注册表 | R:code:sdk/include/bedrock_throw_client_api.h,code:resource_pack/textures/item_texture.json | A:GetBedrockThrowClientApi | S:资源重建使图集失效，限制纹理根路径并拒绝目录穿越
@@ -315,7 +316,7 @@ index.ts[EU5T]: F:扩展文档默认主题并注册首页展示和属性表组�
 ===E:/code/LL3/Plugins/Game/BedrockThrow/website/development/===
 architecture.md[SG6S]: F:解释共享逻辑和适配边界、双包编译、目录发布、动作及效果清场 | R:code:docs/ARCHITECTURE.md | A:- | S:独立服下发物品目录，客户端本机包配置独立
 index.md[SE5T]: F:提供投掷物包开发路线、源码模块和数据流索引 | R:code:website/development/tutorial-first-pack.md | A:- | S:-
-models.md[SU6S]: F:指导制作投掷物骨架、双视角配准、取消动画、火焰采样和自发光贴图 | R:code:docs/MODELING.md,code:scripts/bottle.py | A:bt_grip,Material.light | S:飞行模型不带手槽，自定义图集需作者自行编码发光区域，编译器不重绘贴图
+models.md[SU6S]: F:指导制作投掷物骨架、双视角动画、自发光贴图及连片火焰，配合实机图说明重建验收 | R:code:docs/MODELING.md,code:scripts/bottle.py,code:scripts/fire_art.py,code:scripts/ceiling_art.py | A:bt_grip,Material.light,effects.fire_area | S:继承官方火区的包无需新增字段或重绘图集。自制瓶口发光贴图由作者编码，独立于场景火带
 properties.md[SE6T]: F:讲解规则元数据、控件生成与新增字段的同步修改步骤 | R:code:src-common/config/Rules.h,code:website/scripts/generate-data.mjs | A:BT_FIELDS | S:新增底层规则还需同步配置迁移和编译器规范
 protocol.md[SN6S]: F:说明版本通道、握手、规则与目录同步、底面火和爆炸消息及排错步骤 | R:code:docs/PROTOCOL.md | A:CustomPacketId,Settings,Change | S:新字段按原顺序末尾追加，爆炸属于可选下行事件
 resources.md[SE7M]: F:示范替换手持与飞行几何、贴图、双视角动作、飞行片段和四个声音事件 | R:code:tools/btpack/resources.py,code:examples/packs/test/pack.json | A:test:blue_smoke | S:手持握点绑定原生手槽，飞行模型独立，示例需要配套的音频与贴图文件
