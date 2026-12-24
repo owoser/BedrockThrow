@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "SmokeView.h"
+#include "ClientWorld.h"
 #include "SmokeRender.h"
 #include "protocol/Smoke.h"
 #include "state/SmokeReplica.h"
@@ -16,7 +17,6 @@
 #include "mc/network/NetworkIdentifier.h"
 #include "mc/world/actor/Actor.h"
 #include "mc/world/level/Level.h"
-#include "mc/world/level/dimension/Dimension.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -207,11 +207,6 @@ void sendRequest(OutgoingRequest const& request) {
     if (packet.header.valid()) packet.sendToServer();
 }
 
-bool ready(Level& level, Player const& player) {
-    if (!level.isClientSide() || !player.mInitialized || !player.mAdded || player.mRemoved) return false;
-    return bool(level.getDimension(player.getDimensionId()).lock());
-}
-
 void refreshTargets(Level& level, Player const& player, std::int32_t dimension) {
     std::vector<Target> found;
     if (auto actors = level.getRuntimeActorList(); !actors.empty()) {
@@ -230,7 +225,11 @@ void refreshTargets(Level& level, Player const& player, std::int32_t dimension) 
 }
 
 void filterNameTags(ViewRenderObject const& constObj) {
-    if (!enabledFlag.load(std::memory_order_relaxed) || !hideNamesPref.load(std::memory_order_relaxed)) return;
+    if (!enabledFlag.load(std::memory_order_relaxed)) return;
+    {
+        std::lock_guard lock(guard);
+        if (!activeSession || !replica.active() || targets.empty()) return;
+    }
     auto const& view = constObj.mViewData.get();
     auto cameraGlm = view.mCameraPos.get();
     bt::smoke::Vec3f camera{cameraGlm.x, cameraGlm.y, cameraGlm.z};
@@ -335,7 +334,7 @@ void tick(Level& level, Player& player, std::uint32_t session) {
         clear();
         return;
     }
-    if (!ready(level, player)) return;
+    if (!clientworld::usable(player, level)) return;
     std::int32_t dimension = std::int32_t(player.getDimensionId());
     auto eye = player.getEyePos();
     bt::smoke::Vec3f eyePos{eye.x, eye.y, eye.z};

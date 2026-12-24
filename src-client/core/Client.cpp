@@ -11,6 +11,7 @@
 #include "state/Presentation.h"
 #include "state/RingSwing.h"
 #include "Audio.h"
+#include "ClientWorld.h"
 #include "FireView.h"
 #include "FlashView.h"
 #include "SmokeView.h"
@@ -19,7 +20,10 @@
 #include "../ui/Overlay.h"
 #include "Foley.h"
 #include "ll/api/event/EventBus.h"
+#include "ll/api/event/client/ClientCancelJoinLevelEvent.h"
 #include "ll/api/event/client/ClientExitLevelEvent.h"
+#include "ll/api/event/client/ClientJoinLevelEvent.h"
+#include "ll/api/event/client/ClientStartJoinLevelEvent.h"
 #include "ll/api/event/input/KeyInputEvent.h"
 #include "ll/api/event/input/MouseInputEvent.h"
 #include "ll/api/event/world/ClientLevelTickEvent.h"
@@ -28,18 +32,17 @@
 #include "ll/api/mod/RegisterHelper.h"
 #include "ll/api/service/TargetedBedrock.h"
 #include "mc/client/game/ClientInstance.h"
-#include "mc/client/multiplayer/ClientLevel.h"
 #include "mc/client/game/MinecraftGame.h"
 #include "mc/client/network/LegacyClientNetworkHandler.h"
 #include "mc/client/player/LocalPlayer.h"
 #include "mc/deps/input/MouseAction.h"
+#include "mc/network/NetworkIdentifier.h"
 #include "mc/network/packet/AddActorPacket.h"
 #include "mc/util/MolangScriptArg.h"
 #include "mc/util/Timer.h"
 #include "mc/world/actor/player/PlayerInventory.h"
 #include "mc/world/item/ItemStack.h"
 #include "mc/world/level/Level.h"
-#include "mc/world/level/dimension/Dimension.h"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -156,14 +159,6 @@ bool playable(IClientInstance& ci) {
     return !overlay::capturesInput() && inWorldInput(focused, ci.isInGameInputEnabled(), ci.getMouseGrabbed(),
                                                      ci.isShowingMenu(), ci.getTopScreenName());
 }
-bool worldPlayer(Player const& player, Level& level) {
-    if (!level.isClientSide() || !player.mInitialized || !player.mAdded || player.mRemoved) return false;
-    return bool(level.getDimension(player.getDimensionId()).lock());
-}
-bool boundPlayer(Player const& player, Level& level, IClientInstance& client) {
-    auto* current = client.getLevel();
-    return current && static_cast<Level*>(current) == &level && worldPlayer(player, level);
-}
 struct PendingFlight {
     ActorUniqueID id;
     pack::Item item;
@@ -195,7 +190,7 @@ struct FlightTrack {
 };
 } // namespace
 class Client {
-    ll::event::ListenerPtr mouse, key, exit, tick;
+    ll::event::ListenerPtr mouse, key, exit, tick, startJoin, joined, cancelJoin;
     Input current;
     std::mutex lock;
     Rules rules, heldRules;
@@ -206,6 +201,40 @@ class Client {
     std::atomic<unsigned> preferences{'B' + 256 + 512 + visual::defaults};
     unsigned appliedPreferences = 0;
     bool hasAppliedPreferences = false;
+    std::mutex lifecycleLock;
+    std::uint64_t lifecycleGeneration = 0;
+    std::uint32_t pendingSession = 0;
+    std::uint64_t pendingGeneration = 0;
+    bool joiningLevel = false;
+    bool inLevel = false;
+    void resetWorldState() {
+        readyAt = 0;
+        creativeEditor = false;
+        {
+            std::lock_guard guard(lock);
+            rules = {};
+            pending.clear();
+            observers.clear();
+            cancelAt = 0;
+        }
+        pack::clearView();
+        applySmokeRules();
+        fireview::clear();
+        smokeview::clear();
+        flashview::clear();
+        overlay::leave();
+        clearFlights();
+        audio::clear();
+        switchTo = previousSlot = -1;
+        previousKind = Unknown;
+        previousId.clear();
+        itemId.clear();
+        heldItem = {};
+        hotbarIntent = 0;
+        equipped = bDown = false;
+        press = armAt = releaseAt = 0;
+        holding = rDown = false;
+    }
     void applyLocalPreferences(bool force = false) {
         unsigned value = preferences.load();
         if (!force && hasAppliedPreferences && value == appliedPreferences) return;
@@ -337,7 +366,7 @@ class Client {
         publish(map, power, force);
         publish(map, ps, force);
     }
-    void others(Player& local, bool simulation) {
+    void others(Player& local, Level& level, bool simulation) {
         {
             std::lock_guard guard(lock);
             for (auto& [id, remote] : pending) observers.insert_or_assign(id, std::move(remote));
@@ -348,7 +377,7 @@ class Client {
             auto& remote = it->second;
             auto& data = remote.data;
             auto& arrival = remote.received;
-            auto* p = local.getLevel().getPlayer(it->first);
+            auto* p = level.getPlayer(it->first);
             auto age = now - arrival;
             auto phase = data.phase;
             auto elapsed = data.age + (phase == BottlePose::Preparing ? unsigned(age) : 0u);
@@ -393,12 +422,12 @@ class Client {
     void animate(bool simulation, float alpha) {
         auto ci = ll::service::getClientInstance();
         auto* p = ci ? ci->getLocalPlayer() : nullptr;
-        auto* level = ci ? static_cast<Level*>(ci->getLevel()) : nullptr;
-        if (!p || !level || !worldPlayer(*p, *level)) {
+        auto* level = ci ? clientworld::clientLevel(*ci) : nullptr;
+        if (!p || !level || !clientworld::usable(*p, *level)) {
             if (holding) interrupt();
             return;
         }
-        others(*p, simulation);
+        others(*p, *level, simulation);
         auto global = snapshot();
         if (simulation && session.load()) audio::tick(*p, session.load(), global[rule::numbers]);
         if (switchTo >= 0 && (millis() >= cancelAt + returnMs() || !playable(*ci))) completeSwitch(*p);
@@ -537,8 +566,10 @@ class Client {
         if (e.actionButtonId() == MouseAction::ActionWheel && !e.isCancelled()) {
             if (switchTo >= 0) {
                 auto ci = ll::service::getClientInstance();
-                if (ci && playable(*ci))
-                    if (auto* p = ci->getLocalPlayer()) completeSwitch(*p);
+                if (ci && playable(*ci)) {
+                    auto* p = ci->getLocalPlayer();
+                    if (p && clientworld::usable(*p, *ci)) completeSwitch(*p);
+                }
             }
             if (holding) hotbarIntent = millis() + 130;
         }
@@ -570,7 +601,7 @@ class Client {
         auto id = session.load();
         if (!id || e.isCancelled()) return;
         auto* p = client->getLocalPlayer();
-        if (!p) return;
+        if (!p || !clientworld::usable(*p, *client)) return;
         if (switchTo >= 0) completeSwitch(*p);
         auto global = snapshot();
         auto chosen = choose(*p, global);
@@ -598,10 +629,72 @@ class Client {
 
   public:
     std::atomic<uint32_t> session{0};
+    void beginJoin() {
+        {
+            std::lock_guard guard(lifecycleLock);
+            if (++lifecycleGeneration == 0) lifecycleGeneration = 1;
+            joiningLevel = true;
+            inLevel = false;
+            pendingSession = 0;
+            pendingGeneration = 0;
+            session.store(0, std::memory_order_release);
+        }
+        resetWorldState();
+    }
+    void joinLevel() {
+        bool reset = false;
+        uint32_t ready = 0;
+        {
+            std::lock_guard guard(lifecycleLock);
+            if (!joiningLevel) {
+                if (++lifecycleGeneration == 0) lifecycleGeneration = 1;
+                reset = true;
+                session.store(0, std::memory_order_release);
+            }
+            joiningLevel = false;
+            inLevel = true;
+            if (pendingSession && pendingGeneration == lifecycleGeneration) ready = pendingSession;
+            pendingSession = 0;
+            pendingGeneration = 0;
+            if (ready) session.store(ready, std::memory_order_release);
+        }
+        if (reset) resetWorldState();
+    }
+    void leaveWorld() {
+        {
+            std::lock_guard guard(lifecycleLock);
+            if (++lifecycleGeneration == 0) lifecycleGeneration = 1;
+            joiningLevel = false;
+            inLevel = false;
+            pendingSession = 0;
+            pendingGeneration = 0;
+            session.store(0, std::memory_order_release);
+        }
+        resetWorldState();
+    }
+    bool stageGreeting(uint32_t serial) {
+        if (!serial) return false;
+        std::lock_guard guard(lifecycleLock);
+        if (!joiningLevel && !inLevel) return false;
+        auto active = session.load(std::memory_order_relaxed);
+        if (active == serial || pendingSession == serial) return true;
+        if (active || pendingSession) return false;
+        pendingSession = serial;
+        pendingGeneration = lifecycleGeneration;
+        return true;
+    }
+    void promoteGreeting() {
+        std::lock_guard guard(lifecycleLock);
+        if (!inLevel || !pendingSession || pendingGeneration != lifecycleGeneration) return;
+        if (session.load(std::memory_order_relaxed) == pendingSession) return;
+        session.store(pendingSession, std::memory_order_release);
+        pendingSession = 0;
+        pendingGeneration = 0;
+    }
     bool deferSwitch(PlayerInventory& inventory, int slot) {
         auto ci = ll::service::getClientInstance();
         auto* p = ci ? ci->getLocalPlayer() : nullptr;
-        if (!p || p->mInventory.get() != &inventory) return false;
+        if (!ci || !p || !clientworld::usable(*p, *ci) || p->mInventory.get() != &inventory) return false;
         hotbarIntent = 0;
         if (!holding || armAt || releaseAt || !playable(*ci) || !p->isAlive() ||
             current.session != session.load() || current.slot != p->getSelectedItemSlot() ||
@@ -678,13 +771,14 @@ class Client {
         tick = bus.emplaceListener<ll::event::ClientLevelTickEvent>([this](auto& e) {
             lamps.clear();
             applyLocalPreferences();
+            promoteGreeting();
             auto id = session.load(std::memory_order_relaxed);
             if (!id) return;
             auto& level = e.level();
             if (!level.isClientSide()) return;
             auto ci = ll::service::getClientInstance();
             auto* local = ci ? ci->getLocalPlayer() : nullptr;
-            if (!ci || !local || !boundPlayer(*local, level, *ci)) return;
+            if (!ci || !local || !clientworld::bound(*local, level, *ci)) return;
             animate(true, 0);
             smokeview::tick(level, *local, id);
             flashview::tick(*local, id);
@@ -716,8 +810,9 @@ class Client {
                 bDown = true;
                 if (auto s = session.load()) {
                     overlay::open(s);
-                } else if (auto* who = ci->getLocalPlayer())
+                } else if (auto* who = ci->getLocalPlayer(); who && clientworld::usable(*who, *ci)) {
                     who->sendMessage("BedrockThrow · 当前世界未连接到兼容服务端");
+                }
                 return;
             }
             if (e.keyCode() != 'R') return;
@@ -735,36 +830,27 @@ class Client {
             }
             e.cancel();
         });
-        exit = bus.emplaceListener<ll::event::ClientExitLevelEvent>([this](ll::event::ClientExitLevelEvent&) {
-            session = 0;
-            readyAt = 0;
-            creativeEditor = false;
-            {
-                std::lock_guard guard(lock);
-                rules = {};
-                pending.clear();
-                observers.clear();
-                cancelAt = 0;
-            }
-            pack::clearView();
-            applySmokeRules();
-            fireview::clear();
-            smokeview::clear();
-            flashview::clear();
-            overlay::leave();
-            clearFlights();
-            audio::clear();
-            switchTo = previousSlot = -1;
-            previousKind = Unknown;
-            previousId.clear();
-            itemId.clear();
-            heldItem = {};
-            hotbarIntent = 0;
-            equipped = bDown = false;
-            press = armAt = releaseAt = 0;
-            holding = rDown = false;
+        startJoin = bus.emplaceListener<ll::event::ClientStartJoinLevelEvent>([this](auto& e) {
+            auto ci = ll::service::getClientInstance();
+            if (!ci || &*ci != &e.self()) return;
+            beginJoin();
         });
-        if (mouse && key && exit && tick && overlay::enable()) {
+        joined = bus.emplaceListener<ll::event::ClientJoinLevelEvent>([this](auto& e) {
+            auto ci = ll::service::getClientInstance();
+            if (!ci || &*ci != &e.self()) return;
+            joinLevel();
+        });
+        cancelJoin = bus.emplaceListener<ll::event::ClientCancelJoinLevelEvent>([this](auto& e) {
+            auto ci = ll::service::getClientInstance();
+            if (!ci || &*ci != &e.self()) return;
+            leaveWorld();
+        });
+        exit = bus.emplaceListener<ll::event::ClientExitLevelEvent>([this](ll::event::ClientExitLevelEvent& e) {
+            auto ci = ll::service::getClientInstance();
+            if (!ci || &*ci != &e.self()) return;
+            leaveWorld();
+        });
+        if (mouse && key && exit && tick && startJoin && joined && cancelJoin && overlay::enable()) {
             if (!smokeview::enable())
                 ll::mod::NativeMod::current()->getLogger().warn("BedrockThrow smoke view hook unavailable");
             if (!flashview::enable())
@@ -791,12 +877,20 @@ class Client {
         flashview::disable();
         overlay::disable();
         stopIntegrated();
-        for (auto* p : {&mouse, &key, &exit, &tick}) {
+        for (auto* p : {&mouse, &key, &exit, &tick, &startJoin, &joined, &cancelJoin}) {
             if (*p) ll::event::EventBus::getInstance().removeListener(*p);
             p->reset();
         }
         holding = rDown = false;
-        session = 0;
+        {
+            std::lock_guard guard(lifecycleLock);
+            if (++lifecycleGeneration == 0) lifecycleGeneration = 1;
+            joiningLevel = false;
+            inLevel = false;
+            pendingSession = 0;
+            pendingGeneration = 0;
+            session.store(0, std::memory_order_release);
+        }
         return true;
     }
 };
@@ -822,8 +916,7 @@ struct ConfigHandler final
 struct Greeting final : ll::network::PacketHandlerBase<Greeting, Hello, ll::network::PacketSide::Client> {
     void handlePacket(NetworkIdentifier const&, NetEventCallback&, ll::network::PacketSide,
                       Hello const& packet) const {
-        if (!packet.valid(0)) return;
-        client.session = packet.serial();
+        if (!packet.valid(0) || !client.stageGreeting(packet.serial())) return;
         Hello reply;
         reply.setSerial(packet.serial());
         reply.bytes[3] = 1;

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "Audio.h"
 #include "FlashAudio.h"
+#include "ClientWorld.h"
 #include "protocol/SoundEvent.h"
 #include "ll/api/mod/NativeMod.h"
 #include "ll/api/service/TargetedBedrock.h"
@@ -67,6 +68,10 @@ void play(Cue cue, Vec3 const& pos, float volume, float pitch, std::string_view 
         ll::mod::NativeMod::current()->getLogger().info("BT audio {} gain={:.2f} handle={}", name, volume, handle);
 }
 void tick(Player& player, uint32_t session, bool debug) {
+    if (!session) return;
+    auto ci = ll::service::getClientInstance();
+    if (!ci || !clientworld::usable(player, *ci)) return;
+    auto dimension = int(player.getDimensionId());
     std::vector<SoundEvent::Data> batch;
     {
         std::lock_guard lock(guard);
@@ -74,7 +79,7 @@ void tick(Player& player, uint32_t session, bool debug) {
     }
     trace = debug;
     for (auto const& e : batch)
-        if (e.session == session && int(player.getDimensionId()) == e.dimension)
+        if (e.session == session && dimension == e.dimension)
             play(e.cue, {e.x, e.y, e.z}, e.gain, e.pitch, e.soundId());
 }
 } // namespace bt::audio

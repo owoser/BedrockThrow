@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "FlashView.h"
 #include "FlashAudio.h"
+#include "ClientWorld.h"
 #include "protocol/Flash.h"
 #include "ll/api/event/EventBus.h"
 #include "ll/api/event/render/UIRenderEvent.h"
+#include "ll/api/service/TargetedBedrock.h"
 #include "mc/client/game/ClientInstance.h"
 #include "mc/deps/core/math/Color.h"
 #include "mc/deps/core/string/HashedString.h"
@@ -210,8 +212,14 @@ void prefs(bool dark, bool noShake, bool noRing) {
 void tick(Player& player, std::uint32_t session) {
     if (!live.load(std::memory_order_acquire)) return;
     auto now = nowMs();
-    int dimension = static_cast<int>(player.getDimensionId());
-    bool alive = player.isAlive() && session != 0;
+    int dimension = 0;
+    bool alive = false;
+    if (session) {
+        auto ci = ll::service::getClientInstance();
+        if (!ci || !clientworld::usable(player, *ci)) return;
+        dimension = static_cast<int>(player.getDimensionId());
+        alive = player.isAlive();
+    }
     bool query = false;
     std::uint32_t queryRevision = 0;
     bool triggerRing = false;

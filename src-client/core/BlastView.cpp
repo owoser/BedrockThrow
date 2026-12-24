@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "BlastView.h"
+#include "ClientWorld.h"
 #include "protocol/Blast.h"
 #include "ll/api/service/TargetedBedrock.h"
 #include "mc/client/game/ClientInstance.h"
@@ -56,7 +57,7 @@ void clear() {
 void tick(Level& level, uint32_t session, unsigned prefs, std::vector<bt::fireview::Lamp>& movingLamps) {
     auto ci = ll::service::getClientInstance();
     auto* player = ci ? ci->getLocalPlayer() : nullptr;
-    if (!level.isClientSide() || !player || &player->getLevel() != &level || !session) return;
+    if (!ci || !player || !session || !clientworld::bound(*player, level, *ci)) return;
     int dim = int(player->getDimensionId());
     auto& region = player->getDimensionBlockSource();
     auto eye = player->getEyePos();

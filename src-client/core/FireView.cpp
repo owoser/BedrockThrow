@@ -2,6 +2,7 @@
 #include "FireView.h"
 #include "FireSurface.h"
 #include "BlastView.h"
+#include "ClientWorld.h"
 #include "protocol/FireArea.h"
 #include "state/FirePrefs.h"
 #include "ll/api/service/TargetedBedrock.h"
@@ -130,7 +131,7 @@ void clear() {
 void tick(Level& level, uint32_t session, unsigned prefs, std::span<Lamp const> moving) {
     auto ci = ll::service::getClientInstance();
     auto* player = ci ? ci->getLocalPlayer() : nullptr;
-    if (!level.isClientSide() || !player || &player->getLevel() != &level) return;
+    if (!ci || !player || !clientworld::bound(*player, level, *ci)) return;
     auto& region = player->getDimensionBlockSource();
 
     std::vector<Lamp> movingLamps(moving.begin(), moving.end());
