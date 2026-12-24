@@ -110,11 +110,11 @@ M67 默认粒子按地表、空中、水下区分。近处可见冲击环、碎�
 | 模块 | 当前实现 | 验证边界 |
 | --- | --- | --- |
 | 规则与数据包 | 138 项规则、Schema 7 迁移、官方包 1.1.0、默认/教学包和编译器 `v5` | 离线测试覆盖旧字段、旧小半径、64 物品容量与步长 |
-| 体素烟雾 | `src-common/state/Smoke*`、`src-runtime/Smoke*` 与分块同步协议，`SnapshotFlags` 含 `FollowSource=0x01`、`TintMask=0x06`、`PvpHideName=0x08`、`CustomParticle=0x10` | 共享与协议单测通过；客户端首轮进入本地世界时在 `SmokeView` tick 暴露空关卡崩溃，等待修复后复测 |
+| 体素烟雾 | `src-common/state/Smoke*`、`src-runtime/Smoke*` 与分块同步协议，`SnapshotFlags` 含 `FollowSource=0x01`、`TintMask=0x06`、`PvpHideName=0x08`、`CustomParticle=0x10` | 共享与协议单测通过；首轮进入本地世界因 `TrajectoryMoveHook` 读取空 `mLevel` 崩溃，`SmokeView` 过渡路径同轮修正，等待修复后复测 |
 | M84 三通道 | `state/Flash*`、`runtime/Flash*`、`FlashSnapshot` 与客户端 `FlashView/FlashAudio` | 公式、协议、状态和视图单测通过；音频、画面与实机恢复待验收 |
 | 生物感知 | `state/Perception.h`、`runtime/Perception*`、只读 `GetBedrockThrowServerApi` | 状态机与 C11/C++20 只读 ABI 单测通过；原版 AI 交互与实机行为待验收 |
 | 弹道与 TaCZ | `Trajectory*`、`compat/TaczProbe.*` 扫描真实实体段，运行时探测 Beta3 | 纯逻辑单测通过；真实 TaCZ Beta3、同 Tick 生灭、霰弹与卸载待实机验证 |
-| 客户端接线 | `Client.cpp` 已接入 `SmokeView`、`FlashView` 和 `LocalPrefs` 生命周期，Alt+B 增加“画质与无障碍”页，`controls.txt` 使用 bit 23–26 | 离线单测与构建通过，首轮隔离本地启动在进入世界时崩溃，修复和实机复测完成前不宣称可玩 |
+| 客户端接线 | `Client.cpp` 已接入 `SmokeView`、`FlashView` 和 `LocalPrefs` 生命周期，Alt+B 增加“画质与无障碍”页，`controls.txt` 使用 bit 23–26，`66d0408` 修正过渡帧关卡绑定 | 离线单测与构建通过，`Trajectory` 零关卡保护修复和实机复测完成前不宣称可玩 |
 
 0.4.0 公开 C-ABI 仅提供只读烟雾线段、闪光状态、感知与快照查询。通用服务端注册、实例写入、宿主托管与完整卸载生命周期仍归后续版本。TaCZ 适配内嵌在同一模组目标中，不创建独立 DLL、清单或分发包；未安装、版本不符或探测失败时回退到通用实体段扫描与原版音频。
 

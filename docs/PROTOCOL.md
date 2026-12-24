@@ -14,14 +14,14 @@
 | `Request`（输入） | C → S | 12 字节 | 发送动作号、会话、槽位、按住时长和操作 |
 | `ChargeHud` | S → C | 12 字节 | 可选的蓄力分段和引信倒计时 |
 | `Change` | C → S | 692 字节 | 请求刷新、应用、导入、导出或模板保存规则 |
-| `Settings` | S → C | 600 字节头 + 目录 | 广播全局规则、权限、修订号和编码后的注册表 |
+| `Settings` | S → C | 576 字节固定前缀 + 最多 256 KiB 目录 | 广播全局规则、权限、修订号和编码后的注册表 |
 | `BottlePose` | S → C | 160 字节 | 向附近观察者发送手持姿态/阶段与真实物品 ID |
 | `SoundEvent` | S → C | 292 字节 | 空间音效位置、声道提示、音量和可选事件覆盖 |
 | `Blast` | S → C | 24 字节 | 同维度 64 格内的单次爆炸表现 |
 | `FireArea` | S → C | 36 字节头 + 最多 1536 字节 | 火区创建、更新、快照或移除，每格 6 字节 |
 | `SmokeSnapshot` | S → C | 72 字节头 + 每块最多 512×24 字节 | 体素烟团分块权威快照 |
-| `SmokeDelta` | S → C | 48 字节头 + 最多 64×24 字节 | 烟源移动或局部地形修订 |
-| `SmokeEvent` | S → C | 72 字节 | 射线/球体挖洞或 M67 驱散交互 |
+| `SmokeDelta` | S → C | 48 字节头 + 最多 64×24 字节 | 烟源移动或非源几何补丁 |
+| `SmokeEvent` | S → C | 72 字节 | 射线/球体事件格式，当前运行时保留解析但未独立发流 |
 | `SmokeRemove` | S → C | 24 字节 | 移除单烟团或整维清空 |
 | `SmokeRequest` | C → S | 24 字节 | 请求单烟团快照或全集重同步 |
 | `FlashSnapshot` | S → C | 120 字节 | M84 三通道状态、耳鸣和清场 |
@@ -134,7 +134,7 @@ ceilingTicks u16, ceilingLight u16
 - `Hello` 的序列号承载连接会话，动作号必须在会话内单调；重复、过期、跨会话包不得复活已结束动作或实体。
 - `Settings` 的目录替换是原子的，旧的 `view()` 在解码和校验完成前继续可用；解码失败保留上一份目录。
 - 投掷物的库存扣减、碰撞、伤害、引信和持续效果全部由权威端执行；`BottlePose`、`SoundEvent`、`FireArea` 只提供展示数据。
-- 0.3.1 在原 75 个规则后追加 14 项，火区头增加两项。0.4.0 在旧 89 项之后追加 49 项规则，`Settings::Data` 为 600 字节，`Change::Data` 为 692 字节。每版通道后缀随 `BT_VERSION` 变化，双端和客户端必须同版。
+- 0.3.1 在原 75 个规则后追加 14 项，火区头增加两项。0.4.0 在旧 89 项之后追加 49 项规则，共 138 项。`Settings` 的线上固定前缀为 576 字节，依次为 16 字节标量、552 字节规则、4 字节目录修订和 4 字节目录长度，之后才追加有界目录。`sizeof(Settings::Data)` 含 `std::vector` 宿主布局，不是线上头长。`Change::Data` 为 692 字节定长结构。每版通道后缀随 `BT_VERSION` 变化，双端和客户端必须同版。
 - 烟雾与闪光由权威端维护状态并发送快照/修订，客户端只算表现或读取只读查询。`GetBedrockThrowServerApi` 当前提供只读烟雾线段、闪光状态和感知查询，不提供通用注册、宿主托管或写入型接口。
 - 多对局范围代次、投掷实体逐帧同步和完整宿主 SDK 仍在规划中；当前源码没有把这些规划包名当作已实现入口。相关演化以 [PROGRESS.md](PROGRESS.md) 和后续协议版本为准。
 
@@ -149,8 +149,8 @@ ceilingTicks u16, ceilingLight u16
 烟雾包全部可选且不带独立模组依赖。`SmokeSnapshot`、`SmokeDelta`、`SmokeEvent`、`SmokeRemove` 由服务端发送给客户端，`SmokeRequest` 由客户端发回服务端。
 
 - `SmokeSnapshot` 头 72 字节，每格 24 字节。单团最多 4096 格，使用 512 格分块，最多 8 块；`occlusionMilli` 取值 250–8000，`flags` 使用固定位定义。接收端按修订号和 chunk 元数据暂存，集齐全部块后才替换副本，缺块、重复块、未知标志位或元数据不一致按非法或缺口处理。
-- `SmokeDelta` 头 48 字节，最多 64 格。`op=Source` 携带跟随源的新坐标和可选格修订，`op=Terrain` 携带局部地形变化格；补丁超过上限时改发完整快照。
-- `SmokeEvent` 头 72 字节，携带 `sourceKey`、`segmentKey`、起止点、半径、保持刻数和回填刻数，`Ray` 与 `Sphere` 使用同一校验边界。事件只描述权威端已接受的挖洞或驱散，不授权客户端修改权威烟体。
+- `SmokeDelta` 头 48 字节，最多 64 格。`op=Source(0)` 表示跟随源坐标变化，`sourceChanged=1`，可带 0 至 64 格补丁。`op=Terrain(1)` 表示所有非源几何补丁，`sourceChanged=0` 且至少携带 1 格。当前权威运行时把地形变化、弹道挖洞和 M67 驱散统一编码为 `op=Terrain`。补丁超过 64 格时改发完整快照。
+- `SmokeEvent` 头 72 字节，携带 `sourceKey`、`segmentKey`、起止点、半径、保持刻数和回填刻数，`Ray` 与 `Sphere` 使用同一校验边界。当前编码器和客户端解析保留该包，0.4.0 权威运行时尚未启用独立事件发流，已接受的挖洞或驱散通过 `SmokeDelta op=Terrain` 或完整快照下发。
 - `SmokeRemove` 头 24 字节；`volumeId=0` 且 `reason=Resync` 表示整维清空。`SmokeRequest` 头 24 字节，只有匹配会话、维度和已加载烟团时才由服务端补发快照或集合清空。
 - 客户端只在当前 `session`、`dimension` 内接受包，修订号必须是单调递增。缺口/非法包按烟团 12 刻、全集 20 刻节流请求重同步，溢出队列直接请求 `RequestAll`；迟到包不能拼接半张烟体。
 
@@ -164,6 +164,8 @@ ceilingTicks u16, ceilingLight u16
 | `0x10` | `CustomParticle` | 该烟团由包自定义粒子接管表现 |
 
 `PvpHideName` 与 `occlusionMilli` 都是逐烟团字段。`PvpHideName=0` 的烟团不遮挡名牌，也不能把另一个烟团的开关套到它上面。`CustomParticle=1` 时，权威端在烟团存活期间每 6 Tick 发送包声明的粒子名，客户端通用分层采样跳过该烟团，避免在自定义火焰或烟云上再叠一层通用白烟。该烟团的权威体素仍完整参与实际厚度、挖洞回填、弹道拦截和生物感知。自定义粒子资源缺失时只缺少视觉层，不会改变服务端遮挡，也不会回退成整团通用白烟。
+
+教学包 `test:blue_smoke` 由 `effects.smoke.color` 生成并回写 `smoke_particle=test:blue_smoke_smoke`，编译后的固定爆点规则为 `smokeFollow=0`、`pvpHideName=1`、`tint=0`。它的权威快照标志应为 `0x18`，即 `PvpHideName(0x08) | CustomParticle(0x10)`，不包含 `FollowSource(0x01)`。
 
 ## 11. Flash 三通道同步（0.4.0）
 

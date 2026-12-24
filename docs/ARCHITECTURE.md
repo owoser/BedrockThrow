@@ -2,7 +2,7 @@
 
 [项目首页](../README.md) · [网络协议](PROTOCOL.md) · [进度与决策](PROGRESS.md)
 
-本文对应 **0.4.0 开发版**，以当前源码为准。规则、Throw Pack、权威烟雾、M84 三通道、生物感知和只读查询接口已进入仓库。客户端 `SmokeView`/`FlashView` 已通过 `Client.cpp` 与 Alt+B “画质与无障碍”页接线。首轮隔离暂存包在进入本地世界时触发 `SmokeView` tick 空关卡崩溃，当前等待修复和同源双端复测，实机状态以[进度记录](PROGRESS.md)和[测试记录](TESTING.md)为准。
+本文对应 **0.4.0 开发版**，以当前源码为准。规则、Throw Pack、权威烟雾、M84 三通道、生物感知和只读查询接口已进入仓库。客户端 `SmokeView`/`FlashView` 已通过 `Client.cpp` 与 Alt+B “画质与无障碍”页接线。首轮隔离暂存包在进入本地世界时触发 `TrajectoryMoveHook` 读取未绑定 `mLevel` 的崩溃，`66d0408` 同轮修正了 `Client`/`SmokeView` 的过渡关卡绑定，仍需完成 `Trajectory` 的零关卡保护与同源双端复测。实机状态以[进度记录](PROGRESS.md)和[测试记录](TESTING.md)为准。
 
 ## 1. 模块依赖
 
