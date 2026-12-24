@@ -11,6 +11,7 @@
 #include "Flash.h"
 #include "ll/api/service/Bedrock.h"
 #include "mc/deps/core/math/Vec3.h"
+#include "mc/legacy/ActorUniqueID.h"
 #include "mc/world/level/Level.h"
 #include "mc/world/level/Tick.h"
 #endif
@@ -26,15 +27,17 @@ static_assert(unsigned(BT_PERCEPTION_CONTROL_BLOCKED) == unsigned(bt::perception
 static_assert(unsigned(BT_PERCEPTION_NAME_TAG_HIDDEN) == unsigned(bt::perception::NameTagHidden));
 
 namespace {
-constexpr auto maxActorId = static_cast<std::uint64_t>((std::numeric_limits<std::int64_t>::max)());
-constexpr double minSegmentSquared = 1e-12;
+constexpr float minSegmentSquared = 1.e-8f;
 
 template <class T>
 bool validHeader(T const* value) {
     return value && value->api_version == BT_SERVER_API_VERSION && value->struct_size >= sizeof(T);
 }
 
-bool validActorId(std::uint64_t id) { return id != 0 && id <= maxActorId; }
+bool validActorId(std::uint64_t id) {
+    if (id == 0) return false;
+    return !(ActorUniqueID{static_cast<std::int64_t>(id)} == ActorUniqueID::INVALID_ID());
+}
 bool finite3(float const value[3]) {
     return std::isfinite(value[0]) && std::isfinite(value[1]) && std::isfinite(value[2]);
 }
@@ -44,10 +47,11 @@ bool withinWorld(float const value[3]) {
 }
 bool validSegment(float const from[3], float const to[3]) {
     if (!finite3(from) || !finite3(to) || !withinWorld(from) || !withinWorld(to)) return false;
-    double dx = double(to[0]) - double(from[0]);
-    double dy = double(to[1]) - double(from[1]);
-    double dz = double(to[2]) - double(from[2]);
-    return dx * dx + dy * dy + dz * dz > minSegmentSquared;
+    float dx = to[0] - from[0];
+    float dy = to[1] - from[1];
+    float dz = to[2] - from[2];
+    float squared = dx * dx + dy * dy + dz * dz;
+    return std::isfinite(squared) && squared >= minSegmentSquared;
 }
 float finiteOrZero(float value) { return std::isfinite(value) ? value : 0.f; }
 void fillPerception(bt::perception::Observation const& in, BtPerceptionResult& out) {
@@ -96,7 +100,7 @@ int32_t BT_CALL queryFlash(BtFlashRequest const* request, BtFlashResult* result)
     if (!validHeader(request) || !validHeader(result) || !validActorId(request->target)) return BT_INVALID;
     auto level = ll::service::getLevel();
     if (!level) return BT_UNAVAILABLE;
-    auto now = request->now ? request->now : level->getCurrentTick().tickID;
+    auto now = request->now ? request->now : bt::perception::now();
     bt::flash::Status status{};
     if (!bt::flash::query(ActorUniqueID{static_cast<std::int64_t>(request->target)}, status, now)) return BT_NOT_FOUND;
     for (unsigned i = 0; i < 3; ++i) {
@@ -119,7 +123,7 @@ int32_t BT_CALL queryPerception(BtPerceptionRequest const* request, BtPerception
         return BT_INVALID;
     auto level = ll::service::getLevel();
     if (!level || !bt::perception::enabled()) return BT_UNAVAILABLE;
-    auto now = request->now ? request->now : level->getCurrentTick().tickID;
+    auto now = request->now ? request->now : bt::perception::now();
     bt::perception::Observation observation{};
     if (!bt::perception::query(request->observer, request->target, observation, now)) return BT_NOT_FOUND;
     fillPerception(observation, *result);

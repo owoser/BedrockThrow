@@ -15,6 +15,11 @@ struct Vec3 {
 };
 struct ActorUniqueID {
     std::int64_t rawID = 0;
+    bool operator==(ActorUniqueID const&) const = default;
+    static ActorUniqueID const& INVALID_ID() {
+        static ActorUniqueID value{-1};
+        return value;
+    }
 };
 struct Tick {
     std::uint64_t tickID = 0;
@@ -77,6 +82,11 @@ struct Status {
 
 namespace test_state {
 inline bool perceptionEnabled = true;
+inline std::uint64_t perceptionNow = 4242;
+inline int lineCalls = 0;
+inline std::uint64_t lastQueryObserver = 0;
+inline std::uint64_t lastQueryTarget = 0;
+inline std::uint64_t lastSnapshotObserver = 0;
 inline bool lineResult = true;
 inline bool flashFound = false;
 inline bool perceptionFound = false;
@@ -95,20 +105,25 @@ inline bt::flash::Status flashStatus{};
 
 namespace bt::perception {
 inline bool enabled() { return test_state::perceptionEnabled; }
+inline std::uint64_t now() { return test_state::perceptionNow; }
 inline bool queryLine(int dimension, Vec3 const&, Vec3 const&, float minThickness, LineObservation& out) {
+    ++test_state::lineCalls;
     test_state::lastDimension = dimension;
     test_state::lastMinThickness = minThickness;
     out.thickness = test_state::lastLineThickness;
     out.occluded = test_state::lastLineOccluded;
     return test_state::lineResult;
 }
-inline bool query(std::uint64_t, std::uint64_t, Observation& out, std::uint64_t now) {
+inline bool query(std::uint64_t observer, std::uint64_t target, Observation& out, std::uint64_t now) {
+    test_state::lastQueryObserver = observer;
+    test_state::lastQueryTarget = target;
     test_state::lastPerceptionNow = now;
     if (!test_state::perceptionFound) return false;
     out = test_state::perceptionObservation;
     return true;
 }
-inline bool snapshot(std::uint64_t, Observation& out) {
+inline bool snapshot(std::uint64_t observer, Observation& out) {
+    test_state::lastSnapshotObserver = observer;
     if (!test_state::snapshotFound) return false;
     out = test_state::snapshotObservation;
     return true;
@@ -130,7 +145,11 @@ inline bool query(ActorUniqueID target, Status& out, std::uint64_t now) {
 
 #include "../../sdk/examples/perception.cpp"
 
-static constexpr std::uint64_t invalidActorId = std::uint64_t{(std::numeric_limits<std::int64_t>::max)()} + 1u;
+static const std::uint64_t invalidActorId =
+    static_cast<std::uint64_t>(ActorUniqueID::INVALID_ID().rawID);
+static constexpr std::uint64_t negativeObserver = static_cast<std::uint64_t>(std::int64_t{-1234567});
+static constexpr std::uint64_t negativeTarget = static_cast<std::uint64_t>(std::int64_t{-7654321});
+static constexpr std::int64_t negativeFlashId = -24681357;
 
 template <class T>
 void initHeader(T& value) {
@@ -175,7 +194,8 @@ int main() {
     ll::service::mockLevel = nullptr;
     assert(api->query_smoke_line(&line, &lineResult) == BT_UNAVAILABLE);
     Level level{};
-    level.tick.tickID = 4242;
+    level.tick.tickID = 9999; // deliberately different from the authoritative perception tick
+    test_state::perceptionNow = 4242;
     ll::service::mockLevel = &level;
     test_state::lineResult = true;
     test_state::lastLineThickness = 1.75f;
@@ -212,6 +232,25 @@ int main() {
     assert(test_state::lastDimension == 0 && test_state::lastMinThickness == 1.f);
     assert(lineResult.thickness == 1.75f && lineResult.occluded == 1);
     assert(lineResult.reserved[0] == 0 && lineResult.reserved[1] == 0 && lineResult.reserved[2] == 0);
+
+    auto belowThreshold = line;
+    belowThreshold.from[0] = 0.f;
+    belowThreshold.to[0] = 0.00009f;
+    belowThreshold.to[1] = 0.f;
+    belowThreshold.to[2] = 0.f;
+    int callsBeforeThreshold = test_state::lineCalls;
+    assert(api->query_smoke_line(&belowThreshold, &lineResult) == BT_INVALID);
+    assert(test_state::lineCalls == callsBeforeThreshold);
+    auto aboveThreshold = belowThreshold;
+    aboveThreshold.to[0] = 0.0002f;
+    assert(api->query_smoke_line(&aboveThreshold, &lineResult) == BT_OK);
+    assert(test_state::lineCalls == callsBeforeThreshold + 1);
+
+    // Smoke line queries do not depend on the perception module switch.
+    test_state::perceptionEnabled = false;
+    assert(api->query_smoke_line(&line, &lineResult) == BT_OK);
+    test_state::perceptionEnabled = true;
+
     line.min_thickness = 2.5f;
     auto extendedLine = line;
     extendedLine.struct_size = sizeof(extendedLine) + 8;
@@ -230,9 +269,14 @@ int main() {
     assert(api->query_flash(&badFlash, &flashResult) == BT_INVALID);
     badFlash.target = invalidActorId;
     assert(api->query_flash(&badFlash, &flashResult) == BT_INVALID);
+    badFlash.target = 0;
+    assert(api->query_flash(&badFlash, &flashResult) == BT_INVALID);
     test_state::flashFound = false;
     assert(api->query_flash(&flash, &flashResult) == BT_NOT_FOUND);
     test_state::flashFound = true;
+    test_state::perceptionEnabled = false;
+    assert(api->query_flash(&flash, &flashResult) == BT_OK);
+    test_state::perceptionEnabled = true;
     test_state::flashStatus.dimension = 2;
     test_state::flashStatus.revision = 9;
     test_state::flashStatus.sample.channels[0] = {.8f, 11, 12};
@@ -240,10 +284,14 @@ int main() {
     test_state::flashStatus.sample.channels[2] = {.4f, 15, 16};
     flash.now = 0;
     assert(api->query_flash(&flash, &flashResult) == BT_OK);
-    assert(test_state::lastFlashTarget == 77 && test_state::lastFlashNow == 4242);
+    assert(test_state::lastFlashTarget == 77 && test_state::lastFlashNow == test_state::perceptionNow);
     assert(flashResult.dimension == 2 && flashResult.revision == 9);
     assert(flashResult.channels[0].intensity == .8f && flashResult.channels[0].hold_remaining == 11);
     assert(flashResult.channels[2].recover_remaining == 16);
+    flash.target = static_cast<std::uint64_t>(negativeFlashId);
+    flash.now = 0;
+    assert(api->query_flash(&flash, &flashResult) == BT_OK);
+    assert(test_state::lastFlashTarget == negativeFlashId && test_state::lastFlashNow == test_state::perceptionNow);
     flash.now = 99;
     test_state::flashStatus.sample.channels[0].intensity = std::numeric_limits<float>::quiet_NaN();
     assert(api->query_flash(&flash, &flashResult) == BT_UNAVAILABLE);
@@ -296,9 +344,12 @@ int main() {
     observation.targetVisible = true;
     observation.lastKnownValid = true;
     observation.wardenOverload = false;
+    perception.observer = negativeObserver;
+    perception.target = negativeTarget;
     perception.now = 0;
     assert(api->query_perception(&perception, &perceptionResult) == BT_OK);
-    assert(test_state::lastPerceptionNow == 4242);
+    assert(test_state::lastPerceptionNow == test_state::perceptionNow);
+    assert(test_state::lastQueryObserver == negativeObserver && test_state::lastQueryTarget == negativeTarget);
     assert(perceptionResult.dimension == 1 && perceptionResult.flags == 0x15);
     assert(perceptionResult.last_known.x == 1.f && perceptionResult.last_known.z == 3.f);
     assert(perceptionResult.sight_allowed == 1 && perceptionResult.target_visible == 1);
@@ -328,7 +379,9 @@ int main() {
     test_state::snapshotFound = true;
     observation.lastKnown[0] = std::numeric_limits<float>::quiet_NaN();
     test_state::snapshotObservation = observation;
+    snapshot.observer = negativeObserver;
     assert(api->query_perception_snapshot(&snapshot, &snapshotResult) == BT_OK);
+    assert(test_state::lastSnapshotObserver == negativeObserver);
     assert(snapshotResult.last_known.x == 0.f);
 
     BtPerceptionResult result{};

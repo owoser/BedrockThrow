@@ -66,16 +66,17 @@ python -B -m tools.btpack compile --root . --output build/btpack-test
 | `query_perception` | 对观察者与目标执行一次只读感知求值，组合当前烟雾、闪光、接触感知和规则。 |
 | `query_perception_snapshot` | 读取最近一次成功评估的观察者快照，并校验模块、世界、实体存活和维度。 |
 
-请求、结果和函数表均以 `struct_size` 与 `api_version` 开头。结构过小、版本不符、空指针、保留字段非法或实体 ID 非法时返回 `BT_INVALID`。模块未启用或当前没有权威世界时返回 `BT_UNAVAILABLE`。查询不到有效状态或快照时返回 `BT_NOT_FOUND`。函数表为 `BT_CALL`、C 链接、固定宽度类型，不跨 DLL 传递 STL 对象、异常或实现相关枚举。
+请求、结果和函数表均以 `struct_size` 与 `api_version` 开头。结构过小、版本不符、空指针、保留字段非法或实体 ID 非法时返回 `BT_INVALID`。`query_perception` 与 `query_perception_snapshot` 在感知模块未启用或当前没有权威世界时返回 `BT_UNAVAILABLE`；`query_smoke_line` 与 `query_flash` 在当前没有权威世界时返回 `BT_UNAVAILABLE`，不检查感知模块开关。模块可用但没有有效状态或快照时返回 `BT_NOT_FOUND`。函数表为 `BT_CALL`、C 链接、固定宽度类型，不跨 DLL 传递 STL 对象、异常或实现相关枚举。
 
 约束与边界：
 
 - 四个函数只读，必须在游戏线程调用。它们不会写入烟雾、闪光、规则、生物目标或感知记忆。
-- 实体 ID 使用 `uint64_t` 承载完整 `ActorUniqueID` 原始位模式，允许真实玩家使用负数 `rawID`。零值和超出 `int64_t` 正区间上界的值会被拒绝。
+- 实体 ID 使用 `uint64_t` 承载完整 `ActorUniqueID` 原始位模式，允许真实玩家使用负数 `rawID`。零值和 `ActorUniqueID::INVALID_ID()` 对应位模式会被拒绝。
 - `query_smoke_line` 拒绝负维度、非有限坐标、世界边界外坐标、零长度或近零长度线段、负阈值。查询结果不会挖开烟团或触发新效果。
 - `query_perception` 要求模块已启用、观察者与目标为不同且存活的同维度实体。它基于记忆副本求值，不向记忆提交新状态，也不改变实体当前目标。
-- `query_perception_snapshot` 在模块停用、无世界、观察者死亡或换维度时返回 `BT_NOT_FOUND`。有目标时还校验目标存活且与观察者同维度。
-- 默认情况下 `now = 0` 使用当前服务端刻，非零时使用调用方指定刻。调用方应使用同一权威刻源，避免把不同步的刻值混入恢复延迟和记忆过期计算。
+- `query_perception_snapshot` 在感知模块停用或当前没有权威世界时返回 `BT_UNAVAILABLE`；模块可用但没有有效快照、观察者死亡或换维度时返回 `BT_NOT_FOUND`。有目标时还校验目标存活且与观察者同维度。
+- 默认情况下 `now = 0` 使用 `bt::perception::now()` 返回的权威服务端刻，与 `Effects` 和 `Flash` 共用同一 tick；非零时使用调用方指定刻。不要改用 `Level::getCurrentTick()` 的历史 tick 代替。
+- `query_smoke_line` 与 `query_flash` 不检查 `bt::perception::enabled()`；整体停用 BedrockThrow 后宿主不应继续调用该 DLL 的查询入口。
 - 旧 `GetBedrockThrowClientApi` 的 56 字节布局、函数顺序和菜单语义保持不变。新服务端头文件共享公共返回码和 `BT_CALL` 定义，不引入引擎类型或写入能力。
 - 完整宿主托管、第三方生命周期、注册和写入型服务端 SDK 属于 0.5.0 路线。本节的只读函数表不提供动态新增投掷物或修改服务端状态的能力。
 
