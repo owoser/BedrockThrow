@@ -49,28 +49,43 @@ int main() {
         auto blocked = evaluate(memory, in, p);
         assert((blocked.flags & SmokeOccluded) != 0);
         assert(!blocked.sightAllowed && !blocked.targetVisible);
-        assert(blocked.clearTarget && blocked.interruptAttack);
+        assert(blocked.suppressTarget && blocked.interruptAttack && !blocked.clearTarget);
         assert(blocked.lastKnownValid && blocked.lastSeenAt == 10);
         assert(blocked.memoryRemaining == 59);
 
         in.now = 70;
         auto edge = evaluate(memory, in, p);
-        assert(edge.lastKnownValid && edge.memoryRemaining == 0);
+        assert(edge.lastKnownValid && edge.memoryRemaining == 0 && !edge.clearTarget);
         in.now = 71;
         auto expired = evaluate(memory, in, p);
-        assert(!expired.lastKnownValid && !(expired.flags & LastKnown));
+        assert(!expired.lastKnownValid && expired.clearTarget && !(expired.flags & LastKnown));
+    }
 
+    {
+        Policy p;
+        Memory memory{};
+        Input in{};
+        in.targetId = 12;
+        in.traits = MonsterMelee;
+        in.position = {0, 0, 0};
+        in.target = {5, 0, 0};
+        in.now = 10;
+        assert(evaluate(memory, in, p).sightAllowed);
+        in.now = 11;
+        in.smokeThickness = 1.f;
+        assert(evaluate(memory, in, p).interruptAttack);
+        in.now = 12;
         in.smokeThickness = 0.f;
-        in.now = 80;
         auto recovering = evaluate(memory, in, p);
         assert((recovering.flags & RecoveryDelay) != 0 && recovering.recoveryRemaining == 7);
-        assert(!recovering.sightAllowed && !recovering.targetVisible && recovering.clearTarget);
-        in.now = 86;
+        assert(recovering.suppressTarget && !recovering.sightAllowed && !recovering.targetVisible);
+        assert(!recovering.clearTarget && recovering.lastKnownValid);
+        in.now = 18;
         assert(!evaluate(memory, in, p).sightAllowed);
-        in.now = 87;
+        in.now = 19;
         auto recovered = evaluate(memory, in, p);
         assert(recovered.sightAllowed && recovered.targetVisible && !recovered.clearTarget);
-        assert(recovered.lastSeenAt == 87);
+        assert(!recovered.suppressTarget && recovered.lastSeenAt == 19);
     }
 
     {
@@ -156,7 +171,54 @@ int main() {
         boss.traits = BossMelee;
         auto br = evaluate(bossMemory, boss, p);
         assert(!br.sightAllowed && (br.flags & ControlBlocked) != 0);
-        assert(!br.clearTarget && !br.interruptAttack);
+        assert(br.suppressTarget && !br.interruptAttack);
+
+        Policy half = p;
+        half.bossControlScale = .5f;
+        Memory halfMemory{};
+        auto seen = boss;
+        seen.now = 1;
+        seen.smokeThickness = 0.f;
+        assert(evaluate(halfMemory, seen, half).sightAllowed);
+        seen.now = 2;
+        seen.smokeThickness = 1.f;
+        auto halfBlocked = evaluate(halfMemory, seen, half);
+        assert(halfBlocked.suppressTarget && halfBlocked.interruptAttack);
+        assert(halfBlocked.controlStrength == .5f);
+        assert(halfBlocked.lastKnownValid && halfBlocked.memoryRemaining == 59);
+        seen.now = 62;
+        auto halfExpired = evaluate(halfMemory, seen, half);
+        assert(!halfExpired.lastKnownValid && halfExpired.clearTarget);
+
+        Policy full = p;
+        full.bossControlScale = 1.f;
+        Memory fullMemory{};
+        seen.now = 1;
+        seen.smokeThickness = 0.f;
+        evaluate(fullMemory, seen, full);
+        seen.now = 2;
+        seen.smokeThickness = 1.f;
+        auto fullBlocked = evaluate(fullMemory, seen, full);
+        assert(fullBlocked.lastKnownValid && fullBlocked.memoryRemaining == 59);
+
+        Memory switchMemory{};
+        Input first{};
+        first.now = 1;
+        first.targetId = 200;
+        first.traits = MonsterMelee;
+        first.position = {0, 0, 0};
+        first.target = {5, 0, 0};
+        evaluate(switchMemory, first, p);
+        first.now = 2;
+        first.smokeThickness = 1.f;
+        assert(evaluate(switchMemory, first, p).suppressTarget);
+        Input second = first;
+        second.now = 3;
+        second.targetId = 201;
+        second.smokeThickness = 0.f;
+        auto switched = evaluate(switchMemory, second, p);
+        assert(switched.sightAllowed && !switched.suppressTarget);
+        assert(switchMemory.lastTarget == 201 && !switchMemory.blocked);
     }
 
     {
@@ -192,7 +254,7 @@ int main() {
         in.now = 10;
         in.deaf = 1.f;
         auto first = evaluate(memory, in, p);
-        assert(first.wardenOverload && first.interruptAttack && first.clearTarget);
+        assert(first.wardenOverload && first.interruptAttack && first.suppressTarget && !first.clearTarget);
         assert(!first.hearingAllowed);
         in.now = 11;
         assert(evaluate(memory, in, p).wardenOverload);
@@ -230,6 +292,28 @@ int main() {
         in.smokeThickness = 8.f;
         auto immune = visibility(in, p);
         assert(immune.immuneSmoke && !immune.smokeOccluded);
+
+        Rules blindRules;
+        blindRules[rule::undeadSense] = 200.f;
+        Policy blindPolicy = Policy::fromRules(blindRules);
+        Input blindInput{};
+        blindInput.traits = UndeadMelee;
+        blindInput.blind = .20f;
+        auto blindView = visibility(blindInput, blindPolicy);
+        assert(std::fabs(blindView.effectiveBlind - .40f) < 1e-6f && blindView.visualBlinded);
+    }
+
+    {
+        Policy p;
+        Input in{};
+        in.traits = MonsterMelee;
+        in.smokeThickness = 2.f;
+        in.smokeLoad = .99f;
+        assert(!visibility(in, p).smokeOccluded);
+        in.smokeLoad = 1.f;
+        assert(visibility(in, p).smokeOccluded);
+        in.smokeLoad = 0.f;
+        assert(visibility(in, p).immuneSmoke && !visibility(in, p).smokeOccluded);
     }
 
     {
@@ -238,7 +322,8 @@ int main() {
         Input in{};
         in.now = 1;
         in.targetId = 20;
-        in.traits = Player;
+        in.traits = MonsterMelee;
+        in.targetTraits = Player;
         in.position = {0, 0, 0};
         in.target = {4, 0, 0};
         in.smokeThickness = 1.f;
@@ -276,5 +361,75 @@ int main() {
         assert(switched.clearTarget && !switched.lastKnownValid);
     }
 
-    std::puts("PASS: perception channels, contact, recovery, memory and special species");
+    {
+        Policy p;
+        Memory memory{};
+        Input in{};
+        in.now = 10;
+        in.targetId = 77;
+        in.traits = MonsterMelee;
+        in.position = {0, 0, 0};
+        in.target = {5, 0, 0};
+        assert(evaluate(memory, in, p).sightAllowed);
+        in.now = 11;
+        in.smokeThickness = 1.f;
+        assert(evaluate(memory, in, p).suppressTarget);
+        in.now = 12;
+        in.targetId = 0;
+        in.smokeThickness = 0.f;
+        auto recovering = evaluate(memory, in, p);
+        assert((recovering.flags & RecoveryDelay) != 0);
+        assert(recovering.lastKnownValid && !recovering.clearTarget);
+        in.now = 19;
+        auto recovered = evaluate(memory, in, p);
+        assert(recovered.sightAllowed && recovered.lastSeenAt == 10);
+        in.targetAlive = false;
+        in.targetId = 77;
+        in.now = 20;
+        auto dead = evaluate(memory, in, p);
+        assert(dead.clearTarget && !memory.blocked && memory.lastTarget == 0);
+    }
+    {
+        Policy p;
+        Memory negativeId{};
+        Input in{};
+        in.now = 5;
+        in.targetId = static_cast<std::uint64_t>(static_cast<std::int64_t>(-1234567));
+        in.traits = UndeadMelee;
+        in.position = {0, 0, 0};
+        in.target = {4, 0, 0};
+        assert(evaluate(negativeId, in, p).sightAllowed);
+        in.now = 6;
+        in.smokeThickness = 1.f;
+        auto blocked = evaluate(negativeId, in, p);
+        assert(blocked.suppressTarget && blocked.lastKnownValid && !blocked.clearTarget);
+    }
+
+    {
+        Policy p;
+        Memory memory{};
+        Input warden{};
+        warden.targetId = 33;
+        warden.traits = WardenTraits;
+        warden.position = {0, 0, 0};
+        warden.target = {5, 0, 0};
+        warden.now = 10;
+        warden.deaf = 1.f;
+        assert(evaluate(memory, warden, p).wardenOverload);
+        Input next = warden;
+        next.targetId = 34;
+        next.now = 11;
+        next.deaf = 0.f;
+        evaluate(memory, next, p);
+        next.now = 50;
+        next.deaf = 1.f;
+        assert(!evaluate(memory, next, p).wardenOverload);
+        next.now = 249;
+        next.deaf = 0.f;
+        evaluate(memory, next, p);
+        next.now = 250;
+        next.deaf = 1.f;
+        assert(evaluate(memory, next, p).wardenOverload);
+    }
+    std::puts("PASS: perception channels, memory expiry, recovery, suppression and special species");
 }

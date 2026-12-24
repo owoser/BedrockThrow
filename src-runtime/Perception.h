@@ -36,10 +36,11 @@ struct LineObservation {
     bool occluded = false;
 };
 
-// Game-thread lifecycle. enable() installs the Actor::canSee hook; disable() removes it.
+// Game-thread lifecycle. enable() installs Actor::canSee and Mob::$setTarget hooks; disable() removes them.
 bool enable();
 void disable();
 bool enabled();
+Ticks now();
 
 // Stable fixed-signature entry points used by server lifecycle and integration.
 void tick(Level& level, std::uint64_t now);

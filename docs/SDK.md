@@ -2,7 +2,7 @@
 
 [项目首页](../README.md) · [架构](ARCHITECTURE.md) · [网络协议](PROTOCOL.md) · [进度](PROGRESS.md)
 
-本文对应当前 **0.3.1 开发版**。0.3.0 的主要内容包扩展入口是 **Throw Pack 数据包**，客户端 C 菜单接口继续保留。服务端动态注册表 C ABI 仍是后续路线，本文不会把规划接口写成已交付符号。0.4.0 的烟雾、闪光、生物感知与内置 TaCZ 适配设计另见[0.4.0 设计规范草案](<基岩投掷 (BedrockThrow) — 烟雾、闪光、生物感知遮蔽与防腐层技术规范.md>)。
+本文对应当前 **0.4.0 开发版**。主要内容包扩展入口是 **Throw Pack 数据包**，客户端 C 菜单接口保持兼容。服务端新增只读查询函数表 `GetBedrockThrowServerApi`。完整宿主托管、注册和写入型服务端 SDK 仍是后续路线。烟雾、闪光、生物感知与内置 TaCZ 适配的设计边界另见[0.4.0 技术规范](<基岩投掷 (BedrockThrow) — 烟雾、闪光、生物感知遮蔽与防腐层技术规范.md>)。
 
 ## 1. 当前可用的客户端菜单接口
 
@@ -18,7 +18,7 @@
 
 接口复制 UTF-8 输入，ID/键最长 127 字节，显示名最长 96 字节，表现与菜单条目各最多 128 条。重复 ID 或覆盖内置条目返回 `BT_DUPLICATE`，其他错误码见头文件。图标解析依赖当前资源栈的 `textures/item_texture.json`。解析到路径不代表纹理已被引擎成功加载。这个 C 接口只负责图标与菜单展示，不授予玩法注册、伤害或存档权限。
 
-当前动态库还导出 `BT_SmokeOccludes(dim, ax, ay, az, bx, by, bz)`，用于现有烟团球体近似遮挡判定。该符号未纳入 `BtClientApi`，没有版本化结构或稳定 ABI 承诺。0.4.0 规划的体素烟雾、闪光与生物感知查询需要另行定义版本协商和生命周期，不能把当前导出当作新接口已交付。
+当前动态库还导出 `BT_SmokeOccludes(dim, ax, ay, az, bx, by, bz)`，用于旧烟团球体近似遮挡判定。该符号未纳入 `BtClientApi`，没有版本化结构或稳定 ABI 承诺。0.4.0 的体素烟雾、闪光与生物感知查询通过第 3 节的 `GetBedrockThrowServerApi` 提供，旧客户端菜单 ABI 不变。
 
 ## 2. 0.3.0 首选扩展入口：Throw Pack
 
@@ -55,26 +55,42 @@ python -B -m tools.btpack compile --root . --output build/btpack-test
 
 运行时注册表快照通过 `Settings` 发送，客户端只读 `pack::view()`；服务端 `pack::authority()` 决定结算。`/bt` 命令的修改入口要求管理员/本机房主并服从服务器远程编辑开关。详细边界见 [架构](ARCHITECTURE.md) 和 [协议](PROTOCOL.md)。
 
-## 3. 后续服务端 SDK 设计草案（尚未交付）
+## 3. 0.4.0 只读服务端查询接口
 
-以下内容是路线草案。当前仓库尚未提供通用服务端注册、实例控制或完整宿主 ABI。0.4.0 计划先起草烟雾、闪光和生物感知查询接口，完整宿主托管与第三方 DLL 生命周期放在 0.5.0。发布前必须补上头文件、版本协商、生命周期和模拟宿主测试，不要编写依赖未交付符号的附属。
+服务端 `BedrockThrow.dll` 导出 `GetBedrockThrowServerApi`。调用方先检查 `api_version == BT_SERVER_API_VERSION` 和 `struct_size >= sizeof(BtServerApi)`，再读取四个查询函数。公共头文件位于 [bedrock_throw_common.h](../sdk/include/bedrock_throw_common.h) 与 [bedrock_throw_server_api.h](../sdk/include/bedrock_throw_server_api.h)，可编译的 C11 与 C++20 示例位于 [sdk/examples/perception.c](../sdk/examples/perception.c) 和 [sdk/examples/perception.cpp](../sdk/examples/perception.cpp)。
 
-| 计划头文件 | 计划能力 |
+| 函数 | 返回内容与用途 |
 | --- | --- |
-| `sdk/include/bedrock_throw_common.h` | 平台宏、调用约定、定宽类型、向量、范围、结果码与状态 |
-| `sdk/include/bedrock_throw_server_api.h` | 注册表、行为、宿主规则、范围与实例控制、持续效果 |
-| `sdk/include/bedrock_throw_client_api.h` | 当前已有菜单子集；后续可扩展本地状态/订阅 |
-| `sdk/examples/` | 最小宿主、测试附属和客户端订阅 |
+| `query_smoke_line` | 沿给定世界线段累加当前权威烟雾厚度，并按阈值输出 `occluded`。`min_thickness = 0` 使用默认 1 格等效厚度。 |
+| `query_flash` | 查询指定实体的视觉、听觉、震荡三通道强度与剩余阶段，只读取 M84 状态。 |
+| `query_perception` | 对观察者与目标执行一次只读感知求值，组合当前烟雾、闪光、接触感知和规则。 |
+| `query_perception_snapshot` | 读取最近一次成功评估的观察者快照，并校验模块、世界、实体存活和维度。 |
 
-设计方向：
+请求、结果和函数表均以 `struct_size` 与 `api_version` 开头。结构过小、版本不符、空指针、保留字段非法或实体 ID 非法时返回 `BT_INVALID`。模块未启用或当前没有权威世界时返回 `BT_UNAVAILABLE`。查询不到有效状态或快照时返回 `BT_NOT_FOUND`。函数表为 `BT_CALL`、C 链接、固定宽度类型，不跨 DLL 传递 STL 对象、异常或实现相关枚举。
 
-- C 链接、`BT_CALL`、固定宽度整数和 `struct_size`/`api_version` 前缀；跨 DLL 不传 STL、异常和实现相关枚举。
-- 服务端附属需按所有权和卸载顺序释放：停止新调用 → 注销输入/订阅 → 结算或静默清场 → 等待回调 → 释放实例数据 → 卸载定义与函数指针。
-- 已提交引信不能被普通取消回滚；静默销毁只跳过生效回调；客户端输入的伤害/命中/清理范围不可获得比权威端更高的信任。
-- 0.4.0 的公开 ABI 仅提供只读查询，覆盖烟雾遮挡与线段厚度、闪光状态、受影响实体和生物感知结果。烟雾射线挖洞属于内部权威交互，只接受内部适配器上报的真实弹道段，不在 0.4.0 公开 ABI 开放写入能力。接口继续使用 C 链接、定宽类型、`struct_size`/`api_version` 前缀和稳定结果码，尚未确认的能力只保留草案位置。
-- TaCZ-Bedrock 适配内嵌在同一个 `BedrockThrow` 模组 DLL 内，以源码级可选适配层隔离第三方版本细节。项目不生成独立模组、DLL、清单或分发包，也不引入硬依赖。未安装、探测失败或版本不匹配时自动回退到内置扫描与原版音频处理。0.4.0 首轮按已核验的 `1.2.0-beta.3` 接口设计，不对尚未确认的 Beta 4 接口作兼容承诺。
-- 完整宿主托管与通用服务端 SDK 保持独立版本边界。宿主或 TaCZ 缺失时，核心仍应加载并为缺失能力报告降级原因。
+约束与边界：
+
+- 四个函数只读，必须在游戏线程调用。它们不会写入烟雾、闪光、规则、生物目标或感知记忆。
+- 实体 ID 使用 `uint64_t` 承载完整 `ActorUniqueID` 原始位模式，允许真实玩家使用负数 `rawID`。零值和超出 `int64_t` 正区间上界的值会被拒绝。
+- `query_smoke_line` 拒绝负维度、非有限坐标、世界边界外坐标、零长度或近零长度线段、负阈值。查询结果不会挖开烟团或触发新效果。
+- `query_perception` 要求模块已启用、观察者与目标为不同且存活的同维度实体。它基于记忆副本求值，不向记忆提交新状态，也不改变实体当前目标。
+- `query_perception_snapshot` 在模块停用、无世界、观察者死亡或换维度时返回 `BT_NOT_FOUND`。有目标时还校验目标存活且与观察者同维度。
+- 默认情况下 `now = 0` 使用当前服务端刻，非零时使用调用方指定刻。调用方应使用同一权威刻源，避免把不同步的刻值混入恢复延迟和记忆过期计算。
+- 旧 `GetBedrockThrowClientApi` 的 56 字节布局、函数顺序和菜单语义保持不变。新服务端头文件共享公共返回码和 `BT_CALL` 定义，不引入引擎类型或写入能力。
+- 完整宿主托管、第三方生命周期、注册和写入型服务端 SDK 属于 0.5.0 路线。本节的只读函数表不提供动态新增投掷物或修改服务端状态的能力。
+
+## 感知运行时行为与已知边界
+
+- `bt::perception::enable()` 在游戏线程安装 `Actor::canSee` 与 `Mob::$setTarget` 两个 Hook，`disable()` 先清门禁再卸载并清场。Hook 入口按 `activeFlag`、`mInitialized`、`mAdded`、`mRemoved`、`mLevel`、当前服务端 `Level` 指针、`isClientSide()`、`isInWorld()` 顺序检查，客户端、初始化中、未加入、已离场或关卡不匹配实体直接调用一次 `origin`。
+- 没有烟雾、闪光或恢复中的感知状态时，两个 Hook 直接旁路。只读身份查询先检查 `hasUniqueID()`，不会对查点对象或新生实体调用 `getOrCreateUniqueID()`，也不会写入记忆、目标、观察表或追踪表。
+- `Actor::canSee` 查询在记忆副本上求值，只返回当前可见性结果。它不会清理真实目标，也不会因无关坐标查点修改重获计时。
+- 烟雾或视觉阻断成立时，`Mob::$setTarget` 撤销实体的实时目标并保留最后目击记忆。普通近战生物通过 `NavigationComponent::createPath` 与 `moveTo` 追踪记忆点。目标死亡或记忆过期后才清除记忆。
+- 苦力怕通过 `ExplodeComponent` 熄灭已点燃引信并重置长度。末影人通过 `AngerLevelComponent` 移除对应目标的怒气项。二者属于组件级实际处理，仍需隔离服实机验收。
+- 弓手与弩手的拉弓中断、女巫与唤魔者的施法完成态重置缺少可链接的 LeviLamina 26.60.14 入口。`Actor::$performRangedAttack`、`ShooterComponent::onShoot` 等符号为 `MCNAVA`/`MCNAPI`，且没有公开的 Mob 施法事件。当前降级方案为 `canSee = false` 加撤销目标，不能宣称已经重置蓄力或攻击冷却。
+- 监守者过载当前只落地状态、冷却与目标过滤，没有可靠的公开 AI 听觉过载调用。末影龙与凋灵的 `bossStunScale` 已映射到控制强度和记忆追踪，实际 Boss 行为未实机验证。
+- `NameTagHidden` 是只读结果标志。服务端查询不修改客户端名牌渲染，宿主或表现层需读取该标志后自行处理。
+- 没有实际游戏进程或隔离服联调前，上述 Hook 生命周期、原版 AI 行为、特殊生物动作和 Boss 规则只能视为源码与隔离编译结果，不能标记为实机通过。
 
 ## 4. 验证边界与资料索引
 
-客户端 C 菜单示例和 Throw Pack 源码示例是当前可依赖的开发资料。当前 `0.3.1` 的双端构建、资源回退、多人同步、独立服权限和站点检查结果以 [PROGRESS.md](PROGRESS.md) 与 [TESTING.md](TESTING.md) 为准。0.4.0 的体素烟雾、闪光震撼、生物感知、感知查询草案和内置 TaCZ 适配仍属设计规范，不代表已经交付。将这份 SDK 文档用于宿主集成前，请同时核对当前 `website/` 构建与测试记录。
+客户端 C 菜单示例、Throw Pack 源码示例和 0.4.0 只读查询示例是当前可依赖的开发资料。当前 `0.4.0` 的双端构建、资源回退、多人同步、独立服权限、实机表现和站点检查结果以 [PROGRESS.md](PROGRESS.md) 与 [TESTING.md](TESTING.md) 为准。只读查询头文件、C/C++ 示例和独立编译已经交付，不等于原版 AI 行为、特殊生物打断或双端实机验收完成。将这份 SDK 文档用于宿主集成前，请同时核对当前构建、隔离测试记录和 `build/PerceptionContract.md`。

@@ -120,11 +120,14 @@ struct Input {
     Ticks now = 0;
     std::uint64_t targetId = 0;
     Traits traits = None;
+    Traits targetTraits = None;
     Point position{};
     Point eye{};
     Point target{};
     Point targetEye{};
     float smokeThickness = 0.f;
+    // Optional normalized occlusion load from per-volume segment rules. Negative means derive from thickness.
+    float smokeLoad = -1.f;
     float blind = 0.f;
     float deaf = 0.f;
     float concuss = 0.f;
@@ -160,11 +163,15 @@ struct Result {
     bool hearingAllowed = false;
     bool contactAllowed = false;
     bool targetVisible = false;
+    // Drops the live engine target binding while the remembered target remains valid.
+    bool suppressTarget = false;
+    // Clears the remembered target only when it died or its memory expired.
     bool clearTarget = false;
     bool interruptAttack = false;
     bool lastKnownValid = false;
     bool wardenOverload = false;
     std::uint32_t flags = 0;
+    float controlStrength = 1.f;
     float effectiveThickness = 0.f;
     float effectiveBlind = 0.f;
     float effectiveDeaf = 0.f;
@@ -173,6 +180,17 @@ struct Result {
     Ticks lastSeenAt = 0;
     Point lastKnown{};
 };
+
+inline void resetTargetMemory(Memory& memory, std::uint64_t target = 0) {
+    memory.lastTarget = target;
+    memory.lastSeen = {};
+    memory.lastSeenAt = 0;
+    memory.lastSeenValid = false;
+    memory.blocked = false;
+    memory.reopening = false;
+    memory.blockedAt = 0;
+    memory.reopenedAt = 0;
+}
 
 inline float sanitize(float value, float fallback = 0.f) { return std::isfinite(value) ? std::max(0.f, value) : fallback; }
 inline Ticks addTicks(Ticks base, Ticks amount) {
@@ -199,14 +217,19 @@ inline Visibility visibility(Input const& input, Policy const& policy) {
     Traits traits = input.traits;
     float scale = visualScale(traits, policy);
     out.immuneSmoke = has(traits, Warden) || has(traits, Passive) || scale <= .0001f;
-    out.immuneBlind = has(traits, Warden) || has(traits, Passive);
+    out.immuneBlind = has(traits, Warden) || has(traits, Passive) || scale <= .0001f;
     float thickness = sanitize(input.smokeThickness, std::numeric_limits<float>::infinity());
     if (!std::isfinite(thickness)) thickness = 0.f;
     out.effectiveThickness = thickness * scale;
     float blind = std::clamp(sanitize(input.blind), 0.f, 1.f);
-    out.effectiveBlind = out.immuneBlind ? 0.f : blind * std::clamp(policy.visionWeight, 0.f, 2.f);
+    out.effectiveBlind = out.immuneBlind ? 0.f : blind * scale;
     out.effectiveDeaf = std::clamp(sanitize(input.deaf), 0.f, 1.f) * std::clamp(policy.hearingWeight, 0.f, 2.f);
-    out.smokeOccluded = !out.immuneSmoke && out.effectiveThickness >= std::max(.05f, policy.minThickness);
+    if (input.smokeLoad >= 0.f) {
+        out.smokeOccluded = !std::isnan(input.smokeLoad) && input.smokeLoad >= 1.f;
+        out.immuneSmoke = !std::isnan(input.smokeLoad) && input.smokeLoad <= 0.f;
+    } else {
+        out.smokeOccluded = !out.immuneSmoke && out.effectiveThickness >= std::max(.05f, policy.minThickness);
+    }
     out.visualBlinded = !out.immuneBlind && out.effectiveBlind >= std::max(0.f, policy.flashBlindThreshold);
     out.sightOpen = !out.smokeOccluded && !out.visualBlinded;
     float distance = finite(input.position) && finite(input.target) ? distanceBetween(input.position, input.target)
@@ -227,9 +250,12 @@ inline Result evaluate(Memory& memory, Input const& raw, Policy const& policy) {
     result.effectiveBlind = view.effectiveBlind;
     result.effectiveDeaf = view.effectiveDeaf;
     result.contactAllowed = view.contactAllowed;
+    result.controlStrength = has(input.traits, Boss) ? std::clamp(policy.bossControlScale, 0.f, 1.f) : 1.f;
     result.flags |= view.smokeOccluded ? SmokeOccluded : 0;
     result.flags |= view.visualBlinded ? VisualBlinded : 0;
     result.flags |= view.contactAllowed ? ContactSense : 0;
+
+    if (input.targetId != 0 && memory.lastTarget != input.targetId) resetTargetMemory(memory, input.targetId);
 
     Ticks now = input.now;
     bool recovering = false;
@@ -260,7 +286,6 @@ inline Result evaluate(Memory& memory, Input const& raw, Policy const& policy) {
     result.sightAllowed = view.sightOpen && !recovering && input.targetAlive;
     result.targetVisible = result.sightAllowed || view.contactAllowed;
 
-    bool protectedControl = has(input.traits, Player) || has(input.traits, Passive) || has(input.traits, Boss);
     bool warden = has(input.traits, Warden);
     bool deafHigh = std::clamp(sanitize(input.deaf), 0.f, 1.f) >= policy.hearingMuteThreshold;
     if (warden && deafHigh && !memory.deafHigh && now >= memory.wardenCooldownUntil) {
@@ -281,17 +306,12 @@ inline Result evaluate(Memory& memory, Input const& raw, Policy const& policy) {
     }
     if (!result.hearingAllowed) result.flags |= HearingDeaf;
 
-    if (input.targetId != 0) {
-        if (memory.lastTarget != input.targetId) {
-            memory.lastTarget = input.targetId;
-            memory.lastSeenValid = false;
-            memory.lastSeenAt = 0;
-        }
-        if (result.sightAllowed && input.targetAlive) {
-            memory.lastSeen = input.target;
-            memory.lastSeenAt = now;
-            memory.lastSeenValid = true;
-        }
+    if (input.targetId != 0 && result.sightAllowed && input.targetAlive) {
+        memory.lastSeen = input.target;
+        memory.lastSeenAt = now;
+        memory.lastSeenValid = true;
+    }
+    if (memory.lastTarget != 0) {
         result.lastSeenAt = memory.lastSeenAt;
         result.lastKnown = memory.lastSeen;
         result.lastKnownValid = memory.lastSeenValid && since(now, memory.lastSeenAt) <= policy.memoryTicks;
@@ -301,24 +321,33 @@ inline Result evaluate(Memory& memory, Input const& raw, Policy const& policy) {
         }
     }
 
+    bool observerImmune = has(input.traits, Player) || has(input.traits, Passive);
+    bool bossExempt = has(input.traits, Boss) && result.controlStrength <= 0.f;
+    bool wardenExempt = warden && !overload;
+
     if (!input.targetAlive && input.targetId != 0) {
+        resetTargetMemory(memory);
         result.targetVisible = false;
-        memory.lastSeenValid = false;
         result.lastKnownValid = false;
+        result.lastKnown = {};
+        result.lastSeenAt = 0;
         result.memoryRemaining = 0;
-        result.interruptAttack = true;
-        result.clearTarget = !protectedControl;
+        result.suppressTarget = true;
+        result.clearTarget = true;
+        result.interruptAttack = false;
     } else if (overload && input.targetId != 0) {
         result.interruptAttack = true;
-        result.clearTarget = true;
-    } else if (!result.targetVisible && input.targetId != 0 &&
-               !(has(input.traits, Player) || has(input.traits, Passive) || has(input.traits, Boss) || warden)) {
-        result.interruptAttack = true;
-        result.clearTarget = true;
+        result.suppressTarget = true;
+        result.clearTarget = !result.lastKnownValid;
+    } else if (input.targetId != 0 && input.targetAlive && !result.targetVisible && !observerImmune && !wardenExempt) {
+        result.suppressTarget = true;
+        result.interruptAttack = !bossExempt;
+        result.clearTarget = !result.lastKnownValid;
     }
 
-    if (has(input.traits, Player) && policy.hidePvpNames && view.smokeOccluded) result.flags |= NameTagHidden;
-    if (has(input.traits, Boss) && policy.bossControlScale < 1.f) result.flags |= ControlBlocked;
+    if (has(input.targetTraits, Player) && policy.hidePvpNames && view.smokeOccluded)
+        result.flags |= NameTagHidden;
+    if (has(input.traits, Boss) && result.controlStrength < 1.f) result.flags |= ControlBlocked;
     return result;
 }
 } // namespace bt::perception
