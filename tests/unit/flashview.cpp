@@ -33,7 +33,9 @@ int main() {
     assert(!eligibleSoundName("") && !eligibleSoundName("unknown.sound") && !eligibleSoundName("step.grass") &&
            !eligibleSoundName("music.game") && !eligibleSoundName("record.cat") && !eligibleSoundName("ui.click") &&
            !eligibleSoundName("random.click") && !eligibleSoundName("voice.chat") && !eligibleSoundName("tts.speak") &&
-           !eligibleSoundName("tacz_3d/tacz/ak47/ak47_reload#1") && !eligibleSoundName("bedrock_throw.ring"));
+           !eligibleSoundName("tacz_3d/tacz/ak47/ak47_reload#1") &&
+           !eligibleSoundName("tacz_3d/tacz/ui/click_shoot#1") &&
+           !eligibleSoundName("bedrock_throw.ring") && !eligibleSoundName("bedrock_throw.ui.click"));
 
     auto white = frame(.5f, false);
     assert(near(white.fillAlpha, .5f) && near(white.vignetteAlpha, .275f) && !white.dark);

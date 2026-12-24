@@ -48,6 +48,10 @@ inline std::string lowerAscii(std::string_view text) {
 inline bool eligibleSoundName(std::string_view name) {
     auto lower = lowerAscii(name);
     if (lower.empty()) return false;
+    for (std::string_view blocked : {"music", "record", "ui.", ".ui", "/ui/", "voice", "chat", "tts", "text_to_speech",
+                                     "menu", "notification", "ring", "tinnitus"}) {
+        if (lower.find(blocked) != std::string::npos) return false;
+    }
     if (lower.starts_with("bedrock_throw."))
         return lower != "bedrock_throw.ring" && lower.find("tinnitus") == std::string::npos;
     if (lower.starts_with("tacz_3d/") || lower.starts_with("tacz_sounds/")) {
