@@ -2,6 +2,7 @@
 #include "Trajectory.h"
 #include "TrajectoryModel.h"
 #include "compat/TaczProbe.h"
+#ifndef BT_TRAJECTORY_UNIT_TEST
 #include "Smoke.h"
 #include "ll/api/memory/Hook.h"
 #include "ll/api/mod/NativeMod.h"
@@ -19,6 +20,10 @@
 #include "mc/world/level/dimension/Dimension.h"
 #include "mc/world/phys/HitResult.h"
 #include "mc/world/phys/HitResultType.h"
+#else
+// BT_TRAJECTORY_UNIT_TEST includes this source after defining minimal engine
+// and TaCZ stubs in tests/unit/trajectory_runtime.cpp.
+#endif
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -61,8 +66,15 @@ struct Runtime {
     std::unordered_set<int> knownDimensions{0, 1, 2};
     std::atomic<std::uint64_t> segments{0};
     std::atomic<std::uint64_t> carved{0};
+    std::atomic_bool trackingDirty{false};
+    std::atomic_bool hasCustomDimensions{false};
 };
 Runtime runtime;
+
+void rememberDimensionLocked(int dimension) {
+    runtime.knownDimensions.insert(dimension);
+    if (dimension < 0 || dimension > 2) runtime.hasCustomDimensions.store(true, std::memory_order_relaxed);
+}
 
 Vec3f toModel(Vec3 const& v) { return {v.x, v.y, v.z}; }
 Vec3 toNative(Vec3f const& v) { return {v.x, v.y, v.z}; }
@@ -79,12 +91,14 @@ bool taczReadyLocked() {
 bool anySmokeFast() {
     if (bt::smoke::size() != 0) return true;
     if (bt::smoke::active(0) || bt::smoke::active(1) || bt::smoke::active(2)) return true;
-    std::unordered_set<int> dims;
+    if (!runtime.hasCustomDimensions.load(std::memory_order_relaxed)) return false;
+    std::vector<int> customDimensions;
     {
         std::lock_guard lock(runtime.guard);
-        dims = runtime.knownDimensions;
+        for (int dim : runtime.knownDimensions)
+            if (dim < 0 || dim > 2) customDimensions.push_back(dim);
     }
-    for (int dim : dims)
+    for (int dim : customDimensions)
         if (bt::smoke::active(dim)) return true;
     return false;
 }
@@ -198,7 +212,8 @@ void observeMotion(Actor& actor, Vec3 const& destination) {
         auto kind = classifyProjectile(type, taczReadyLocked());
         if (kind == ProjectileKind::None) return;
         if (kind == ProjectileKind::TaczBullet) runtime.taczEntityBulletSeen = true;
-        runtime.knownDimensions.insert(dimension);
+        runtime.trackingDirty.store(true, std::memory_order_relaxed);
+        rememberDimensionLocked(dimension);
         segment =
             runtime.tracker.observe(source, dimension, toModel(from), toModel(destination), runtime.lastTick);
     }
@@ -222,6 +237,7 @@ void finishActor(Actor& actor) {
             runtime.tracker.erase(source);
             return;
         }
+        runtime.trackingDirty.store(true, std::memory_order_relaxed);
         auto kind = classifyProjectile(type, taczReadyLocked());
         if (kind == ProjectileKind::None) {
             runtime.tracker.erase(source);
@@ -254,28 +270,27 @@ void observeCollision(Actor& actor, HitResult const& hit) {
         auto kind = classifyProjectile(type, taczReadyLocked());
         if (kind == ProjectileKind::None) return;
         if (kind == ProjectileKind::TaczBullet) runtime.taczEntityBulletSeen = true;
-        runtime.knownDimensions.insert(dimension);
+        runtime.trackingDirty.store(true, std::memory_order_relaxed);
+        rememberDimensionLocked(dimension);
         segment = runtime.tracker.observe(source, dimension, toModel(start), toModel(end), runtime.lastTick);
     }
     if (segment) writeSegment(*level, *segment);
 }
 
-bool scanActiveDimensions(Level& level, std::uint64_t now) {
+bool scanActiveDimensions(Level& level, std::uint64_t now, std::vector<int> const& playerDimensions) {
     std::unordered_set<int> candidates{0, 1, 2};
     {
         std::lock_guard lock(runtime.guard);
         candidates.insert(runtime.knownDimensions.begin(), runtime.knownDimensions.end());
     }
-    level.forEachPlayer([&](Player& player) {
-        candidates.insert(int(player.getDimensionId()));
-        return true;
-    });
+    candidates.insert(playerDimensions.begin(), playerDimensions.end());
     std::erase_if(candidates, [](int dimension) { return !bt::smoke::active(dimension); });
     if (candidates.empty()) {
         std::lock_guard lock(runtime.guard);
         runtime.tracker.clear();
         runtime.scanCursor = 0;
         runtime.lastScanTick = 0;
+        runtime.trackingDirty.store(false, std::memory_order_relaxed);
         return false;
     }
     bool due = false;
@@ -283,16 +298,14 @@ bool scanActiveDimensions(Level& level, std::uint64_t now) {
     {
         std::lock_guard lock(runtime.guard);
         due = scanDue(now, runtime.lastScanTick, scanIntervalTicks);
-        if (due) runtime.lastScanTick = now;
-        runtime.knownDimensions.insert(candidates.begin(), candidates.end());
+        if (due) {
+            runtime.lastScanTick = now;
+            runtime.trackingDirty.store(true, std::memory_order_relaxed);
+        }
+        for (int dimension : candidates) rememberDimensionLocked(dimension);
         ready = taczReadyLocked();
     }
     if (!due) return true;
-    refreshProbe(now, false);
-    {
-        std::lock_guard lock(runtime.guard);
-        ready = taczReadyLocked();
-    }
     auto started = std::chrono::steady_clock::now();
     auto actors = level.getRuntimeActorList();
     const std::size_t total = actors.size();
@@ -355,6 +368,7 @@ bool scanActiveDimensions(Level& level, std::uint64_t now) {
 }
 } // namespace
 
+#ifndef BT_TRAJECTORY_UNIT_TEST
 LL_TYPE_INSTANCE_HOOK(TrajectoryMoveHook, ll::memory::HookPriority::Normal, Actor, &Actor::moveTo, void,
                       Vec3 const& position, Vec2 const& rotation) {
     observeMotion(*this, position);
@@ -371,6 +385,7 @@ LL_TYPE_INSTANCE_HOOK(TrajectoryProjectileHitHook, ll::memory::HookPriority::Hig
     observeCollision(owner, hit);
     origin(owner, hit);
 }
+#endif
 
 void tick(Level& level, std::uint64_t now) {
     if (level.isClientSide()) return;
@@ -380,6 +395,18 @@ void tick(Level& level, std::uint64_t now) {
         runtime.currentLevel = &level;
         runtime.lastTick = now;
     }
+    if (!anySmokeFast()) {
+        if (runtime.trackingDirty.load(std::memory_order_relaxed)) {
+            std::lock_guard lock(runtime.guard);
+            if (!runtime.enabled) return;
+            runtime.tracker.clear();
+            runtime.scanCursor = 0;
+            runtime.lastScanTick = 0;
+            runtime.trackingDirty.store(false, std::memory_order_relaxed);
+        }
+        refreshProbe(now, false);
+        return;
+    }
     std::vector<int> playerDimensions;
     level.forEachPlayer([&](Player& player) {
         playerDimensions.push_back(int(player.getDimensionId()));
@@ -387,11 +414,11 @@ void tick(Level& level, std::uint64_t now) {
     });
     if (!playerDimensions.empty()) {
         std::lock_guard lock(runtime.guard);
-        for (int dimension : playerDimensions)
-            runtime.knownDimensions.insert(dimension);
+        if (!runtime.enabled) return;
+        for (int dimension : playerDimensions) rememberDimensionLocked(dimension);
     }
     refreshProbe(now, false);
-    (void)scanActiveDimensions(level, now);
+    (void)scanActiveDimensions(level, now, playerDimensions);
 }
 
 void clear() {
@@ -410,6 +437,8 @@ void clear() {
     runtime.scannedEntities = 0;
     runtime.lastScanMicros = 0;
     runtime.scanCursor = 0;
+    runtime.trackingDirty.store(false, std::memory_order_relaxed);
+    runtime.hasCustomDimensions.store(false, std::memory_order_relaxed);
     runtime.segments.store(0, std::memory_order_relaxed);
     runtime.carved.store(0, std::memory_order_relaxed);
 }
@@ -428,6 +457,8 @@ bool enable() {
         runtime.scanPasses = 0;
         runtime.scannedEntities = 0;
         runtime.lastScanMicros = 0;
+        runtime.trackingDirty.store(false, std::memory_order_relaxed);
+        runtime.hasCustomDimensions.store(false, std::memory_order_relaxed);
         runtime.segments.store(0, std::memory_order_relaxed);
         runtime.carved.store(0, std::memory_order_relaxed);
     }
@@ -467,6 +498,8 @@ void disable() {
         runtime.lastTick = 0;
         runtime.currentLevel = nullptr;
         runtime.taczEntityBulletSeen = false;
+        runtime.trackingDirty.store(false, std::memory_order_relaxed);
+        runtime.hasCustomDimensions.store(false, std::memory_order_relaxed);
     }
     if (motion) TrajectoryMoveHook::unhook();
     if (remove) TrajectoryRemoveHook::unhook();
