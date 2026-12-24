@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "Panel.h"
 #include "pack/Registry.h"
+#include "state/Migration.h"
 #include "pack/Host.h"
 #include "protocol/Settings.h"
 #include "mc/world/actor/player/Player.h"
@@ -25,18 +26,12 @@ using namespace rule;
 
 namespace fs = std::filesystem;
 namespace {
-constexpr size_t MaxSaveBytes = 512u * 1024u;
-constexpr size_t MaxItemId = 127;
-
-struct ItemState {
-    Kind kind = Unknown;
-    Rules rules;
-};
-struct State {
-    Rules global;
-    std::map<std::string, ItemState> items;
-    int schema = 7;
-};
+using migration::ItemState;
+using migration::State;
+using migration::isGlobal;
+using migration::same;
+using migration::sameItemRules;
+using migration::validItemId;
 
 State live;
 std::unordered_set<uint32_t> protectedSessions;
@@ -51,214 +46,24 @@ bool cacheValid = false;
 auto root() { return ll::mod::NativeMod::current()->getConfigDir(); }
 auto& log() { return ll::mod::NativeMod::current()->getLogger(); }
 
-bool isGlobal(Field const& field) { return field.page == General || field.page == Debug; }
-char const* kindName(Kind kind) {
-    switch (kind) {
-    case Frag: return "frag";
-    case Smoke: return "smoke";
-    case Flash: return "flash";
-    case Bottle: return "bottle";
-    default: return "";
-    }
+bool persistConfig(fs::path const& file, State const& state) {
+    std::string error;
+    if (migration::persistMigration(file, state, &error)) return true;
+    log().error("Rules migration persistence failed: {}", error);
+    return false;
 }
-bool parseKind(std::string_view name, Kind& kind) {
-    if (name == "frag") kind = Frag;
-    else if (name == "smoke") kind = Smoke;
-    else if (name == "flash") kind = Flash;
-    else if (name == "bottle") kind = Bottle;
-    else return false;
-    return true;
-}
-bool same(float a, float b) { return std::abs(a - b) <= .0001f; }
-bool sameItemRules(Rules const& a, Rules const& b) {
-    for (auto const& field : fields)
-        if (!isGlobal(field) && !same(a[field.key], b[field.key])) return false;
-    return true;
-}
-bool validItemId(std::string_view id) {
-    return !id.empty() && id.size() <= MaxItemId && id.find('\0') == std::string_view::npos;
-}
-
-bool number(nlohmann::json const& value, float& output) {
-    if (value.is_boolean()) {
-        output = value.get<bool>() ? 1.f : 0.f;
-        return true;
-    }
-    if (!value.is_number()) return false;
-    auto v = value.get<double>();
-    if (!std::isfinite(v) || v < -double((std::numeric_limits<float>::max)()) ||
-        v > double((std::numeric_limits<float>::max)()))
-        return false;
-    output = static_cast<float>(v);
-    return std::isfinite(output);
-}
-void roundRule(nlohmann::json& object, Field const& field, float value) {
-    // Physics sliders step by hundredths, but pack coefficients may be more precise.
-    double scale = field.page == Physics ? 10000000.0 : 100.0;
-    double compact = std::round(double(value) * scale) / scale;
-    object[field.name] = field.page == Physics && float(compact) != value ? double(value) : compact;
-}
-
-bool readLegacyGlobal(nlohmann::json const& obj, Rules& result) {
-    int schema = obj["schema"];
-    if (schema < 1 || schema > 4) return false;
-    Rules r;
-    for (auto const& field : fields) {
-        if (field.key == testShield || field.key >= bounce) continue;
-        if (schema != 4 && field.key >= splashUp && field.key <= bottlePush && !obj.contains(field.name)) continue;
-        if (schema == 1 && !obj.contains(field.name) && introducedInV2(field.key)) continue;
-        auto it = obj.find(field.name);
-        if (it == obj.end() || (!it->is_number() && !it->is_boolean())) return false;
-        if (!number(*it, r[field.key])) return false;
-    }
-    if (!rule::validateLoadedRules(r, schema)) return false;
-    // Schemas 1/2 stored the old default as 1. Keep custom strengths.
-    if (schema < 3 && r[push] == 1) r[push] = 0;
-    r[testShield] = 0;
-    result = r;
-    return true;
-}
-
-bool readGlobalPage(nlohmann::json const& object, Rules& result) {
-    if (!object.is_object()) return false;
-    Rules r;
-    for (auto const& field : fields) {
-        if (field.key == testShield || !isGlobal(field)) continue;
-        auto it = object.find(field.name);
-        if (it == object.end()) continue;
-        if (!number(*it, r[field.key])) return false;
-    }
-    if (r.error()) return false;
-    r[testShield] = 0;
-    result = r;
-    return true;
-}
-
-bool readItemRules(nlohmann::json const& object, Kind kind, int schema, Rules& result) {
-    if (!object.is_object()) return false;
-    (void)kind;
-    Rules r;
-    for (auto const& field : fields) {
-        if (isGlobal(field)) continue;
-        if (schema < 7 && introducedInV4(field.key)) continue;
-        auto it = object.find(field.name);
-        if (it == object.end()) continue;
-        if (!number(*it, r[field.key])) return false;
-    }
-    if (!rule::validateLoadedRules(r, schema)) return false;
-    result = r;
-    return true;
-}
-
 bool readState(fs::path const& src, State& output) {
-    std::ifstream file(src, std::ios::binary | std::ios::ate);
-    if (!file) return false;
-    auto length = file.tellg();
-    if (length <= 0 || length > std::streamoff(MaxSaveBytes)) return false;
-    file.seekg(0);
-    auto obj = nlohmann::json::parse(file, nullptr, false);
-    if (obj.is_discarded() || !obj.is_object() || !obj.contains("schema") || !obj["schema"].is_number_integer())
-        return false;
-    auto schemaValue = obj["schema"].get<int64_t>();
-    if (schemaValue < 1 || schemaValue > 7) return false;
-    int schema = static_cast<int>(schemaValue);
-    State result;
-    result.schema = schema;
-    if (schema < 5) {
-        if (!readLegacyGlobal(obj, result.global)) return false;
-    } else {
-        auto global = obj.find("rules");
-        if (global == obj.end() || !readGlobalPage(*global, result.global)) return false;
-        if (auto items = obj.find("items"); items != obj.end()) {
-            if (!items->is_object() || items->size() > 128) return false;
-            for (auto const& [id, value] : items->items()) {
-                if (!validItemId(id) || !value.is_object()) return false;
-                std::string kindText;
-                if (auto kind = value.find("kind"); kind != value.end() && kind->is_string())
-                    kindText = kind->get<std::string>();
-                Kind kind = Unknown;
-                if (!parseKind(kindText, kind)) return false;
-                auto body = value.find("rules");
-                nlohmann::json const* rulesObject = body != value.end() ? &*body : &value;
-                Rules rules;
-                if (!readItemRules(*rulesObject, kind, schema, rules)) return false;
-                result.items.emplace(id, ItemState{kind, rules});
-            }
-        }
-    }
-    output = std::move(result);
-    return true;
+    std::string error;
+    if (migration::readStateFile(src, output, &error)) return true;
+    log().error("Rules read rejected: {}", error);
+    return false;
 }
-
 bool saveState(fs::path const& dst, State const& state) {
-    if (dst.empty() || state.global.error()) return false;
-    nlohmann::json obj = {{"schema", 7}, {"rules", nlohmann::json::object()}, {"items", nlohmann::json::object()}};
-    for (auto const& field : fields) {
-        if (!isGlobal(field) || field.key == testShield) continue;
-        roundRule(obj["rules"], field, state.global[field.key]);
-    }
-    for (auto const& [id, item] : state.items) {
-        if (!validItemId(id) || item.kind < Frag || item.kind > Bottle || item.rules.error()) return false;
-        nlohmann::json entry = {{"kind", kindName(item.kind)}, {"rules", nlohmann::json::object()}};
-        for (auto const& field : fields) {
-            if (isGlobal(field)) continue;
-            roundRule(entry["rules"], field, item.rules[field.key]);
-        }
-        obj["items"][id] = std::move(entry);
-    }
-    auto temp = dst;
-    temp += ".tmp";
-    std::error_code ec;
-    fs::create_directories(dst.parent_path(), ec);
-    if (ec) return false;
-    {
-        std::ofstream out(temp, std::ios::binary | std::ios::trunc);
-        if (!out) return false;
-        out << obj.dump(2) << '\n';
-        out.flush();
-        if (!out) return false;
-    }
-#ifdef _WIN32
-    if (!MoveFileExW(temp.c_str(), dst.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return false;
-#else
-    fs::rename(temp, dst, ec);
-    if (ec) {
-        fs::remove(dst, ec);
-        ec.clear();
-        fs::rename(temp, dst, ec);
-        if (ec) return false;
-    }
-#endif
-    return true;
+    std::string error;
+    if (migration::saveStateFile(dst, state, &error)) return true;
+    log().error("Rules save failed: {}", error);
+    return false;
 }
-
-bool backupConfig(fs::path const& file) {
-    if (file.empty()) return false;
-    std::error_code ec;
-    auto backup = file;
-    backup += ".bak";
-    if (!fs::exists(file, ec)) return !ec;
-    auto temp = backup;
-    temp += ".tmp";
-    fs::copy_file(file, temp, fs::copy_options::overwrite_existing, ec);
-    if (ec) return false;
-#ifdef _WIN32
-    if (!MoveFileExW(temp.c_str(), backup.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-        fs::remove(temp, ec);
-        return false;
-    }
-#else
-    fs::rename(temp, backup, ec);
-    if (ec) {
-        fs::remove(backup, ec);
-        ec.clear();
-        fs::rename(temp, backup, ec);
-        if (ec) return false;
-    }
-#endif
-    return true;
-}
-
 bool validateReloadCatalog(pack::Catalog const& catalog, std::string* reason = nullptr) {
     auto fail = [&](char const* why) {
         if (reason) *reason = why;
@@ -306,62 +111,14 @@ bool validateReloadCatalog(pack::Catalog const& catalog, std::string* reason = n
 }
 
 bool migrateAndPrune(State& state, pack::Catalog const& catalog) {
-    if (catalog.items.empty()) return false;
-    int sourceSchema = state.schema;
-    if (sourceSchema < 1 || sourceSchema > 7) return false;
-    bool changed = sourceSchema != 7;
-    if (sourceSchema < 5) {
-        std::map<std::string, ItemState> migrated;
-        Rules base;
-        for (auto const& item : catalog.items) {
-            Rules rules = item.defaults;
-            for (auto const& field : fields) {
-                if (isGlobal(field) || field.key >= bounce) continue;
-                // Only legacy user changes become per-item overrides; new pack
-                // defaults remain authoritative for untouched fields.
-                if (!same(state.global[field.key], base[field.key])) rules[field.key] = state.global[field.key];
-            }
-            if (!sameItemRules(rules, item.defaults)) migrated[item.id] = {item.kind, rules};
-        }
-        for (auto const& field : fields)
-            if (!isGlobal(field)) state.global[field.key] = base[field.key];
-        state.items = std::move(migrated);
-        state.global[testShield] = 0;
-        changed = true;
+    bool changed = false;
+    std::string error;
+    if (!migration::migrateState(state, catalog, changed, &error)) {
+        log().error("Rules migration rejected: {}", error);
+        return false;
     }
-    for (auto it = state.items.begin(); it != state.items.end();) {
-        auto* item = pack::find(catalog, it->first);
-        if (!item || item->kind != it->second.kind) {
-            it = state.items.erase(it);
-            changed = true;
-            continue;
-        }
-        Rules normalized = item->defaults;
-        for (auto const& field : fields) {
-            if (isGlobal(field)) continue;
-            if (sourceSchema < 6 && field.key >= bounce) continue;
-            if (sourceSchema < 7 && introducedInV4(field.key)) continue;
-            normalized[field.key] = it->second.rules[field.key];
-        }
-        if (sourceSchema < 7) {
-            normalized.deriveLegacyCurves();
-            normalized.clampLegacyFlashRadii();
-        }
-        if (normalized.error() || sameItemRules(normalized, item->defaults)) {
-            it = state.items.erase(it);
-            changed = true;
-            continue;
-        }
-        if (normalized.value != it->second.rules.value) {
-            it->second.rules = normalized;
-            changed = true;
-        }
-        ++it;
-    }
-    state.schema = 7;
     return changed;
 }
-
 void publishEffective();
 
 bool reconcileLive(bool persist) {
@@ -370,7 +127,7 @@ bool reconcileLive(bool persist) {
     State next = live;
     bool dirty = migrateAndPrune(next, *catalog);
     if (dirty && persist) {
-        if (!backupConfig(path) || !saveState(path, next)) {
+        if (!persistConfig(path, next)) {
             log().error("Cannot back up or migrate rules file; preserving previous contents");
             publishEffective();
             return false;
@@ -489,7 +246,7 @@ bool reload() {
     State next = live;
     bool dirty = migrateAndPrune(next, candidate);
     if (dirty) {
-        if (!backupConfig(path) || !saveState(path, next)) {
+        if (!persistConfig(path, next)) {
             log().error("Pack reload refused: cannot back up or migrate rules");
             return false;
         }
