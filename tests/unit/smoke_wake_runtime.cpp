@@ -62,6 +62,8 @@ class Actor {
     ActorUniqueID getOrCreateUniqueID() const { return uniqueId; }
 };
 
+using Player = Actor;
+
 class BlockSource {
   public:
     std::vector<Actor*> entities;
@@ -89,7 +91,9 @@ class Dimension {
 class Level {
   public:
     std::unordered_map<int, std::shared_ptr<Dimension>> dimensions;
+    std::vector<Actor*> players;
     int getDimensionCalls = 0;
+    int forEachPlayerCalls = 0;
 
     std::shared_ptr<Dimension> dimension(int id) {
         auto& value = dimensions[id];
@@ -101,6 +105,13 @@ class Level {
         auto it = dimensions.find(id.value);
         if (it == dimensions.end()) return {};
         return it->second;
+    }
+    template <class Fn>
+    void forEachPlayer(Fn&& callback) {
+        ++forEachPlayerCalls;
+        for (auto* player : players) {
+            if (!callback(*player)) break;
+        }
     }
 };
 
@@ -176,13 +187,16 @@ class World {
                           Vec3{center.x + half.x, center.y + half.y, center.z + half.z}};
         auto* raw = actor.get();
         actors.push_back(std::move(actor));
-        dimension(dim).region.entities.push_back(raw);
+        dimension(dim);
+        if (player) level.players.push_back(raw);
+        else dimension(dim).region.entities.push_back(raw);
         return *raw;
     }
     void setDimension(Actor& actor, int from, int to) {
         auto& oldList = dimension(from).region.entities;
         oldList.erase(std::remove(oldList.begin(), oldList.end(), &actor), oldList.end());
-        dimension(to).region.entities.push_back(&actor);
+        dimension(to);
+        if (!actor.playerKind) dimension(to).region.entities.push_back(&actor);
         actor.dimension = to;
     }
 };
@@ -214,6 +228,7 @@ void testNoSmokeAndEmptyBoundsShortCircuit() {
     assert(test_state::anyActiveCalls == 1);
     assert(test_state::wakeBoundsCalls == 0);
     assert(world.dimension(0).region.queryCalls == 0);
+    assert(world.level.forEachPlayerCalls == 0);
     assert(test_state::calls.empty());
 
     resetAll();
@@ -222,6 +237,7 @@ void testNoSmokeAndEmptyBoundsShortCircuit() {
     assert(test_state::anyActiveCalls == 1);
     assert(test_state::wakeBoundsCalls == 1);
     assert(world.dimension(0).region.queryCalls == 0);
+    assert(world.level.forEachPlayerCalls == 0);
     assert(test_state::calls.empty());
 }
 
@@ -303,6 +319,119 @@ void testLivingMobDeathAndNonMobFiltering() {
     assert(test_state::calls.size() == 2);
 }
 
+void testPlayersUseLevelBranchAndMobsUseRegionBranch() {
+    resetAll();
+    test_state::active = true;
+    test_state::bounds = {bound(0, {0.f, 0.f, 0.f}, {4.f, 5.f, 4.f}, .75f)};
+    World world;
+    auto& player = world.addActor(60, 0, true, false, {1.f, 1.f, 1.f}, {.3f, .9f, .3f});
+    auto& mob = world.addActor(61, 0, false, true, {1.f, 1.f, 2.f}, {.4f, .8f, .4f});
+
+    // Match the runtime split: players live in Level, not in chunk entity lists.
+    assert(world.dimension(0).region.entities.size() == 1);
+    assert(world.level.players.size() == 1);
+    tick(world.level, 70);
+    setCenter(player, {2.f, 1.f, 1.f});
+    setCenter(mob, {2.f, 1.f, 2.f});
+    tick(world.level, 71);
+
+    assert(world.level.forEachPlayerCalls == 2); // once per tick, not per bound
+    assert(world.dimension(0).region.queryCalls == 2);
+    assert(test_state::calls.size() == 2);
+    bool sawPlayer = false, sawMob = false;
+    for (auto const& call : test_state::calls) {
+        if (call.player) {
+            sawPlayer = true;
+            assert(call.dimension == 0);
+            assert(near(call.previous.x, 1.f) && near(call.current.x, 2.f));
+        } else {
+            sawMob = true;
+            assert(call.dimension == 0);
+            assert(near(call.previous.x, 1.f) && near(call.current.x, 2.f));
+            assert(near(call.previous.z, 2.f) && near(call.current.z, 2.f));
+        }
+    }
+    assert(sawPlayer && sawMob);
+
+    // A player returned by both paths is still one candidate and one disturb.
+    resetAll();
+    test_state::active = true;
+    test_state::bounds = {bound(0, {0.f, 0.f, 0.f}, {4.f, 5.f, 4.f}, .75f)};
+    World duplicated;
+    auto& both = duplicated.addActor(62, 0, true, false, {1.f, 1.f, 1.f}, {.3f, .9f, .3f});
+    duplicated.dimension(0).region.entities.push_back(&both);
+    tick(duplicated.level, 72);
+    setCenter(both, {2.f, 1.f, 1.f});
+    tick(duplicated.level, 73);
+    assert(test_state::calls.size() == 1);
+    assert(test_state::calls.front().player);
+}
+
+void testPlayersOutsideQueryAreNotTracked() {
+    resetAll();
+    test_state::active = true;
+    test_state::bounds = {bound(0, {0.f, 0.f, 0.f}, {2.f, 5.f, 2.f}, .75f)};
+    World world;
+    auto& far = world.addActor(63, 0, true, false, {50.f, 1.f, 1.f}, {.3f, .9f, .3f});
+    tick(world.level, 74);
+    setCenter(far, {51.f, 1.f, 1.f});
+    tick(world.level, 75);
+    assert(world.level.forEachPlayerCalls == 2);
+    assert(test_state::calls.empty());
+    assert(tracked.empty());
+}
+
+void testSpectatorAndCrossDimensionPlayersAreIgnored() {
+    resetAll();
+    test_state::active = true;
+    test_state::bounds = {bound(0, {0.f, 0.f, 0.f}, {4.f, 5.f, 4.f}, .75f)};
+    World world;
+    auto& spectator = world.addActor(64, 0, true, false, {1.f, 1.f, 1.f}, {.3f, .9f, .3f});
+    spectator.spectator = true;
+    auto& otherDimension = world.addActor(65, 1, true, false, {1.f, 1.f, 1.f}, {.3f, .9f, .3f});
+    auto& active = world.addActor(66, 0, true, false, {1.f, 1.f, 1.f}, {.3f, .9f, .3f});
+
+    tick(world.level, 80);
+    setCenter(spectator, {2.f, 1.f, 1.f});
+    setCenter(otherDimension, {2.f, 1.f, 1.f});
+    setCenter(active, {2.f, 1.f, 1.f});
+    tick(world.level, 81);
+
+    assert(test_state::calls.size() == 1);
+    assert(test_state::calls.front().player);
+    assert(test_state::calls.front().dimension == 0);
+    assert(world.level.forEachPlayerCalls == 2);
+}
+
+void testPlayerContactAcrossTicksAndContinuousSweep() {
+    resetAll();
+    test_state::active = true;
+    test_state::bounds = {bound(0, {0.f, 0.f, 0.f}, {4.f, 5.f, 4.f}, .75f)};
+    World world;
+    auto& player = world.addActor(67, 0, true, false, {6.f, 1.f, 1.f}, {.3f, .9f, .3f});
+
+    tick(world.level, 90);
+    setCenter(player, {5.f, 1.f, 1.f});
+    tick(world.level, 91);
+    assert(test_state::calls.empty()); // inside the query margin, outside the wake radius
+
+    setCenter(player, {4.2f, 1.f, 1.f});
+    tick(world.level, 92);
+    assert(test_state::calls.size() == 1);
+    assert(near(test_state::calls.back().previous.x, 5.f));
+    assert(near(test_state::calls.back().current.x, 4.2f));
+
+    tick(world.level, 93);
+    assert(test_state::calls.size() == 1); // stationary contact does not resend
+
+    setCenter(player, {3.5f, 1.f, 1.f});
+    tick(world.level, 94);
+    assert(test_state::calls.size() == 2);
+    assert(near(test_state::calls.back().previous.x, 4.2f));
+    assert(near(test_state::calls.back().current.x, 3.5f));
+    assert(world.level.forEachPlayerCalls == 5);
+}
+
 void testTeleportDimensionAndDuplicateTick() {
     resetAll();
     test_state::active = true;
@@ -353,6 +482,7 @@ void testOverlapDedupBudgetAndClear() {
     tick(world.level, 41);
     assert(test_state::calls.size() == 1);
     assert(world.dimension(0).region.queryCalls == 4); // two overlapping bounds x two ticks
+    assert(world.level.forEachPlayerCalls == 2); // level player pass is once per tick
 
     clear();
     setCenter(player, {3.f, 1.f, 1.f});
@@ -550,6 +680,10 @@ int main() {
     bt::smoke::wake::testNoSmokeAndEmptyBoundsShortCircuit();
     bt::smoke::wake::testStationaryStartRunJumpAndNearbyQuery();
     bt::smoke::wake::testLivingMobDeathAndNonMobFiltering();
+    bt::smoke::wake::testPlayersUseLevelBranchAndMobsUseRegionBranch();
+    bt::smoke::wake::testPlayersOutsideQueryAreNotTracked();
+    bt::smoke::wake::testSpectatorAndCrossDimensionPlayersAreIgnored();
+    bt::smoke::wake::testPlayerContactAcrossTicksAndContinuousSweep();
     bt::smoke::wake::testTeleportDimensionAndDuplicateTick();
     bt::smoke::wake::testOverlapDedupBudgetAndClear();
     bt::smoke::wake::testRadiusAndLongSweepFiltering();
@@ -557,6 +691,6 @@ int main() {
     bt::smoke::wake::testBoundsRotateAcrossDimensions();
     bt::smoke::wake::testActorFairnessAcrossRotatingBounds();
     bt::smoke::wake::testProductionMaxBoundsRetainSweep();
-    std::puts("PASS: SmokeWake no-smoke early exit, real-box sweep, stationary dedup, movement, death, teleport, dimension, radius, query, actor/bounds rotation, production bounds, duplicate tick, budget and clear");
+    std::puts("PASS: SmokeWake no-smoke early exit, level player branch, chunk mob query, real-box sweep, stationary dedup, movement, death, teleport, dimension, radius, query, actor/bounds rotation, production bounds, duplicate tick, budget and clear");
     return 0;
 }

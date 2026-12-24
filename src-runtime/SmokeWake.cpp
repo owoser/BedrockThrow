@@ -2,18 +2,24 @@
 #include "SmokeWake.h"
 #ifndef BT_SMOKE_WAKE_UNIT_TEST
 #include "Smoke.h"
+#include "ll/api/io/Logger.h"
+#include "ll/api/mod/NativeMod.h"
 #include "mc/world/actor/Actor.h"
 #include "mc/world/actor/ActorCategory.h"
 #include "mc/world/actor/ActorType.h"
+#include "mc/world/actor/player/Player.h"
 #include "mc/world/level/BlockSource.h"
 #include "mc/world/level/Level.h"
 #include "mc/world/level/dimension/Dimension.h"
 #include "mc/world/phys/AABB.h"
 #endif
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <mutex>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -48,6 +54,23 @@ struct Candidate {
     int dimension = 0;
 };
 
+struct BoundQuery {
+    WakeBounds const* bound = nullptr;
+    AABB query{};
+    bool resolved = false;
+};
+
+struct WakeDebugSample {
+    std::size_t bounds = 0, invalid = 0, duplicate = 0, usable = 0;
+    std::size_t dimensions = 0, missingDimensions = 0;
+    std::size_t regionQueries = 0, regionActors = 0, regionPlayers = 0, regionMobs = 0;
+    std::size_t playersSeen = 0, playersInDimension = 0, playersNear = 0, playersAccepted = 0;
+    std::size_t filtered = 0, duplicateCandidates = 0;
+    std::size_t candidates = 0, selected = 0, tracked = 0;
+    std::size_t moved = 0, teleports = 0, stationary = 0, overlap = 0, disturbed = 0;
+    std::size_t playerDisturb = 0, mobDisturb = 0;
+};
+
 std::mutex stateMutex;
 std::unordered_map<std::uint64_t, TrackedActor> tracked;
 // Diagnostic last-batch size for rotation probes; scheduling itself uses the
@@ -56,6 +79,7 @@ std::size_t actorCursor = 0;
 std::size_t boundCursor = 0;
 std::uint64_t lastTick = 0;
 bool haveLastTick = false;
+std::uint64_t debugNextTick = 0;
 
 bool finiteVec(Vec3 const& value) {
     return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
@@ -77,6 +101,15 @@ bool validBounds(WakeBounds const& value) {
     return finiteVec(value.min) && finiteVec(value.max) && std::isfinite(value.walkRadius) &&
            value.walkRadius >= 0.f && value.min.x <= value.max.x && value.min.y <= value.max.y &&
            value.min.z <= value.max.z;
+}
+AABB queryFor(WakeBounds const& bound) {
+    float const margin = MaxSweepDistance + wakeRadius(bound);
+    return AABB{Vec3{bound.min.x - margin, bound.min.y - margin, bound.min.z - margin},
+                Vec3{bound.max.x + margin, bound.max.y + margin, bound.max.z + margin}};
+}
+bool overlapsBox(AABB const& a, AABB const& b) {
+    return !(a.max.x < b.min.x || a.min.x > b.max.x || a.max.y < b.min.y || a.min.y > b.max.y ||
+             a.max.z < b.min.z || a.min.z > b.max.z);
 }
 bool overlapsWake(Vec3 const& previous, Vec3 const& current, Vec3 const& halfSize, int dimension,
                   std::vector<WakeBounds> const& bounds) {
@@ -111,6 +144,43 @@ void clearTrackedLocked() {
     boundCursor = 0;
 }
 
+#ifndef BT_SMOKE_WAKE_UNIT_TEST
+bool debugEnabled() {
+    static bool const enabled = [] {
+        char* value = nullptr;
+        if (_dupenv_s(&value, nullptr, "BT_SMOKE_DEBUG") != 0) return false;
+        bool result = value && *value && std::string_view(value) != "0";
+        std::free(value);
+        return result;
+    }();
+    return enabled;
+}
+bool debugDue(std::uint64_t now) {
+    if (!debugEnabled()) return false;
+    std::lock_guard lock(stateMutex);
+    if (debugNextTick && now < debugNextTick) return false;
+    debugNextTick = now + 20;
+    return true;
+}
+void logWakeDebug(std::uint64_t now, WakeDebugSample const& d) {
+    if (!debugDue(now)) return;
+    auto mod = ll::mod::NativeMod::current();
+    if (!mod) return;
+    mod->getLogger().debug(
+        "BT smoke wake tick={} bounds={} usable={} invalid={} dup={} dims={}/{} region={} "
+        "actors={} r_players={} r_mobs={} players_seen={} players_dim={} players_near={} "
+        "players_ok={} filtered={} cand_dup={} candidates={} selected={} tracked={} moved={} "
+        "teleport={} stationary={} overlap={} disturb={} disturb_p={} disturb_m={}",
+        now, d.bounds, d.usable, d.invalid, d.duplicate, d.dimensions, d.missingDimensions,
+        d.regionQueries, d.regionActors, d.regionPlayers, d.regionMobs, d.playersSeen,
+        d.playersInDimension, d.playersNear, d.playersAccepted, d.filtered, d.duplicateCandidates,
+        d.candidates, d.selected, d.tracked, d.moved, d.teleports, d.stationary, d.overlap,
+        d.disturbed, d.playerDisturb, d.mobDisturb);
+}
+#else
+void logWakeDebug(std::uint64_t, WakeDebugSample const&) {}
+#endif
+
 } // namespace
 
 void clear() {
@@ -118,6 +188,7 @@ void clear() {
     clearTrackedLocked();
     lastTick = 0;
     haveLastTick = false;
+    debugNextTick = 0;
 }
 
 void tick(Level& level, std::uint64_t now) {
@@ -135,11 +206,16 @@ void tick(Level& level, std::uint64_t now) {
         clearTrackedLocked();
         return;
     }
+    WakeDebugSample debug;
     auto bounds = bt::smoke::wakeBounds();
+    debug.bounds = bounds.size();
     std::vector<WakeBounds> allBounds;
     allBounds.reserve(bounds.size());
     for (auto const& bound : bounds) {
-        if (!validBounds(bound)) continue;
+        if (!validBounds(bound)) {
+            ++debug.invalid;
+            continue;
+        }
         bool duplicate = false;
         for (auto const& existing : allBounds) {
             if (existing.dimension == bound.dimension && existing.min.x == bound.min.x &&
@@ -150,11 +226,18 @@ void tick(Level& level, std::uint64_t now) {
                 break;
             }
         }
-        if (!duplicate) allBounds.push_back(bound);
+        if (duplicate) {
+            ++debug.duplicate;
+            continue;
+        }
+        allBounds.push_back(bound);
     }
     if (allBounds.empty()) {
-        std::lock_guard lock(stateMutex);
-        clearTrackedLocked();
+        {
+            std::lock_guard lock(stateMutex);
+            clearTrackedLocked();
+        }
+        logWakeDebug(now, debug);
         return;
     }
     std::sort(allBounds.begin(), allBounds.end(), [](WakeBounds const& a, WakeBounds const& b) {
@@ -182,41 +265,118 @@ void tick(Level& level, std::uint64_t now) {
     usable.reserve(boundBatch);
     for (std::size_t i = 0; i < boundBatch; ++i) usable.push_back(allBounds[(boundsStart + i) % allBounds.size()]);
     std::size_t const nextBoundCursor = (boundsStart + boundBatch) % allBounds.size();
+    debug.usable = usable.size();
 
     std::vector<Candidate> candidates;
     std::unordered_set<std::uint64_t> candidateIds;
+    auto addCandidate = [&](Actor& actor, int actorDimension) {
+        if (!actor.isAlive() || actor.isSpectator()) {
+            ++debug.filtered;
+            return false;
+        }
+        bool player = actor.isPlayer();
+        if (!player && !actor.hasCategory(ActorCategory::Mob)) {
+            ++debug.filtered;
+            return false;
+        }
+        auto idValue = actor.getOrCreateUniqueID();
+        if (idValue == ActorUniqueID::INVALID_ID()) {
+            ++debug.filtered;
+            return false;
+        }
+        std::uint64_t id = static_cast<std::uint64_t>(idValue.rawID);
+        if (!candidateIds.insert(id).second) {
+            ++debug.duplicateCandidates;
+            return false;
+        }
+        candidates.push_back(Candidate{&actor, id, actorDimension});
+        return true;
+    };
+
+    std::array<BoundQuery, MaxBoundsPerTick> boundQueries{};
+    std::size_t boundQueryCount = 0;
     for (auto const& bound : usable) {
+        BoundQuery& entry = boundQueries[boundQueryCount++];
+        entry.bound = &bound;
+        entry.query = queryFor(bound);
         auto dimension = level.getDimension(DimensionType(bound.dimension)).lock();
-        if (!dimension) continue;
+        if (!dimension) {
+            ++debug.missingDimensions;
+            continue;
+        }
+        ++debug.dimensions;
+        entry.resolved = true;
         auto& region = dimension->getBlockSourceFromMainChunkSource();
-        float const margin = MaxSweepDistance + wakeRadius(bound);
-        AABB query{Vec3{bound.min.x - margin, bound.min.y - margin, bound.min.z - margin},
-                   Vec3{bound.max.x + margin, bound.max.y + margin, bound.max.z + margin}};
-        auto actors = region.getEntities(query, 0.f, ActorType::TypeMask, false);
+        ++debug.regionQueries;
+        auto actors = region.getEntities(entry.query, 0.f, ActorType::TypeMask, false);
+        debug.regionActors += actors.size();
         for (auto* actor : actors) {
-            if (!actor) continue;
+            if (!actor) {
+                ++debug.filtered;
+                continue;
+            }
             int actorDimension = static_cast<int>(actor->getDimensionId());
-            if (actorDimension != bound.dimension) continue;
-            if (!actor->isAlive() || actor->isSpectator()) continue;
-            bool player = actor->isPlayer();
-            if (!player && !actor->hasCategory(ActorCategory::Mob)) continue;
-            auto idValue = actor->getOrCreateUniqueID();
-            if (idValue == ActorUniqueID::INVALID_ID()) continue;
-            std::uint64_t id = static_cast<std::uint64_t>(idValue.rawID);
-            if (!candidateIds.insert(id).second) continue;
-            candidates.push_back(Candidate{actor, id, actorDimension});
+            if (actorDimension != bound.dimension) {
+                ++debug.filtered;
+                continue;
+            }
+            if (actor->isPlayer()) ++debug.regionPlayers;
+            else ++debug.regionMobs;
+            addCandidate(*actor, actorDimension);
         }
     }
+
+    // BlockSource::getEntities enumerates LevelChunk::mEntities. Players are
+    // owned by Level rather than the chunk entity list, so collect them from
+    // the level once and spatially match them against the same bound batch.
+    if (boundQueryCount != 0) {
+        level.forEachPlayer([&](Player& player) {
+            ++debug.playersSeen;
+            Actor& actor = player;
+            if (!actor.isAlive() || actor.isSpectator()) {
+                ++debug.filtered;
+                return true;
+            }
+            AABB box = actor.getAABB();
+            if (!finiteVec(box.min) || !finiteVec(box.max) || box.min.x > box.max.x ||
+                box.min.y > box.max.y || box.min.z > box.max.z) {
+                ++debug.filtered;
+                return true;
+            }
+            int dimension = static_cast<int>(actor.getDimensionId());
+            bool inDimension = false;
+            bool nearBound = false;
+            for (std::size_t i = 0; i < boundQueryCount; ++i) {
+                auto const& query = boundQueries[i];
+                if (!query.resolved || query.bound->dimension != dimension) continue;
+                inDimension = true;
+                if (overlapsBox(box, query.query)) {
+                    nearBound = true;
+                    break;
+                }
+            }
+            if (inDimension) ++debug.playersInDimension;
+            if (!nearBound) return true;
+            ++debug.playersNear;
+            if (addCandidate(actor, dimension)) ++debug.playersAccepted;
+            return true;
+        });
+    }
+    debug.candidates = candidates.size();
 
     if (candidates.empty()) {
         std::unordered_map<std::uint64_t, TrackedActor> next;
         for (auto const& [id, state] : previous) {
             if (state.tick < now && now - state.tick <= MaxTrackedGapTicks) next.emplace(id, state);
         }
-        std::lock_guard lock(stateMutex);
-        tracked = std::move(next);
-        actorCursor = 0;
-        boundCursor = nextBoundCursor;
+        {
+            std::lock_guard lock(stateMutex);
+            tracked = std::move(next);
+            actorCursor = 0;
+            boundCursor = nextBoundCursor;
+            debug.tracked = tracked.size();
+        }
+        logWakeDebug(now, debug);
         return;
     }
 
@@ -237,6 +397,7 @@ void tick(Level& level, std::uint64_t now) {
         return a.id < b.id;
     };
     std::size_t const selectedCount = std::min<std::size_t>(ranked.size(), MaxActorsPerTick);
+    debug.selected = selectedCount;
     if (selectedCount < ranked.size())
         std::partial_sort(ranked.begin(), ranked.begin() + selectedCount, ranked.end(), oldestFirst);
     else
@@ -257,8 +418,10 @@ void tick(Level& level, std::uint64_t now) {
         Actor* actor = candidate.actor;
         AABB box = actor->getAABB();
         if (!finiteVec(box.min) || !finiteVec(box.max) || box.min.x > box.max.x || box.min.y > box.max.y ||
-            box.min.z > box.max.z)
+            box.min.z > box.max.z) {
+            ++debug.filtered;
             continue;
+        }
         Vec3 center{(box.min.x + box.max.x) * .5f, (box.min.y + box.max.y) * .5f,
                     (box.min.z + box.max.z) * .5f};
         Vec3 half{(box.max.x - box.min.x) * .5f, (box.max.y - box.min.y) * .5f,
@@ -285,10 +448,23 @@ void tick(Level& level, std::uint64_t now) {
         }
         if (havePrevious) {
             float movedSquared = squaredDistance(previousCenter, center);
-            if (movedSquared > MaxSweepSquared || movedSquared <= MinMoveSquared) havePrevious = false;
+            if (movedSquared > MaxSweepSquared) {
+                ++debug.teleports;
+                havePrevious = false;
+            } else if (movedSquared <= MinMoveSquared) {
+                ++debug.stationary;
+                havePrevious = false;
+            } else {
+                ++debug.moved;
+            }
         }
         if (havePrevious && overlapsWake(previousCenter, center, half, candidate.dimension, usable)) {
-            bt::smoke::disturb(candidate.dimension, previousCenter, center, half, actor->isPlayer());
+            bool player = actor->isPlayer();
+            ++debug.overlap;
+            bt::smoke::disturb(candidate.dimension, previousCenter, center, half, player);
+            ++debug.disturbed;
+            if (player) ++debug.playerDisturb;
+            else ++debug.mobDisturb;
         }
         next.insert_or_assign(candidate.id, TrackedActor{candidate.dimension, center, now});
     }
@@ -312,10 +488,12 @@ void tick(Level& level, std::uint64_t now) {
 
     {
         std::lock_guard lock(stateMutex);
+        debug.tracked = next.size();
         tracked = std::move(next);
         actorCursor = selectedCount;
         boundCursor = nextBoundCursor;
     }
+    logWakeDebug(now, debug);
 }
 
 } // namespace wake
