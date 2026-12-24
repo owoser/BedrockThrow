@@ -6,7 +6,7 @@
 
 ## 0.4.0 阶段构建与离线回归（进行中）
 
-2026-12-24，统一构建节点在 Windows x64、LeviLamina `26.60.14`、clang-cl 与 xmake 环境下完成第二轮离线验证。源导出为干净提交 `3143d91add743af718ee00e160accd603aa386b8`；本节只记录构建与离线测试，实机联调由后续隔离测试记录补齐。
+2026-12-24，统一构建节点在 Windows x64、LeviLamina `26.60.14`、clang-cl 与 xmake 环境下完成第二轮离线验证。源导出为干净提交 `3143d91add743af718ee00e160accd603aa386b8`；本节记录构建与离线测试，第二轮隔离实机见下一节。
 
 - 在干净源码导出中运行 `scripts/build.ps1 -Side both`，客户端与服务端 release 均完整编译并链接通过，日志见 `build/bt04-lab/round2/build-both-3143d91.log`。工作区预编 r12 也通过，分别记录于 `build/bt04-server-precompile-r12.log` 与 `build/bt04-client-precompile-r12.log`。`bd72feb` 修复轨迹钩子空关卡崩溃，`eae07ef` 加固感知生命周期，`12711d1`/`2322d23`/`7528b2b`/`3143d91` 收紧客户端世界与加入会话门禁；`ProjectileComponent::onHit`、Flash/Perception 接线均参与最终链接。
 - `python -B -m unittest discover -s tests -p "test_*.py"` 在 `3143d91` 导出中通过 `92` 项，日志 `build/bt04-lab/round2/python-tests-3143d91.log`。离线 C++/单元验证覆盖闪光运行时、感知、轨迹兼容与模型、规则、迁移、烟雾渲染和行动/音频/爆炸/火面边界；新增 `tests/unit/migration.cpp` 与 `SmokeRender` 的 `smokeview` 用例均通过。补丁覆盖旧配置曲线迁移、自定义蓝烟粒子分层、退出清理和早期设置同步。
@@ -14,6 +14,19 @@
 - 第二套同版本暂存包位于 `build/bt04-lab/round2/artifacts/`，源码、哈希与验证回执见 `build/bt04-lab/round2/READY2.txt`。客户端包 SHA-256 为 `E0C8B64F0993845F73383741A7CA786B2332389222228AE0FF6470DDBB83E7BD`，服务端包为 `3700AFE3F96AC81D43AC734F54D6E4A82F0B735C1F0EAAA712D69CE82E4F8DC6`。`tests/check_distribution.py` 验证双端 0.4.0、231 份共享基础文件、随包编译器、第五件物品、规则修改、重复编译稳定性、回退、ZIP 与停用均通过。
 - M84 屏幕震颤消费者已落地：`FlashView` 每帧读取权威 `Concuss` 通道，随保持与恢复包络驱动 HUD 边缘暗框和反向高光带，强度归零或 `noShake` 开启时立即停止绘制；不触碰玩家朝向、准星、输入或镜头。`tests/unit/flashview.cpp` 与以干净 `b7a4811` 加本次改动的隔离客户端完整链接通过。LL `26.60.14` 未导出可用客户端镜头摇晃入口，因此该降级明确限定为屏幕边缘震颤，不宣称世界镜头位移。
 - 独立审查发现的规则迁移/编译器问题及构建缺口语义记录在 `build/review-rules.md`、`build/review-flash.md`、`build/bt04-blockers.md`；第二轮包只用于 Popper 隔离联调，不代表正式发布。统一构建节点没有启动游戏或服务器。
+
+## 0.4.0 第二轮隔离实机（2026-12-24）
+
+第二轮使用 `build/bt04-lab/round2/READY2.txt` 记录的同源双端暂存包，在隔离 `tacz-e2e` 与 BeDD slot 1 完成基础实机验收。截图、日志、命令输出摘要与恢复核对见 `build/bt04-lab/round2/report.md` 与 `build/bt04-lab/round2/evidence/`。
+
+- 本地 `BT-v020-local`：0.4.0 首次进入、退出重进、死亡与重生均未崩溃。Alt+B 可打开并操作，持投掷物时点击菜单控件未误触投掷。M18 烟团、M84 正面强白闪与背身弱闪、手部投掷动作及飞行模型均有记录。
+- 独立服无 TaCZ：握手与目录同步正常，M18 烟团、M84 正背面、菜单只读状态及 `Throw begin/released` 日志正常。BeDD 远程加入后先发送 `focus`，随后点击与投掷输入稳定生效。
+- TaCZ Beta3：双端加载官方 `1.2.0-beta.3`，服务端日志从 `TaCZ is loaded but disabled` 回落状态更新为 `official TaCZ 1.2.0-beta.3 entity bullets detected`。客户端较早日志因启用顺序走了通用扫描回退，服务端随后探测成功，未把该回退日志当作失败。
+- 真实 TaCZ 枪械：在隔离服露天测试平台使用 `/tacz give gun tacz:ak47` 与 `tacz:762x39` 实际开火，HUD 弹药从 31 降至 28。连射取证时调试日志记录 `bullet #7` 至 `bullet #12` 发射并命中方块，`trajectory` 的 `carved` 从 6 增至 12，客户端实拍 `r2-scenario-14-tacz-sustained-carve.png` 显示烟体被弹道切出可见贯通通道。服务端计数与客户端画面共同作为 TaCZ 穿烟证据。
+- 原版箭矢：真实弓蓄力射出后服务端 `testfor @e[type=arrow]` 两次返回 `Found Arrow`。本轮没有单独取得箭矢 carve 计数或可辨识烟洞画面，因此不把箭矢穿烟记为通过，留待第三套按硬验收复核。
+- 生物感知：12 格距离的僵尸与村民在无烟时 3.5 秒内进入前方区域。新生成同样位置的一对实体并激活 M18 烟雾后，3.5 秒时僵尸仍在初始区域且前方区域未命中。烟散后再次查询，僵尸进入前方区域并命中总实体查询。查询由服务端 `testfor` 的区域命中结果记录。
+- 调试与恢复：为取得服务端轨迹证据，临时把隔离服 `PreLoaderConfig.json` 的日志级别从 4 调到 5，复测后还原原文件并核对 SHA-256 `244C5C38FAEE13EB79C59B1F48145D66FA14FF19661390EF00883E5E2E675B69`。结束后关闭自启客户端、独立服与 BeDD 管理器，移出临时第三方 `mods/tacz`，双端恢复原 `0.1.0` 并核对原始哈希，`inspect` 显示 `activeLabProcesses=[]`、`beddEndpointCount=0`、`tacz.active=false`。
+- 本轮未覆盖：取消加入、切维度、多人远端观察、TaCZ 同 tick 生灭/霰弹/热卸载、音频主观听感、第三方光影、高负载、玩家与生物穿行扰动轨迹及停步回填。第三套将按最新要求加入这些硬验收，并继续采用日间平视/斜俯视外轮廓、台阶与箱顶、墙体遮挡及玩家侧向、第三人称和回看视角。
 
 ## 0.3.1 连片火焰复验
 
