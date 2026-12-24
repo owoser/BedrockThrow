@@ -16,6 +16,7 @@ import shutil
 import stat
 import sys
 import tempfile
+import time
 from typing import Any, Iterable, Mapping, Sequence
 import types
 import uuid
@@ -713,19 +714,51 @@ def publish_tree(source: str | os.PathLike[str], destination: str | os.PathLike[
         raise ValueError("publish destination must be a directory")
     destination_path.parent.mkdir(parents=True, exist_ok=True)
     backup = destination_path.parent / f".{destination_path.name}.old-{uuid.uuid4().hex}"
+
+    # Windows directory replacement can briefly fail with access/sharing/lock
+    # errors while an indexer or virus scanner releases the directory. Keep the
+    # retry budget shared across the complete publish/rollback sequence and do
+    # not retry errors outside these three transient codes.
+    retry_delays = iter((0.02, 0.04, 0.08, 0.16, 0.30, 0.35))
+
+    def replace_with_retry(src: Path, dst: Path) -> None:
+        while True:
+            try:
+                os.replace(src, dst)
+                return
+            except OSError as exc:
+                if getattr(exc, "winerror", None) not in {5, 32, 33}:
+                    raise
+                delay = next(retry_delays, None)
+                if delay is None:
+                    raise
+                time.sleep(delay)
+
     moved_old = False
     try:
         if destination_path.exists():
-            os.replace(destination_path, backup)
+            replace_with_retry(destination_path, backup)
             moved_old = True
-        os.replace(source_path, destination_path)
+        replace_with_retry(source_path, destination_path)
         _fsync_directory(destination_path.parent)
-    except Exception:
-        if moved_old and backup.exists() and not destination_path.exists():
-            os.replace(backup, destination_path)
+    except Exception as publish_error:
+        if not moved_old or not backup.exists():
+            raise
+        # If another writer occupied the destination after the old copy was
+        # moved, keep both the other writer's directory and our old backup.
+        if destination_path.exists():
+            raise RuntimeError(
+                f"publish destination occupied by another writer; previous directory preserved at {backup}"
+            ) from publish_error
+        try:
+            replace_with_retry(backup, destination_path)
+        except Exception as rollback_error:
+            raise RuntimeError(
+                f"publish rollback failed; previous directory preserved at {backup}: {rollback_error}"
+            ) from rollback_error
         raise
-    finally:
-        if backup.exists():
+    else:
+        if moved_old and backup.exists():
             shutil.rmtree(backup)
 
 

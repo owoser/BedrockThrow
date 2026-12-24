@@ -257,6 +257,152 @@ class SafeScanTests(unittest.TestCase):
         self.assertEqual((caught.exception.line, caught.exception.column), (2, 8))
 
 
+class PublishTreeTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.sandbox = Sandbox()
+        self.addCleanup(self.sandbox.cleanup)
+
+    def _tree(self, name: str, marker: str) -> Path:
+        path = self.sandbox.path / name
+        path.mkdir(parents=True)
+        (path / "marker.txt").write_text(marker, encoding="utf-8")
+        return path
+
+    def _win_error(self, code: int, src: object, dst: object) -> OSError:
+        return OSError(13, f"simulated winerror {code}", f"{src} -> {dst}", code)
+
+    def test_retries_transient_windows_replace_errors(self) -> None:
+        for code in (5, 32, 33):
+            with self.subTest(code=code):
+                source = self._tree(f"source-{code}", f"new-{code}")
+                destination = self._tree(f"dist-{code}", f"old-{code}")
+                real_replace = os.replace
+                attempts = 0
+                sleeps: list[float] = []
+
+                def replace(src: object, dst: object, *, code: int = code) -> None:
+                    nonlocal attempts
+                    attempts += 1
+                    if attempts <= 3:
+                        raise self._win_error(code, src, dst)
+                    real_replace(src, dst)
+
+                with patch.object(compiler_module.os, "replace", side_effect=replace), \
+                     patch.object(compiler_module.time, "sleep", side_effect=sleeps.append):
+                    compiler_module.publish_tree(source, destination)
+
+                self.assertEqual((destination / "marker.txt").read_text(encoding="utf-8"), f"new-{code}")
+                self.assertFalse(source.exists())
+                self.assertEqual(sleeps, [0.02, 0.04, 0.08])
+                self.assertLessEqual(sum(sleeps), 1.0)
+                self.assertEqual(list(self.sandbox.path.glob(f".dist-{code}.old-*")), [])
+
+    def test_permanent_errors_are_not_swallowed(self) -> None:
+        source = self._tree("source-busy", "new")
+        destination = self._tree("dist-busy", "old")
+        sleeps: list[float] = []
+
+        with patch.object(
+            compiler_module.os,
+            "replace",
+            side_effect=lambda src, dst: (_ for _ in ()).throw(self._win_error(5, src, dst)),
+        ), patch.object(compiler_module.time, "sleep", side_effect=sleeps.append):
+            with self.assertRaises(OSError) as caught:
+                compiler_module.publish_tree(source, destination)
+
+        self.assertEqual(getattr(caught.exception, "winerror", None), 5)
+        self.assertEqual(len(sleeps), 6)
+        self.assertLessEqual(sum(sleeps), 1.0)
+        self.assertEqual((destination / "marker.txt").read_text(encoding="utf-8"), "old")
+        self.assertEqual((source / "marker.txt").read_text(encoding="utf-8"), "new")
+        self.assertEqual(list(self.sandbox.path.glob(".dist-busy.old-*")), [])
+
+        source = self._tree("source-permanent", "new-permanent")
+        destination = self._tree("dist-permanent", "old-permanent")
+        sleeps = []
+        with patch.object(
+            compiler_module.os,
+            "replace",
+            side_effect=lambda src, dst: (_ for _ in ()).throw(self._win_error(87, src, dst)),
+        ), patch.object(compiler_module.time, "sleep", side_effect=sleeps.append):
+            with self.assertRaises(OSError) as caught:
+                compiler_module.publish_tree(source, destination)
+        self.assertEqual(getattr(caught.exception, "winerror", None), 87)
+        self.assertEqual(sleeps, [])
+        self.assertEqual((destination / "marker.txt").read_text(encoding="utf-8"), "old-permanent")
+        self.assertEqual((source / "marker.txt").read_text(encoding="utf-8"), "new-permanent")
+
+    def test_install_failure_restores_old_tree(self) -> None:
+        source = self._tree("source-restore", "new")
+        destination = self._tree("dist-restore", "old")
+        real_replace = os.replace
+
+        def replace(src: object, dst: object) -> None:
+            if Path(src) == source:
+                raise self._win_error(87, src, dst)
+            real_replace(src, dst)
+
+        with patch.object(compiler_module.os, "replace", side_effect=replace):
+            with self.assertRaises(OSError) as caught:
+                compiler_module.publish_tree(source, destination)
+
+        self.assertEqual(getattr(caught.exception, "winerror", None), 87)
+        self.assertEqual((destination / "marker.txt").read_text(encoding="utf-8"), "old")
+        self.assertEqual((source / "marker.txt").read_text(encoding="utf-8"), "new")
+        self.assertEqual(list(self.sandbox.path.glob(".dist-restore.old-*")), [])
+
+    def test_rollback_failure_keeps_recoverable_backup(self) -> None:
+        source = self._tree("source-rollback", "new")
+        destination = self._tree("dist-rollback", "old")
+        real_replace = os.replace
+
+        def replace(src: object, dst: object) -> None:
+            if Path(src) == source or (Path(dst) == destination and Path(src) != destination):
+                raise self._win_error(87, src, dst)
+            real_replace(src, dst)
+
+        with patch.object(compiler_module.os, "replace", side_effect=replace):
+            with self.assertRaises(RuntimeError) as caught:
+                compiler_module.publish_tree(source, destination)
+
+        backups = list(self.sandbox.path.glob(".dist-rollback.old-*"))
+        self.assertEqual(len(backups), 1)
+        self.assertIn(str(backups[0]), str(caught.exception))
+        self.assertEqual((backups[0] / "marker.txt").read_text(encoding="utf-8"), "old")
+        self.assertEqual((source / "marker.txt").read_text(encoding="utf-8"), "new")
+        self.assertFalse(destination.exists())
+
+    def test_occupied_destination_preserves_writer_and_backup(self) -> None:
+        source = self._tree("source-conflict", "new")
+        destination = self._tree("dist-conflict", "old")
+        real_replace = os.replace
+        sleeps: list[float] = []
+
+        def replace(src: object, dst: object) -> None:
+            src_path, dst_path = Path(src), Path(dst)
+            if src_path == destination and dst_path.name.startswith(f".{destination.name}.old-"):
+                real_replace(src, dst)
+                destination.mkdir()
+                (destination / "marker.txt").write_text("other-writer", encoding="utf-8")
+                return
+            if src_path == source and dst_path == destination:
+                raise self._win_error(5, src, dst)
+            real_replace(src, dst)
+
+        with patch.object(compiler_module.os, "replace", side_effect=replace), \
+             patch.object(compiler_module.time, "sleep", side_effect=sleeps.append):
+            with self.assertRaises(RuntimeError) as caught:
+                compiler_module.publish_tree(source, destination)
+
+        backups = list(self.sandbox.path.glob(".dist-conflict.old-*"))
+        self.assertEqual(len(backups), 1)
+        self.assertIn(str(backups[0]), str(caught.exception))
+        self.assertEqual((destination / "marker.txt").read_text(encoding="utf-8"), "other-writer")
+        self.assertEqual((backups[0] / "marker.txt").read_text(encoding="utf-8"), "old")
+        self.assertEqual((source / "marker.txt").read_text(encoding="utf-8"), "new")
+        self.assertLessEqual(sum(sleeps), 1.0)
+
+
 class CompileTests(unittest.TestCase):
     def setUp(self) -> None:
         self.sandbox = Sandbox()
