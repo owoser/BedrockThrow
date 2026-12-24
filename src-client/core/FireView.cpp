@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "FireView.h"
+#include "FireSurface.h"
 #include "BlastView.h"
 #include "protocol/FireArea.h"
 #include "state/FirePrefs.h"
@@ -26,6 +27,7 @@ using namespace firezone;
 struct View {
     FireArea::Header h;
     std::vector<Cell> cells;
+    std::vector<surface::Links> links;
 };
 std::mutex guard;
 std::vector<View> pending;
@@ -112,7 +114,7 @@ struct Handler final : ll::network::PacketHandlerBase<Handler, FireArea, ll::net
         if (!p.valid()) return;
         std::lock_guard lock(guard);
         if (pending.size() < 512)
-            pending.push_back({p.header, {p.cells.begin(), p.cells.begin() + p.header.count}});
+            pending.push_back({p.header, {p.cells.begin(), p.cells.begin() + p.header.count}, {}});
     }
 };
 void clear() {
@@ -153,8 +155,10 @@ void tick(Level& level, uint32_t session, unsigned prefs, std::span<Lamp const> 
         if (v.h.session != session || v.h.dimension != d) continue;
         if (v.h.op == FireArea::Remove)
             areas.erase(id);
-        else if (areas.size() < 192 || areas.contains(id))
+        else if (areas.size() < 192 || areas.contains(id)) {
+            v.links = surface::connect(v.cells);
             areas.insert_or_assign(id, std::move(v));
+        }
     }
     pending.clear();
     changed |= std::erase_if(areas, [](auto const& pair) { return pair.second.h.age >= pair.second.h.life; }) > 0;
@@ -166,14 +170,13 @@ void tick(Level& level, uint32_t session, unsigned prefs, std::span<Lamp const> 
     ++frame;
     bool refresh = changed || (frame % 5 == 0) || areas.empty();
     Lights desired;
-    int budget = 112;
-    bool soundPlayed = false;
-    auto emit = [&](char const* effect, Vec3 at) {
-        if (budget > 0) {
-            --budget;
-            static_cast<ILevel&>(level).addParticleEffect(HashedString(effect), at);
-        }
+    struct Particle {
+        char const* name;
+        Vec3 at;
     };
+    surface::Layer<Particle> base, seams, detail;
+    bool soundPlayed = false;
+    auto emit = [&](char const* effect, Vec3 at) { detail.add({effect, at}); };
     // Rotate the starting area when many simultaneous splashes exhaust the particle budget.
     auto area = areas.begin();
     // Keep light selection stable on refresh to avoid moving lights between overlapping areas.
@@ -187,8 +190,7 @@ void tick(Level& level, uint32_t session, unsigned prefs, std::span<Lamp const> 
         auto delta = center - eye;
         float dist = delta.x * delta.x + delta.y * delta.y + delta.z * delta.z;
         if (dist > 64 * 64) continue;
-        int quality = visual::quality(prefs);
-        if (prefs & visual::lod) quality = std::min(quality, dist > 32 * 32 ? 0 : dist > 16 * 16 ? 1 : 2);
+        int quality = blastview::effectiveQuality(prefs, dist);
         if (!age && h.op == FireArea::Create) {
             if (prefs & visual::audio) audio::play(audio::Cue::Spread, center, .61f);
             if (quality && (prefs & visual::glass)) emit("bedrock_throw:shards", center);
@@ -198,18 +200,42 @@ void tick(Level& level, uint32_t session, unsigned prefs, std::span<Lamp const> 
             audio::play(audio::Cue::Fire, center, .51f);
             soundPlayed = true;
         }
-        for (auto c : a.cells) {
+        // Check each participating surface at most once per tick, including neighbours.
+        std::array<uint8_t, capacity> visibility{};
+        auto visible = [&](unsigned i) {
+            auto& state = visibility[i];
+            if (state) return state == 2;
+            state = 1;
+            auto c = a.cells[i];
+            if (!c.active(age, h.ceilingTicks)) return false;
+            Pos p{h.x + c.x, h.y + c.y, h.z + c.z};
+            if (c.face == ceiling) {
+                auto support = blockAt(p.step(1));
+                if (!available(region, p) || !region.hasChunksAt(support, 0, false) ||
+                    region.getBlock(support).isAir() || !region.getExtraBlock(support).isAir())
+                    return false;
+            } else if (!region.hasChunksAt(blockAt(p), 0, false)) {
+                return false;
+            }
+            state = 2;
+            return true;
+        };
+        for (unsigned index = 0; index < a.cells.size(); ++index) {
+            auto c = a.cells[index];
             if (!c.active(age, h.ceilingTicks)) continue;
-            const bool isCeiling = c.face == ceiling;
+            bool isCeiling = c.face == ceiling;
             bool illuminate = refresh && (prefs & visual::light) && age + 3 < h.life && c.face != falling &&
                               (!isCeiling || h.ceilingLight);
             Pos p{h.x + c.x, h.y + c.y, h.z + c.z};
             unsigned seed = unsigned(c.x * 151 + c.z * 43 + c.y * 7) + id * 13;
             seed = (seed ^ (seed >> 16)) * 0x7feb352du;
             seed ^= seed >> 15;
-            bool first = age == c.delay || h.op == FireArea::Snapshot;
-            bool draw = budget > 0 && (first || (age - c.delay + seed) % 10 == 0);
-            if (!illuminate && !draw && c.face != falling) continue;
+            bool draw = surface::due(age, c.delay, seed, h.op == FireArea::Snapshot);
+            auto links = a.links[index];
+            auto starting = [&](unsigned i) { return i != surface::absent && age == a.cells[i].delay; };
+            bool stitch =
+                draw || starting(links.u) || starting(links.v) || starting(links.diagonal) || starting(links.foot);
+            if (!illuminate && !stitch && c.face != falling) continue;
             float ox = (int(seed % 31) - 15) * .011f, oz = (int((seed >> 6) % 31) - 15) * .011f;
             Vec3 at{p.x + .5f, p.y + c.height / 16.f + .02f, p.z + .5f};
             if (c.face == falling) {
@@ -221,53 +247,59 @@ void tick(Level& level, uint32_t session, unsigned prefs, std::span<Lamp const> 
                 }
                 continue;
             }
-            if (isCeiling) {
-                if (!available(region, p)) continue;
-                const auto support = p.step(1);
-                const auto supportAt = blockAt(support);
-                if (!region.hasChunksAt(supportAt, 0, false) || region.getBlock(supportAt).isAir() ||
-                    !region.getExtraBlock(supportAt).isAir())
-                    continue;
-                const Vec3 anchor{p.x + .5f, p.y + 1.f, p.z + .5f};
-                if (illuminate) {
-                    int b = std::max(1, visual::brightness(prefs) -
-                                            std::min(5, (std::abs(c.x) + std::abs(c.y) + std::abs(c.z))));
-                    choose(desired, region, p, b);
-                }
-                if (!draw) continue;
-                emit("bedrock_throw:ceiling_film", anchor);
-                // Draw runs every ten ticks. Another modulus of the same tick
-                // would prevent whole rings of cells from ever animating.
-                auto cycle = (age - c.delay) / 10u + seed;
-                if (quality || first || cycle % 2 == 0)
-                    emit("bedrock_throw:ceiling_tongue", anchor + Vec3{ox, 0, oz});
-                if (quality == 2 && cycle % 4 == 0)
-                    emit("bedrock_throw:ceiling_tongue", anchor + Vec3{-ox, 0, -oz});
-                continue;
+            if (!visible(index)) continue;
+            if (illuminate) {
+                int b = std::max(1, visual::brightness(prefs) -
+                                        std::min(5, (std::abs(c.x) + std::abs(c.y) + std::abs(c.z))));
+                bool raise =
+                    !isCeiling && (c.height || (!lights.contains(p) && !region.getBlock(blockAt(p)).isAir()));
+                choose(desired, region, raise ? p.step(1) : p, b);
             }
-            if (c.face == floorFace) {
-                at.x += ox;
-                at.z += oz;
-            }
+            if (!stitch) continue;
+            if (isCeiling) at.y = h.y + c.y + 1.f;
             if (c.face >= 2) {
-                auto offset = (c.face % 2 ? -.465f : .465f);
+                auto offset = c.face % 2 ? -.465f : .465f;
                 if (c.face >= 4)
                     at.x += offset;
                 else
                     at.z += offset;
             }
-            if (!region.hasChunksAt(blockAt(p), 0, false)) continue;
-            if (illuminate) {
-                int b = std::max(1, visual::brightness(prefs) -
-                                        std::min(5, (std::abs(c.x) + std::abs(c.y) + std::abs(c.z))));
-                if (c.height || (!lights.contains(p) && !region.getBlock(blockAt(p)).isAir())) p = p.step(1);
-                choose(desired, region, p, b);
+            auto film = isCeiling             ? "bedrock_throw:ceiling_film"
+                        : c.face == floorFace ? "bedrock_throw:pool"
+                        : c.face >= 4         ? "bedrock_throw:wall_x"
+                                              : "bedrock_throw:wall_z";
+            if (draw) base.add({film, at});
+            if (seams.count < surface::budget)
+                surface::join(links, c.face, quality, visible, [&](Pos half) {
+                    // A newly lit neighbour must not repaint an unrelated edge.
+                    bool u = c.face >= 4 ? half.z : half.x;
+                    bool v = c.face < 2 ? half.z : half.y;
+                    if (draw || (u && starting(links.u)) || (v && starting(links.v)) || (u && v))
+                        seams.add({film, at + Vec3{half.x * .5f, half.y * .5f, half.z * .5f}});
+                });
+            if (links.foot != surface::absent && (draw || starting(links.foot)) && visible(links.foot)) {
+                auto foot = p.step(0);
+                auto support = foot.step(c.face ^ 1);
+                if (available(region, foot) && region.hasChunksAt(blockAt(support), 0, false) &&
+                    region.isSolidBlockingBlock(support.x, support.y, support.z)) {
+                    seams.add({film, at + Vec3{0, -.5f, 0}});
+                    seams.add({film, at + Vec3{0, -1.f, 0}});
+                }
             }
             if (!draw) continue;
 
-            bool low = age + std::min(40, int(h.life) / 5) >= h.life || (seed % 4 == 0 && (c.x || c.z));
+            auto cycle = (age - c.delay) / surface::period + seed;
+            unsigned remaining = h.life - age;
+            if (isCeiling) remaining = std::min(remaining, h.ceilingTicks - (age - c.delay));
+            auto lifetime = isCeiling ? std::min(h.ceilingTicks, h.life) : h.life;
+            bool fading = remaining <= std::min(40u, lifetime / 5u);
+            bool low = fading || (seed % 4 == 0 && (c.x || c.z));
+            if (isCeiling) {
+                if ((!fading && quality && cycle % 4 != 0) || cycle % 3 == 0)
+                    emit("bedrock_throw:ceiling_tongue", at + Vec3{ox, 0, oz});
+                continue;
+            }
             if (c.face >= 2) {
-                emit(c.face >= 4 ? "bedrock_throw:wall_x" : "bedrock_throw:wall_z", at);
                 if (quality && !low) {
                     if (c.face >= 4)
                         at.z += oz;
@@ -276,11 +308,13 @@ void tick(Level& level, uint32_t session, unsigned prefs, std::span<Lamp const> 
                     emit("bedrock_throw:lick", at + Vec3{0, .12f + std::abs(ox), 0});
                 }
             } else {
+                // Keep the roots registered. Only the upright tongues drift in the breeze.
+                at.x += ox * .55f;
+                at.z += oz * .55f;
                 emit(low        ? "bedrock_throw:flame_low"
                      : seed % 2 ? "bedrock_throw:flame"
                                 : "bedrock_throw:flame_alt",
                      at);
-                if (quality && c.face == floorFace) emit("bedrock_throw:pool", at);
                 if (quality == 2 && !low && seed % 3 == 0)
                     emit("bedrock_throw:tip", at + Vec3{-.22f - ox, 0, -oz});
             }
@@ -291,6 +325,13 @@ void tick(Level& level, uint32_t session, unsigned prefs, std::span<Lamp const> 
         }
         h.op = FireArea::Update;
     }
+    unsigned remaining = surface::budget;
+    auto spawn = [&](Particle const& p) {
+        static_cast<ILevel&>(level).addParticleEffect(HashedString(p.name), p.at);
+    };
+    base.flush(remaining, spawn);
+    seams.flush(remaining, spawn);
+    detail.flush(remaining, spawn);
     if (refresh) ground = std::move(desired);
     // Moving lights use exact cells, never the ground-area distance clustering.
     // Merge by maximum so crossing a pool or a second bottle cannot darken it.

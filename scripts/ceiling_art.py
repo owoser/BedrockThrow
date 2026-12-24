@@ -2,11 +2,13 @@
 """Original pixel art and particles for flames burning on a block underside."""
 from __future__ import annotations
 
-from math import atan2, cos, hypot, sin, tau
+from math import cos, hypot, sin, tau
 from pathlib import Path
 import json
 
 from PIL import Image
+
+from fire_art import film_frame, flame_frame
 
 ROOT = Path(__file__).resolve().parents[1] / "resource_pack"
 W, H, FRAMES = 32, 32, 16
@@ -28,123 +30,9 @@ def clamp(x: float, lo: float = 0.0, hi: float = 1.0) -> float:
     return max(lo, min(hi, x))
 
 
-def grain(x: int, y: int, salt: int = 0) -> float:
-    """Stable integer hash so every regeneration produces identical pixels."""
-    value = (x * 374761393 + y * 668265263 + salt * 1274126177) & 0xFFFFFFFF
-    value = ((value ^ (value >> 13)) * 1274126177) & 0xFFFFFFFF
-    return ((value ^ (value >> 16)) & 0xFF) / 255.0
-
-
 def shade(heat: float, alpha: float) -> tuple[int, int, int, int]:
     index = min(len(FIRE) - 1, max(0, int(clamp(heat) * (len(FIRE) - 1) + 0.15)))
     return (*FIRE[index], int(clamp(alpha) * 255))
-
-
-def film_frame(frame: int) -> Image.Image:
-    image = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    phase = tau * frame / FRAMES
-    void_angles = (phase + 0.4, -phase + 2.6, 2.0 * phase + 4.7)
-    for y in range(1, H - 1):
-        for x in range(1, W - 1):
-            u = (x - 15.5) / 13.2
-            v = (y - 15.5) / 13.2
-            wx = u + 0.055 * sin(v * 7.1 + phase) + 0.018 * sin(v * 14.0 - phase * 2.0)
-            wy = v + 0.055 * sin(u * 6.7 - phase + 0.8) + 0.018 * sin(u * 13.0 + phase * 2.0)
-            radius = hypot(wx, wy)
-            angle = atan2(wy, wx)
-            lobes = (0.084 * sin(3.0 * angle + phase) + 0.048 * sin(5.0 * angle - phase * 2.0 + 1.35)
-                     + 0.025 * sin(8.0 * angle + phase * 1.5))
-            outer = 0.86 + lobes - 0.055 * (abs(u) ** 3 + abs(v) ** 3)
-            if radius >= outer:
-                continue
-
-            # A moving network of torn openings keeps the membrane from reading as a disc.
-            hole = False
-            for i, hole_angle in enumerate(void_angles):
-                distance = 0.39 + 0.045 * sin(phase + i * 1.7)
-                hx, hy = cos(hole_angle) * distance, sin(hole_angle) * distance
-                hr = 0.115 + 0.025 * sin(phase * 2.0 + i * 2.1)
-                if hypot(wx - hx, wy - hy) < hr:
-                    hole = True
-                    break
-            if hole:
-                continue
-
-            edge = clamp((outer - radius) / max(0.12, outer), 0.0, 1.0)
-            veins = 0.0
-            for i in range(4):
-                target = (0.29 + 0.05 * sin(phase + i * 1.3)) * sin(
-                    wx * (2.6 + i * 0.63) + phase * (1.0 if i % 2 == 0 else -1.0) + i * 1.9
-                )
-                veins = max(veins, max(0.0, 1.0 - abs(wy - target) / 0.060))
-            for i in range(2):
-                target = 0.24 * sin(wy * (3.4 + i * 0.8) - phase + i * 2.2 + 0.5)
-                veins = max(veins, 0.72 * max(0.0, 1.0 - abs(wx - target) / 0.050))
-
-            cells = 0.07 * sin(wx * 15.0 + phase * 2.0) * sin(wy * 13.0 - phase)
-            noise = (grain(x, y, 7) - 0.5) * 0.07
-            heat = 0.14 + 0.43 * edge ** 0.62 + 0.29 * veins + cells + noise
-            if edge < 0.12 and ((x * 5 + y * 3 + frame * 3) % 19 == 0):
-                heat = max(heat, 0.79)
-            heat = clamp(heat)
-            alpha = 0.42 + 0.48 * clamp(edge * 3.2)
-            image.putpixel((x, y), shade(heat, alpha))
-    return image
-
-
-def tongue_frame(frame: int) -> Image.Image:
-    image = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    phase = tau * frame / FRAMES
-    roots = (7.3, 13.7, 20.1, 25.6)
-    offsets = (0.3, 1.8, 3.2, 4.6)
-    heights = (0.96, 0.82, 0.98, 0.76)
-    widths = (3.25, 2.85, 3.55, 2.70)
-    for y in range(0, H - 2):
-        v = y / 28.0
-        for x in range(1, W - 1):
-            heat = 0.0
-            alpha = 0.0
-
-            # The top strip anchors every tongue to the burning film on the underside.
-            cap = 2.35 + 1.05 * sin(x * 0.78 + phase * 1.15) + 0.55 * sin(x * 1.63 - phase + 0.7)
-            if 3 <= x <= 28 and y <= cap:
-                cap_edge = min(x - 2, 29 - x, max(0.15, cap - y + 0.7))
-                h = 0.43 + 0.22 * clamp(cap_edge / 2.3) + 0.08 * sin(x * 1.7 + phase)
-                if h > heat:
-                    heat = h
-                    alpha = 0.92
-
-            for i, root in enumerate(roots):
-                local_v = v / heights[i]
-                if local_v > 1.0:
-                    continue
-                bend = (0.22 + 3.30 * local_v ** 1.28) * sin(
-                    phase + local_v * 4.7 + offsets[i]
-                ) + 0.42 * sin(phase * 2.0 + local_v * 7.3 + offsets[i] * 0.7)
-                center = root + bend
-                half = widths[i] * (1.0 - local_v) ** 0.64
-                half *= 0.92 + 0.14 * sin(phase * 1.4 + offsets[i] + local_v * 3.2)
-                half += 0.16
-                distance = abs(x - center)
-                if distance >= half:
-                    continue
-                lip = clamp((half - distance) / max(0.38, half), 0.0, 1.0)
-                h = 0.28 + 0.57 * lip + 0.18 * (1.0 - local_v)
-                if distance < half * 0.43:
-                    h += 0.12 * (1.0 - local_v) + 0.05 * sin(local_v * 9.0 - phase + i)
-                h += (grain(x, y, 19 + i) - 0.5) * 0.07
-                if h > heat:
-                    heat = h
-                    alpha = 0.74 + 0.26 * lip
-
-            # A few two-pixel sparks bridge the gaps without filling the negative space.
-            if 8 <= y <= 25 and (x * 7 + y * 5 + frame * 3) % 47 == 0:
-                heat = max(heat, 0.72)
-                alpha = max(alpha, 0.86)
-
-            if heat > 0.0:
-                image.putpixel((x, y), shade(heat, alpha))
-    return image
 
 
 def drip_frame(frame: int) -> Image.Image:
@@ -231,8 +119,8 @@ def write_effect(name: str, texture: str, components: dict) -> None:
 
 
 def build() -> None:
-    write_atlas("bt_ceiling_film", film_frame)
-    write_atlas("bt_ceiling_tongue", tongue_frame)
+    write_atlas("bt_ceiling_film", lambda frame: film_frame(frame, "ceiling"))
+    write_atlas("bt_ceiling_tongue", lambda frame: flame_frame(frame, 2, hanging=True))
     write_atlas("bt_ceiling_drip", drip_frame)
 
     fraction = "variable.particle_age / variable.particle_lifetime"
@@ -242,19 +130,16 @@ def build() -> None:
         {
             "minecraft:emitter_rate_instant": {"num_particles": 1},
             "minecraft:emitter_lifetime_once": {"active_time": 0.05},
-            "minecraft:particle_lifetime_expression": {"max_lifetime": 0.72},
+            "minecraft:particle_lifetime_expression": {"max_lifetime": 0.65},
             "minecraft:particle_appearance_billboard": {
-                "size": [
-                    "0.50 * (0.97 + variable.particle_random_2 * 0.06)",
-                    "0.50 * (0.97 + variable.particle_random_2 * 0.06)",
-                ],
+                "size": [0.5, 0.5],
                 "facing_camera_mode": "emitter_transform_xz",
                 "uv": flipbook(18),
             },
             "minecraft:particle_appearance_tinting": {
                 "color": [1, 1, 1, f"math.min(1, variable.particle_age * 18) * math.min(1, (1 - {fraction}) * 5)"]
             },
-            "minecraft:emitter_shape_point": {"offset": [0, -0.006, 0], "direction": [0, 1, 0]},
+            "minecraft:emitter_shape_point": {"offset": [0, -0.018, 0], "direction": [0, 1, 0]},
         },
     )
     write_effect(
@@ -263,11 +148,11 @@ def build() -> None:
         {
             "minecraft:emitter_rate_instant": {"num_particles": 1},
             "minecraft:emitter_lifetime_once": {"active_time": 0.05},
-            "minecraft:particle_lifetime_expression": {"max_lifetime": 0.58},
+            "minecraft:particle_lifetime_expression": {"max_lifetime": 0.64},
             "minecraft:particle_appearance_billboard": {
                 "size": [
-                    "0.34 * (0.88 + variable.particle_random_2 * 0.24)",
-                    "0.29 * (0.92 + variable.particle_random_2 * 0.16)",
+                    "0.38 * (0.84 + variable.particle_random_2 * 0.32)",
+                    0.22,
                 ],
                 "facing_camera_mode": "lookat_y",
                 "uv": flipbook(24),
@@ -275,7 +160,7 @@ def build() -> None:
             "minecraft:particle_appearance_tinting": {
                 "color": [1, 1, 1, f"math.min(1, variable.particle_age * 20) * math.min(1, (1 - {fraction}) * 5)"]
             },
-            "minecraft:emitter_shape_point": {"offset": [0, -0.275, 0], "direction": [0, -1, 0]},
+            "minecraft:emitter_shape_point": {"offset": [0, -0.215, 0], "direction": [0, -1, 0]},
         },
     )
     write_effect(

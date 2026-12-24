@@ -5,7 +5,7 @@
       "identifier": "bedrock_throw:drip",
       "basic_render_parameters": {
         "material": "particles_blend",
-        "texture": "textures/particle/bt_fire"
+        "texture": "textures/particle/bt_ceiling_drip"
       }
     },
     "components": {
@@ -20,8 +20,8 @@
       },
       "minecraft:particle_appearance_billboard": {
         "size": [
-          0.065,
-          0.15
+          0.11,
+          0.16
         ],
         "facing_camera_mode": "lookat_y",
         "uv": {
@@ -40,7 +40,7 @@
               32,
               0
             ],
-            "frames_per_second": 23,
+            "frames_per_second": 19,
             "max_frame": 16,
             "loop": true
           }
