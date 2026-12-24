@@ -47,12 +47,25 @@ inline std::string lowerAscii(std::string_view text) {
 
 inline bool eligibleSoundName(std::string_view name) {
     auto lower = lowerAscii(name);
-    if (lower.empty()) return true;
-    for (std::string_view blocked : {"music", "record", "ui.", ".ui", "/ui/", "voice", "chat", "tts", "text_to_speech",
-                                     "menu", "notification", "bedrock_throw.ring", "tinnitus"}) {
-        if (lower.find(blocked) != std::string::npos) return false;
+    if (lower.empty()) return false;
+    if (lower.starts_with("bedrock_throw."))
+        return lower != "bedrock_throw.ring" && lower.find("tinnitus") == std::string::npos;
+    if (lower.starts_with("tacz_3d/") || lower.starts_with("tacz_sounds/")) {
+        for (std::string_view token : {"_shoot", "/shoot", ".shoot", "_silence", "/silence", "_explosion",
+                                       "/explosion", "_fire", "/fire", "_hit", "/hit"}) {
+            if (lower.find(token) != std::string::npos) return true;
+        }
+        return false;
     }
-    return lower != "random.click" && lower != "ui.click";
+    for (std::string_view prefix : {"random.explode", "random.explosion", "random.fuse", "explosion.",
+                                    "explode.", "damage.", "hit.", "attack.", "projectile.", "weapon.",
+                                    "gun.", "shot.", "blast.", "grenade.", "bomb."}) {
+        if (lower.starts_with(prefix)) return true;
+    }
+    for (std::string_view token : {".attack", ".shoot", ".explode", ".explosion", ".hurt"}) {
+        if (lower.find(token) != std::string::npos) return true;
+    }
+    return false;
 }
 
 bool enable();

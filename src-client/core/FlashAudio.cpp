@@ -100,9 +100,18 @@ bool enable() {
     active.store(true, std::memory_order_release);
     ringAllowed.store(true, std::memory_order_release);
     environment.store(1.f, std::memory_order_release);
-    if (!installHooks()) {
-        if (auto mod = ll::mod::NativeMod::current())
-            mod->getLogger().warn("BT flash audio hooks unavailable; native/adapter sounds keep original volume");
+    bool hooked = installHooks();
+    if (auto mod = ll::mod::NativeMod::current()) {
+        if (hooked) {
+            mod->getLogger().info(
+                "BT flash audio: hook=active entry=SoundEngine::playFromMemory scope=whitelisted-combat "
+                "module-events=scaled falling back untouched for ui/voice/chat/music/tts/ring and unknown memory sounds"
+            );
+        } else {
+            mod->getLogger().warn(
+                "BT flash audio: hook=unavailable; only module events are scaled, memory/TaCZ fallback keeps original volume"
+            );
+        }
     }
     return true;
 }

@@ -227,7 +227,7 @@ void tick(Player& player, std::uint32_t session) {
             if (initialized || wasAlive) {
                 bumpGenerationLocked();
                 pending.clear();
-                clearReceivedLocked(false);
+                clearReceivedLocked(true);
                 initialized = false;
                 wasAlive = false;
             }
@@ -257,16 +257,16 @@ void tick(Player& player, std::uint32_t session) {
             } else if (!initialized || activeDimension != dimension) {
                 bumpGenerationLocked();
                 pending.clear();
-                clearReceivedLocked(false);
+                clearReceivedLocked(true);
                 activeDimension = dimension;
                 initialized = true;
                 wasAlive = true;
                 query = true;
-                queryRevision = received.revision;
+                queryRevision = 0;
             } else if (!wasAlive) {
                 wasAlive = true;
                 query = true;
-                queryRevision = received.revision;
+                queryRevision = 0;
             }
 
             for (auto const& item : pending) {

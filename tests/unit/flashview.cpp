@@ -28,11 +28,12 @@ int main() {
     mix[audio::Master] = 50;
     assert(near(ringGain(.4f, mix), .17f));
     assert(ringGain(.4f, audio::defaults, defaultRingCap, false) == 0.f);
-    assert(eligibleSoundName("step.grass") && eligibleSoundName("block.stone.break") &&
-           eligibleSoundName("mob.zombie.say") && eligibleSoundName("tacz_sounds/ak47/shoot"));
-    assert(!eligibleSoundName("music.game") && !eligibleSoundName("record.cat") && !eligibleSoundName("ui.click") &&
+    assert(eligibleSoundName("random.explode") && eligibleSoundName("mob.zombie.attack") &&
+           eligibleSoundName("bedrock_throw.blast") && eligibleSoundName("tacz_3d/tacz/ak47/ak47_shoot#1"));
+    assert(!eligibleSoundName("") && !eligibleSoundName("unknown.sound") && !eligibleSoundName("step.grass") &&
+           !eligibleSoundName("music.game") && !eligibleSoundName("record.cat") && !eligibleSoundName("ui.click") &&
            !eligibleSoundName("random.click") && !eligibleSoundName("voice.chat") && !eligibleSoundName("tts.speak") &&
-           !eligibleSoundName("bedrock_throw.ring"));
+           !eligibleSoundName("tacz_3d/tacz/ak47/ak47_reload#1") && !eligibleSoundName("bedrock_throw.ring"));
 
     auto white = frame(.5f, false);
     assert(near(white.fillAlpha, .5f) && near(white.vignetteAlpha, .275f) && !white.dark);
