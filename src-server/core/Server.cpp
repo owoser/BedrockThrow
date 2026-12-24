@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "Game.h"
 #include "Effects.h"
+#include "Flash.h"
+#include "Perception.h"
 #include "Panel.h"
+#include "Trajectory.h"
 #include "pack/Registry.h"
 #include "pack/Commands.h"
 #include "ll/api/event/command/ServerCommandRegisterEvent.h"
@@ -89,6 +92,7 @@ class Server {
             return true;
         });
         game::step(level, now);
+        trajectory::tick(level, now);
 #ifdef BT_CLIENT
         // Incompatible LAN guests cannot throw. Never disconnect the local host.
         return;
@@ -111,6 +115,7 @@ class Server {
             peers.clear();
         }
         game::clear();
+        trajectory::clear();
         panel::clear();
     }
 
@@ -162,6 +167,23 @@ class Server {
     bool enable() {
         if (!registryReady) return false;
         if (!effects::installMessages()) return false;
+        if (!flash::installMessages()) {
+            effects::uninstallMessages();
+            return false;
+        }
+        if (!perception::enable()) {
+            flash::uninstallMessages();
+            effects::uninstallMessages();
+            return false;
+        }
+        if (!trajectory::enable()) {
+            trajectory::disable();
+            trajectory::clear();
+            perception::disable();
+            flash::uninstallMessages();
+            effects::uninstallMessages();
+            return false;
+        }
         auto& bus = ll::event::EventBus::getInstance();
 #ifdef BT_CLIENT
         // LL clears and rebuilds the server CommandRegistrar for every world.
@@ -199,6 +221,9 @@ class Server {
         return false;
     }
     bool disable() {
+        trajectory::disable();
+        perception::disable();
+        flash::uninstallMessages();
         effects::uninstallMessages();
 #ifdef BT_CLIENT
         if (commandRegister) ll::event::EventBus::getInstance().removeListener(commandRegister);
