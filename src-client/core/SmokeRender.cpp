@@ -55,6 +55,198 @@ struct Candidate {
     std::uint32_t order = 0;
     float gain = 1.f;
 };
+
+struct Clearance {
+    float weight = 0.f;
+    float x = 0.f, y = 0.f, z = 0.f;
+};
+
+struct ClearanceNeighbor {
+    std::int8_t x, y, z;
+    float falloff;
+    float nx, ny, nz;
+};
+
+// Precomputed offsets inside the 2.3-cell clearance radius. Values combine the
+// distance falloff and normalized push direction so per-tick work is only a
+// compact lookup/accumulate pass with no sqrt or temporary hash inserts.
+constexpr std::array<ClearanceNeighbor, 56> clearanceNeighbors{{
+    {-2, -1, 0, .12262f, -.10968f, -.05484f, .00000f},
+    {-2, 0, -1, .12262f, -.10968f, .00000f, -.05484f},
+    {-2, 0, 0, .28000f, -.28000f, .00000f, .00000f},
+    {-2, 0, 1, .12262f, -.10968f, .00000f, .05484f},
+    {-2, 1, 0, .12262f, -.10968f, .05484f, .00000f},
+    {-1, -2, 0, .12262f, -.05484f, -.10968f, .00000f},
+    {-1, -1, -1, .47292f, -.27304f, -.27304f, -.27304f},
+    {-1, -1, 0, .69338f, -.49029f, -.49029f, .00000f},
+    {-1, -1, 1, .47292f, -.27304f, -.27304f, .27304f},
+    {-1, 0, -2, .12262f, -.05484f, .00000f, -.10968f},
+    {-1, 0, -1, .69338f, -.49029f, .00000f, -.49029f},
+    {-1, 0, 0, 1.00000f, -1.00000f, .00000f, .00000f},
+    {-1, 0, 1, .69338f, -.49029f, .00000f, .49029f},
+    {-1, 0, 2, .12262f, -.05484f, .00000f, .10968f},
+    {-1, 1, -1, .47292f, -.27304f, .27304f, -.27304f},
+    {-1, 1, 0, .69338f, -.49029f, .49029f, .00000f},
+    {-1, 1, 1, .47292f, -.27304f, .27304f, .27304f},
+    {-1, 2, 0, .12262f, -.05484f, .10968f, .00000f},
+    {0, -2, -1, .12262f, .00000f, -.10968f, -.05484f},
+    {0, -2, 0, .28000f, .00000f, -.28000f, .00000f},
+    {0, -2, 1, .12262f, .00000f, -.10968f, .05484f},
+    {0, -1, -2, .12262f, .00000f, -.05484f, -.10968f},
+    {0, -1, -1, .69338f, .00000f, -.49029f, -.49029f},
+    {0, -1, 0, 1.00000f, .00000f, -1.00000f, .00000f},
+    {0, -1, 1, .69338f, .00000f, -.49029f, .49029f},
+    {0, -1, 2, .12262f, .00000f, -.05484f, .10968f},
+    {0, 0, -2, .28000f, .00000f, .00000f, -.28000f},
+    {0, 0, -1, 1.00000f, .00000f, .00000f, -1.00000f},
+    {0, 0, 1, 1.00000f, .00000f, .00000f, 1.00000f},
+    {0, 0, 2, .28000f, .00000f, .00000f, .28000f},
+    {0, 1, -2, .12262f, .00000f, .05484f, -.10968f},
+    {0, 1, -1, .69338f, .00000f, .49029f, -.49029f},
+    {0, 1, 0, 1.00000f, .00000f, 1.00000f, .00000f},
+    {0, 1, 1, .69338f, .00000f, .49029f, .49029f},
+    {0, 1, 2, .12262f, .00000f, .05484f, .10968f},
+    {0, 2, -1, .12262f, .00000f, .10968f, -.05484f},
+    {0, 2, 0, .28000f, .00000f, .28000f, .00000f},
+    {0, 2, 1, .12262f, .00000f, .10968f, .05484f},
+    {1, -2, 0, .12262f, .05484f, -.10968f, .00000f},
+    {1, -1, -1, .47292f, .27304f, -.27304f, -.27304f},
+    {1, -1, 0, .69338f, .49029f, -.49029f, .00000f},
+    {1, -1, 1, .47292f, .27304f, -.27304f, .27304f},
+    {1, 0, -2, .12262f, .05484f, .00000f, -.10968f},
+    {1, 0, -1, .69338f, .49029f, .00000f, -.49029f},
+    {1, 0, 0, 1.00000f, 1.00000f, .00000f, .00000f},
+    {1, 0, 1, .69338f, .49029f, .00000f, .49029f},
+    {1, 0, 2, .12262f, .05484f, .00000f, .10968f},
+    {1, 1, -1, .47292f, .27304f, .27304f, -.27304f},
+    {1, 1, 0, .69338f, .49029f, .49029f, .00000f},
+    {1, 1, 1, .47292f, .27304f, .27304f, .27304f},
+    {1, 2, 0, .12262f, .05484f, .10968f, .00000f},
+    {2, -1, 0, .12262f, .10968f, -.05484f, .00000f},
+    {2, 0, -1, .12262f, .10968f, .00000f, -.05484f},
+    {2, 0, 0, .28000f, .28000f, .00000f, .00000f},
+    {2, 0, 1, .12262f, .10968f, .00000f, .05484f},
+    {2, 1, 0, .12262f, .10968f, .05484f, .00000f},
+}};
+
+float firstSmooth(float value) { return value * value * (3.f - 2.f * value); }
+
+float openingStrength(bt::smoke::Cell const& cell) {
+    if (cell.deleted() || cell.detached()) return 0.f;
+    std::uint8_t const target = cell.regrowTarget;
+    if (!target) return 0.f;
+    // regrowStart == 0 is a legal full carve, not an absent field. Do not
+    // substitute the current (interpolating) density here.
+    std::uint8_t const start = std::min(cell.regrowStart, target);
+    if (start >= target) return 0.f;
+    float const deficit = float(target - start) / float(target);
+    float const severity = std::clamp(deficit / .28f, 0.f, 1.f);
+    if (cell.holdTicks) return severity;
+    if (!cell.regrowRemaining || !cell.regrowTotal) return 0.f;
+    float const remaining = float(cell.regrowRemaining) / float(cell.regrowTotal);
+    float const progress = std::clamp(1.f - remaining, 0.f, 1.f);
+    // Keep the opening clear through the first part of refill, then ease back
+    // to normal coverage instead of dropping and popping at the final tick.
+    float const fade = 1.f - firstSmooth(std::clamp((progress - .48f) / .52f, 0.f, 1.f));
+    return severity * fade;
+}
+
+struct ClearanceField {
+    std::vector<Clearance> byCell;
+    std::vector<std::uint8_t> grid;
+    bt::smoke::Voxel origin{};
+    int sizeX = 0, sizeY = 0, sizeZ = 0;
+
+    bool empty() const { return byCell.empty() && grid.empty(); }
+
+    Clearance at(bt::smoke::Voxel voxel, std::size_t cellIndex) const {
+        if (grid.empty()) return byCell.empty() ? Clearance{} : byCell[cellIndex];
+        Clearance out;
+        int const lx = voxel.x - origin.x;
+        int const ly = voxel.y - origin.y;
+        int const lz = voxel.z - origin.z;
+        for (auto const& offset : clearanceNeighbors) {
+            // Search for an opening at (cell - offset), so +offset is the
+            // direction from that opening back towards this cell.
+            int const x = lx - offset.x;
+            int const y = ly - offset.y;
+            int const z = lz - offset.z;
+            if (x < 0 || y < 0 || z < 0 || x >= sizeX || y >= sizeY || z >= sizeZ) continue;
+            auto const encoded = grid[std::size_t(x) + std::size_t(sizeX) * (std::size_t(y) +
+                                                                              std::size_t(sizeY) * std::size_t(z))];
+            if (!encoded) continue;
+            float const strength = float(encoded) * (1.f / 255.f);
+            float const weight = strength * offset.falloff;
+            out.weight = std::max(out.weight, weight);
+            out.x += strength * offset.nx;
+            out.y += strength * offset.ny;
+            out.z += strength * offset.nz;
+        }
+        return out;
+    }
+};
+
+// Sparse openings scatter into their existing neighbouring cells through the
+// precomputed table above. Dense refill uses one compact byte grid per volume
+// for direct neighbour reads instead of issuing tens of thousands of hashmap
+// lookups. No per-opening sqrt or temporary hash insertion is used.
+ClearanceField buildClearance(bt::smoke::Volume const& volume) {
+    struct Opening {
+        bt::smoke::Voxel voxel{};
+        float strength = 0.f;
+    };
+    std::vector<Opening> openings;
+    openings.reserve(std::min<std::size_t>(volume.cells.size(), 256u));
+    std::size_t occupied = 0;
+    for (auto const& cell : volume.cells) {
+        if (!cell.deleted() && bt::smoke::effectiveDensity(volume, cell)) ++occupied;
+        float const strength = openingStrength(cell);
+        if (strength >= .25f) openings.push_back({cell.voxel, strength});
+    }
+    ClearanceField out;
+    if (openings.empty() || !occupied) return out;
+    auto const box = bt::smoke::bounds(volume);
+    std::uint64_t const sx = std::uint64_t(box.max.x - box.min.x) + 1;
+    std::uint64_t const sy = std::uint64_t(box.max.y - box.min.y) + 1;
+    std::uint64_t const sz = std::uint64_t(box.max.z - box.min.z) + 1;
+    constexpr std::uint64_t maxDenseCells = 262144;
+    std::uint64_t const denseCells = sx * sy * sz;
+    bool const useGrid = openings.size() * 2 >= occupied && denseCells > 0 && denseCells <= maxDenseCells;
+    if (useGrid) {
+        out.origin = box.min;
+        out.sizeX = int(sx);
+        out.sizeY = int(sy);
+        out.sizeZ = int(sz);
+        out.grid.assign(std::size_t(denseCells), 0);
+        for (auto const& opening : openings) {
+            int const x = opening.voxel.x - box.min.x;
+            int const y = opening.voxel.y - box.min.y;
+            int const z = opening.voxel.z - box.min.z;
+            std::size_t const index = std::size_t(x) + std::size_t(sx) *
+                                                          (std::size_t(y) + std::size_t(sy) * std::size_t(z));
+            auto const encoded = std::uint8_t(std::clamp<int>(int(opening.strength * 255.f + .5f), 1, 255));
+            out.grid[index] = std::max(out.grid[index], encoded);
+        }
+        return out;
+    }
+    out.byCell.resize(volume.cells.size());
+    for (auto const& opening : openings) {
+        for (auto const& offset : clearanceNeighbors) {
+            auto const neighbor = opening.voxel + bt::smoke::Voxel{offset.x, offset.y, offset.z};
+            auto const index = volume.findIndex(neighbor);
+            if (index == bt::smoke::InvalidIndex) continue;
+            auto const& target = volume.cells[index];
+            if (target.deleted()) continue;
+            float const weight = opening.strength * offset.falloff;
+            auto& field = out.byCell[index];
+            field.weight = std::max(field.weight, weight);
+            field.x += opening.strength * offset.nx;
+            field.y += opening.strength * offset.ny;
+            field.z += opening.strength * offset.nz;
+        }
+    }
+    return out;
+}
 struct Candidates {
     std::vector<Candidate> base, surface, crown, interior, vortex, recovering;
     std::uint32_t id = 0;
@@ -134,6 +326,18 @@ bool shouldEmit(Sample const& sample, std::uint32_t tick, std::uint32_t lane) {
     return float((phase + lane * 0x9e3779b9u) >> 8) * (1.f / 16777216.f) < chance;
 }
 
+float cameraCoverageScale(bt::smoke::Vec3f eye, bt::smoke::Vec3f at) {
+    auto const delta = at - eye;
+    float const distance2 = bt::smoke::dot(delta, delta);
+    constexpr float minimum = .06f;
+    constexpr float clear = .55f;
+    constexpr float full = 1.45f;
+    if (!std::isfinite(distance2) || distance2 >= full * full) return 1.f;
+    if (distance2 <= clear * clear) return minimum;
+    float const t = std::clamp((std::sqrt(distance2) - clear) / (full - clear), 0.f, 1.f);
+    return minimum + (1.f - minimum) * firstSmooth(t);
+}
+
 std::vector<Sample> sample(std::span<bt::smoke::Volume const> volumes, std::int32_t dimension,
                            bt::smoke::Vec3f eye, SampleOptions const& options) {
     int quality = std::clamp(options.quality, 0, 2);
@@ -164,12 +368,14 @@ std::vector<Sample> sample(std::span<bt::smoke::Volume const> volumes, std::int3
         float radius = std::max(cell, .5f * std::max(maxX - minX, maxZ - minZ));
         auto lobes = crownLobes(volume);
         int densityStride = quality == 1 ? 4 : 2;
+        auto clearance = buildClearance(volume);
 
         Candidates list;
         list.id = volume.id;
         list.tint = volume.tint & 3u;
 
-        for (auto const& cellRecord : volume.cells) {
+        for (std::size_t cellIndex = 0; cellIndex < volume.cells.size(); ++cellIndex) {
+            auto const& cellRecord = volume.cells[cellIndex];
             if (cellRecord.deleted()) continue;
             std::uint8_t density = bt::smoke::effectiveDensity(volume, cellRecord);
             if (!density) continue;
@@ -179,9 +385,6 @@ std::vector<Sample> sample(std::span<bt::smoke::Volume const> volumes, std::int3
 
             std::uint32_t exposedMask = 0;
             int exposed = 0;
-            float awayX = 0.f, awayY = 0.f, awayZ = 0.f;
-            int openings = 0;
-            float rim = 0.f;
             bool recovering = cellRecord.regrowRemaining && !cellRecord.detached();
             auto seed = cellHash(cellRecord.voxel, volume.id, 0x7a51u);
             auto order = spatialOrder(cellRecord.voxel, box.min);
@@ -192,18 +395,46 @@ std::vector<Sample> sample(std::span<bt::smoke::Volume const> volumes, std::int3
                 float remaining = float(cellRecord.regrowRemaining) / float(cellRecord.regrowTotal);
                 float phase = angle(seed) + float(phaseTick) * .42f;
                 bool partial = cellRecord.regrowStart != 0;
-                float gain = partial ? remaining : 1.f - remaining;
-                if (partial)
-                    gain *= std::clamp(3.f * (cellRecord.regrowTarget - cellRecord.regrowStart) /
-                                           std::max(1, int(cellRecord.regrowTarget)), 0.f, 1.f);
+                // Use actual fill against the authoritative target. A full
+                // carve starts at zero and ramps in; a partial wake retains
+                // its residual visibility in proportion to the real density
+                // change instead of vanishing on the first tick.
+                float const fill = cellRecord.regrowTarget
+                                       ? float(density) / float(cellRecord.regrowTarget)
+                                       : 1.f;
+                float const gain = std::clamp(fill, 0.f, 1.f);
                 bt::smoke::Vec3f offset{cell * .30f * std::cos(phase), cell * (.25f - .5f * remaining),
                                         cell * .30f * std::sin(phase)};
                 list.recovering.push_back({clampInsideCell(center, offset, cell), density,
                                            partial ? Form::Vortex : Form::Thin, 0, order, gain});
                 continue;
             }
+            if (auto const field = clearance.at(cellRecord.voxel, cellIndex); field.weight >= .25f) {
+                float phase = angle(seed) + float(phaseTick) * .07f;
+                float len = std::sqrt(field.x * field.x + field.y * field.y + field.z * field.z);
+                float ax = field.x, ay = field.y, az = field.z;
+                if (len < .05f) {
+                    ax = std::cos(phase);
+                    ay = .18f;
+                    az = std::sin(phase);
+                    len = std::sqrt(ax * ax + ay * ay + az * az);
+                }
+                float const inv = 1.f / len;
+                float const weight = std::clamp(field.weight, 0.f, 1.f);
+                float const push = cell * (.12f + .30f * weight);
+                bt::smoke::Vec3f offset{
+                    inv * ax * push + cell * .045f * std::cos(phase * 1.7f),
+                    inv * ay * push + cell * .040f * std::sin(phase * 1.3f),
+                    inv * az * push + cell * .045f * std::sin(phase * .9f),
+                };
+                float const gain = std::clamp(1.f - .68f * weight, .28f, 1.f);
+                list.vortex.push_back({clampInsideCell(center, offset, cell), density, Form::Vortex,
+                                       0, order, gain});
+                continue;
+            }
             // One local pass. A missing neighbour is a terrain or exterior
-            // face. Only an authoritative opening displaces the nearby smoke.
+            // face. Authoritative openings were handled by the clearance field
+            // above so their large neighbouring billboards cannot refill them.
             for (int i = 0; i < 6; ++i) {
                 auto const& normal = normals[size_t(i)];
                 auto const* neighbour = volume.findCell(cellRecord.voxel + normal);
@@ -211,45 +442,6 @@ std::vector<Sample> sample(std::span<bt::smoke::Volume const> volumes, std::int3
                     ++exposed;
                     exposedMask |= 1u << i;
                 }
-                if (!neighbour || neighbour->deleted() || neighbour->detached()) continue;
-                float displacement = 0.f;
-                if (neighbour->holdTicks) displacement = 1.f;
-                else if (neighbour->regrowRemaining) {
-                    displacement = float(neighbour->regrowRemaining) / float(neighbour->regrowTotal);
-                    if (neighbour->regrowStart)
-                        displacement *= std::clamp(3.f * (neighbour->regrowTarget - neighbour->regrowStart) /
-                                                       std::max(1, int(neighbour->regrowTarget)), 0.f, 1.f);
-                }
-                if (displacement <= 0.f) continue;
-                rim = std::max(rim, displacement);
-                awayX -= float(normal.x) * displacement;
-                awayY -= float(normal.y) * displacement;
-                awayZ -= float(normal.z) * displacement;
-                ++openings;
-            }
-            // Release individual rim cells at stable, staggered phases. This
-            // avoids restoring every large billboard on the first refill tick.
-            if (openings && unit(mix(seed ^ 0x35feu)) <= rim) {
-                // A carved cell contributes nothing. The dense cell beside the
-                // opening only emits a tiny rim curl pushed back into itself,
-                // so a bullet or player-sized tunnel stays visibly open.
-                float phase = angle(seed);
-                float awayLen = std::sqrt(awayX * awayX + awayY * awayY + awayZ * awayZ);
-                if (awayLen < .05f) {
-                    awayX = std::cos(phase);
-                    awayY = .15f;
-                    awayZ = std::sin(phase);
-                    awayLen = 1.05f;
-                }
-                float inv = 1.f / awayLen;
-                bt::smoke::Vec3f offset{
-                    cell * (awayX * inv * .22f + .025f * std::cos(phase)),
-                    cell * (awayY * inv * .18f + .020f * std::sin(phase * 1.3f)),
-                    cell * (awayZ * inv * .22f + .025f * std::sin(phase * .7f)),
-                };
-                list.vortex.push_back({clampInsideCell(center, offset, cell), density, Form::Vortex, 0,
-                                       order, rim});
-                continue;
             }
 
             float heightT = std::clamp((center.y - minY) / height, 0.f, 1.f);
@@ -424,7 +616,7 @@ std::vector<Sample> sample(std::span<bt::smoke::Volume const> volumes, std::int3
         {&Candidates::base, Layer::Surface, quality == 0 ? 32u : 22u},
         {&Candidates::surface, Layer::Surface, quality == 0 ? 68u : 29u},
         {&Candidates::crown, Layer::Edge, 23u},
-        {&Candidates::vortex, Layer::Surface, 9u},
+        {&Candidates::vortex, Layer::Surface, 12u},
         {&Candidates::recovering, Layer::Surface, 8u},
         {&Candidates::interior, Layer::Interior, 26u},
     }};

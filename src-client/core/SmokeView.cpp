@@ -461,8 +461,14 @@ void tick(Level& level, Player& player, std::uint32_t session) {
     std::size_t emitted = 0, suppressed = 0, vortexEmitted = 0;
     for (std::size_t i = 0; i < samples.size(); ++i) {
         auto const& item = samples[i];
-        auto delta = item.at - eyePos;
-        if (bt::smoke::dot(delta, delta) < .36f || !shouldEmit(item, renderTick, std::uint32_t(i))) {
+        float const cameraScale = cameraCoverageScale(eyePos, item.at);
+        if (cameraScale <= 0.f) {
+            ++suppressed;
+            continue;
+        }
+        Sample emission = item;
+        emission.coverage *= cameraScale;
+        if (!shouldEmit(emission, renderTick, std::uint32_t(i))) {
             ++suppressed;
             continue;
         }

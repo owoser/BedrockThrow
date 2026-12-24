@@ -42,6 +42,13 @@ std::vector<Sample> sample(std::span<bt::smoke::Volume const> volumes, std::int3
 float emissionChance(Sample const& sample);
 bool shouldEmit(Sample const& sample, std::uint32_t tick, std::uint32_t lane);
 
+// Camera-proximate billboards stack into an opaque screen veil when the eye is
+// inside the cloud. The scale bottoms out at a small nonzero value (so a tiny
+// cloud cannot vanish completely), then ramps smoothly to full emission.
+// Multiplied into Sample::coverage by the runtime; it changes neither
+// authoritative density nor sample positions.
+float cameraCoverageScale(bt::smoke::Vec3f eye, bt::smoke::Vec3f at);
+
 inline std::uint32_t budgetForQuality(int quality, bool particlesOnly) {
     if (particlesOnly) quality = 0;
     return quality <= 0 ? 64u : quality == 1 ? 112u : 144u;

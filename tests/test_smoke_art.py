@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 import re
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -53,13 +54,22 @@ class SmokeArtTest(unittest.TestCase):
                 comp = effect["components"]
                 self.assertEqual(comp["minecraft:emitter_rate_instant"]["num_particles"], 1)
                 life = comp["minecraft:particle_lifetime_expression"]["max_lifetime"]
-                self.assertTrue(0 < life <= 0.25)
+                self.assertTrue(0 < life <= 0.22)
+                self.assertLessEqual(round(life * 20), 4)  # 12/8 tick hold/refill budget
                 if family == "vortex":
-                    self.assertLess(life, 0.2)
+                    self.assertLessEqual(life, 0.125)
+                    self.assertLessEqual(round(life * 20), 3)
                 if family != "root":
                     self.assertNotIn("minecraft:particle_motion_collision", comp)
                 color = comp["minecraft:particle_appearance_tinting"]["color"]
                 self.assertIn("1 - variable.particle_age / variable.particle_lifetime", color[3])
+                alpha = float(re.match(r"\s*([0-9.]+)", str(color[3])).group(1))
+                self.assertGreater(alpha, 0.16)
+                self.assertLessEqual(alpha, 0.44 if family == "vortex" else 0.55)
+                size_expr = comp["minecraft:particle_appearance_billboard"]["size"][0]
+                size_nums = [float(v) for v in re.findall(r"[0-9]+(?:\.[0-9]+)?", size_expr)]
+                self.assertGreaterEqual(len(size_nums), 2)
+                self.assertLessEqual(size_nums[0] + size_nums[1], 0.85 if family == "vortex" else 2.30)
                 tints.add(tuple(color[:3]))
             self.assertEqual(len(tints), 4)
 
@@ -77,6 +87,14 @@ class SmokeArtTest(unittest.TestCase):
                 r, g, b, _ = im.split()
                 self.assertEqual(r.tobytes(), g.tobytes())
                 self.assertEqual(r.tobytes(), b.tobytes())
+                pixels = [im.getpixel((x, y)) for y in range(32) for x in range(32)]
+                visible = [p for p in pixels if p[3] > 32]
+                luma = [p[0] / 255.0 for p in visible]
+                self.assertGreater(statistics.pstdev(luma), 0.06 if tex != "vortex" else 0.02)
+                outer = [p[0] / 255.0 for p in pixels if 12 <= p[3] < 64]
+                inner = [p[0] / 255.0 for p in pixels if p[3] >= 96]
+                if outer and inner:
+                    self.assertLessEqual(statistics.mean(outer), statistics.mean(inner) + 0.02)
                 if tex == "vortex":
                     # A diffuse core, no bright ring with a transparent middle.
                     self.assertGreater(alpha.getpixel((16, 16)), .65 * alpha.getextrema()[1])

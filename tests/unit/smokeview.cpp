@@ -75,6 +75,18 @@ smoke::Volume plume() {
 smokeview::SampleOptions options(int q, unsigned tick) {
     return {q, tick, smokeview::budgetForQuality(q, false), 32.f};
 }
+float recoveringPotential(smoke::World const& world, std::uint32_t id, smoke::Vec3f eye,
+                          smokeview::SampleOptions const& opts) {
+    auto const* volume = world.find(id);
+    if (!volume) return 0.f;
+    float total = 0.f;
+    for (auto const& sample : smokeview::sample(world.volumes(), 0, eye, opts)) {
+        auto const* cell = volume->findCell(smoke::toVoxel(sample.at, volume->config.cellSize));
+        if (cell && cell->regrowRemaining)
+            total += smokeview::emissionChance(sample) * sample.coverage;
+    }
+    return total;
+}
 void visualRegression() {
     using namespace smoke;
     using namespace smokeview;
@@ -126,6 +138,21 @@ void visualRegression() {
                 w.step();
             }
             assert(emitted >= 10);
+
+            // Partial wake regrowth must move from thin to full in the same
+            // direction as the authoritative density. The old inverted gain
+            // made the wake thinnest immediately before snapping back.
+            auto wake = original;
+            auto wakeChanged = wake.disturbVolume(id, {-2, 2, .25f}, {2, 2, .25f}, half, .75f, 35,
+                                                  0, 10, smoke::WakePatchBudgetPerVolume);
+            assert(wakeChanged.changed > 0);
+            auto wakeOptions = options(q, 555);
+            float const start = recoveringPotential(wake, id, eye, wakeOptions);
+            for (int n = 0; n < 5; ++n) wake.step();
+            float const middle = recoveringPotential(wake, id, eye, wakeOptions);
+            for (int n = 0; n < 4; ++n) wake.step();
+            float const late = recoveringPotential(wake, id, eye, wakeOptions);
+            assert(start > 0.f && middle > start * 1.15f && late > middle * 1.15f);
         }
 
         // No stamps in the held tunnel. Mist ramps up inside it and the rim
@@ -187,11 +214,167 @@ void visualRegression() {
             previous = faint;
         }
     }
+
+    // A real held opening displaces every dense billboard within two cells,
+    // including diagonal neighbours. Those cells may only emit small vortex
+    // fog pushed back into their own voxel.
+    auto clearanceProbe = cloud(43, 2);
+    assert(carveRay(clearanceProbe, {-2.f, .25f, .25f}, {2.f, .25f, .25f}, .5f, 12, 8) > 0);
+    std::vector<Voxel> held;
+    for (auto const& cell : clearanceProbe.cells)
+        if (cell.holdTicks) held.push_back(cell.voxel);
+    assert(!held.empty());
+    int displaced = 0;
+    for (unsigned t = 0; t < 4; ++t) {
+        for (auto const& sample :
+             smokeview::sample({&clearanceProbe, 1}, 0, {8.f, 2.f, 8.f}, options(2, 700 + t))) {
+            auto const at = toVoxel(sample.at, .5f);
+            bool nearHole = false;
+            for (auto const& hole : held) {
+                int dx = at.x - hole.x, dy = at.y - hole.y, dz = at.z - hole.z;
+                if (dx * dx + dy * dy + dz * dz <= 4) {
+                    nearHole = true;
+                    break;
+                }
+            }
+            if (!nearHole) continue;
+            assert(sample.form == Form::Vortex);
+            if (sample.coverage > 0.f) ++displaced;
+        }
+    }
+    assert(displaced > 0);
+
+    // Both the sparse and compact-grid clearance paths must push rim sprites
+    // away from the hole. Keep the opening-to-solid ratio at one so this
+    // specifically exercises the dense direct-neighbour path.
+    auto rimAnchor = [&](int childX) {
+        auto probe = cloud(45, 0);
+        probe.cells.clear();
+        Cell opening{};
+        opening.voxel = {0, 0, 0};
+        opening.holdTicks = 12;
+        opening.regrowStart = 0;
+        opening.regrowTarget = 255;
+        Cell solid{};
+        solid.voxel = {childX, 0, 0};
+        solid.density = 255;
+        solid.regrowTarget = 255;
+        probe.cells = {opening, solid};
+        rebuildIndex(probe);
+        probe.boundsDirty = true;
+        auto picks = smokeview::sample({&probe, 1}, 0, {3.f, 2.f, 3.f}, {2, 77, 64, 16.f});
+        assert(picks.size() == 1 && picks[0].form == Form::Vortex);
+        return picks[0].at.x;
+    };
+    assert(rimAnchor(1) > .75f);
+    assert(rimAnchor(-1) < -.25f);
+
+    // A weak held wake must not become a full-strength gouge. At 5% strength
+    // regrowStart is retained, so clearance weight stays below the displacement
+    // threshold and normal body sampling is preserved.
+    auto weakWake = original;
+    assert(weakWake
+               .disturbVolume(id, {-2, 2, .25f}, {2, 2, .25f}, {.3f, .9f, .3f}, .75f, 5.f, 12, 8,
+                              smoke::WakePatchBudgetPerVolume)
+               .changed > 0);
+    bool weakVortex = false;
+    for (unsigned t = 0; t < 3; ++t)
+        for (auto const& sample : smokeview::sample(weakWake.volumes(), 0, eye, options(2, 800 + t)))
+            weakVortex |= sample.form == Form::Vortex;
+    assert(!weakVortex);
+
+    // Camera-proximate attenuation is smooth, bounded away from zero, and
+    // still yields particles for a one-cell cloud at every quality tier.
+    auto const closeScale = cameraCoverageScale({0, 0, 0}, {0, 0, 0});
+    auto const midScale = cameraCoverageScale({0, 0, 0}, {1, 0, 0});
+    assert(closeScale > 0.f && closeScale < .1f);
+    assert(midScale > closeScale && midScale < 1.f);
+    assert(cameraCoverageScale({0, 0, 0}, {2, 0, 0}) == 1.f);
+    auto tiny = cloud(44, 0);
+    for (int q = 0; q <= 2; ++q) {
+        unsigned emitted = 0;
+        for (unsigned tick = 1; tick <= 200; ++tick) {
+            auto picks = smokeview::sample({&tiny, 1}, 0, {.25f, .25f, .25f}, options(q, tick));
+            for (std::size_t i = 0; i < picks.size(); ++i) {
+                Sample emission = picks[i];
+                emission.coverage *= cameraCoverageScale({.25f, .25f, .25f}, emission.at);
+                emitted += shouldEmit(emission, tick, std::uint32_t(i));
+            }
+        }
+        assert(emitted > 0);
+    }
+
+    // Distinguish a real empty cavity from a partial-density wake at the same
+    // refill timer. The residual wake stays visible and a small perturbation is
+    // not flattened into a transparent hole.
+    auto emissionOf = [&](std::uint8_t density, std::uint8_t start) {
+        auto probe = cloud(48, 0);
+        auto& cell = probe.cells.front();
+        cell.density = density;
+        cell.regrowStart = start;
+        cell.regrowTarget = 255;
+        cell.regrowRemaining = 8;
+        cell.regrowTotal = 10;
+        auto picks = smokeview::sample({&probe, 1}, 0, {3.f, 2.f, 3.f}, {2, 901, 64, 16.f});
+        float total = 0.f;
+        for (auto const& s : picks) total += emissionChance(s) * s.coverage;
+        return total;
+    };
+    float const cavity = emissionOf(26, 0);
+    float const partialStrong = emissionOf(166, 166);
+    float const partialWeak = emissionOf(242, 242);
+    assert(cavity > 0.f && partialStrong > cavity * 4.f);
+    assert(partialWeak > partialStrong * 1.5f && partialWeak > .5f);
+}
+
+void clearanceStressRegression() {
+    using namespace smoke;
+    std::vector<Volume> volumes;
+    volumes.reserve(4);
+    for (int n = 0; n < 4; ++n) {
+        Volume v;
+        v.id = std::uint32_t(60 + n);
+        v.revision = 1;
+        v.dimension = 0;
+        v.config.cellSize = .5f;
+        v.config.radius = 4.f;
+        v.config.height = 4.f;
+        v.config.maxCells = 4096;
+        v.config.durationTicks = 400;
+        v.config.spreadTicks = 0;
+        v.config.fadeTicks = 60;
+        int ox = (n % 2) * 18, oy = (n / 2) * 18;
+        v.cells.reserve(4096);
+        for (int x = 0; x < 16; ++x)
+            for (int y = 0; y < 16; ++y)
+                for (int z = 0; z < 16; ++z) {
+                    Cell cell{};
+                    cell.voxel = {ox + x, oy + y, z};
+                    cell.density = 255;
+                    cell.regrowTarget = 255;
+                    if (((x * 7 + y * 5 + z * 3) & 1) == 0) {
+                        cell.regrowTotal = 10;
+                        cell.regrowRemaining = 5;
+                        cell.regrowStart = 166;
+                        cell.density = 211;
+                    }
+                    v.cells.push_back(cell);
+                }
+        rebuildIndex(v);
+        volumes.push_back(std::move(v));
+    }
+    for (unsigned tick = 1; tick <= 12; ++tick) {
+        smokeview::SampleOptions opts{2, tick, 144, 56.f};
+        auto samples = smokeview::sample(volumes, 0, {26.f, 26.f, 34.f}, opts);
+        assert(!samples.empty() && samples.size() <= opts.budget);
+        for (auto& volume : volumes) step(volume, 1);
+    }
 }
 } // namespace
 
 int main() {
     visualRegression();
+    clearanceStressRegression();
     static_assert(smoke::SnapshotPacketBytes <= 4096);
     static_assert(smoke::MaxSnapshotChunks >= (smoke::DefaultMaxCells + smoke::SnapshotChunkCells - 1) /
                                                    smoke::SnapshotChunkCells);
@@ -482,9 +665,3 @@ int main() {
 
     std::puts("PASS: smokeview shared DDA units, effective carve holes, layers, tint flags, timeout resync, quality and budgets");
 }
-
-
-
-
-
-
