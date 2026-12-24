@@ -20,6 +20,18 @@ struct Status {
     std::size_t volumes = 0;
     std::size_t cells = 0;
     std::size_t samples = 0;
+    // Read-only render feedback for local diagnosis. Patch counters prove that
+    // authoritative wake/carve deltas reached this client, while low-density
+    // and rim-curl counters show how those patches reached the visual layer.
+    std::size_t emittedSamples = 0;
+    std::size_t suppressedSamples = 0;
+    std::size_t lowDensityCells = 0;
+    std::size_t disturbedCells = 0;
+    std::size_t vortexSamples = 0;
+    std::size_t receivedPatchCells = 0;
+    std::size_t appliedPatchCells = 0;
+    std::uint64_t totalPatchCells = 0;
+    std::uint8_t minEffectiveDensity = 0;
 };
 
 // Required integration surface. tick() consumes the shared bt::smoke::Replica,
@@ -32,4 +44,3 @@ void prefs(int quality, bool particlesOnly);
 void rules(bool hideNames, float nameplateThickness);
 Status status();
 } // namespace bt::smokeview
-

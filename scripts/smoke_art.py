@@ -34,107 +34,123 @@ def smooth(edge0, edge1, x):
 
 
 def border_fade(x, y):
-    return smooth(0.04, 0.20, 1.0 - max(abs(x), abs(y)))
+    return smooth(0.025, 0.105, 1.0 - max(abs(x), abs(y)))
 
 
-def neutral_rgb(body, value=0.0):
-    level = int(222.0 + 33.0 * clamp01(0.55 * body + value))
-    level = max(0, min(255, level))
-    return level, level, level
+def shade_rgb(rgb, factor):
+    return tuple(clamp01(channel * factor) for channel in rgb)
 
 
-def write_rgba(image, x, y, body, alpha_scale):
-    if body <= 0.015:
+def write_rgba(image, x, y, body, shade, alpha_scale):
+    if x in (0, SIZE - 1) or y in (0, SIZE - 1) or body <= 0.015:
         return
     alpha = int(255.0 * clamp01(body * alpha_scale))
     if alpha <= 2:
         return
-    rgb = neutral_rgb(body, hash01(x, y, 37) * 0.12 - 0.06)
-    image.putpixel((x, y), (*rgb, alpha))
+    grain = 0.035 * (hash01(x, y, 37) - 0.5)
+    grey = int(round(255.0 * clamp01(0.30 + 0.72 * shade + grain)))
+    image.putpixel((x, y), (grey, grey, grey, alpha))
 
 
 def volume_texture():
-    # Soft multi-lobed body puff. Neutral greyscale RGB lets Bedrock's tint
-    # component produce pack colors without baking a colored halo.
+    # One coherent, lumpy puff rather than a bouquet of separate dots. The
+    # silhouette bulges asymmetrically and folds into shadow toward its base.
     image = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
-    lobes = (
-        (-0.31, 0.07, 0.43, 0.40, 0.50),
-        (0.25, -0.18, 0.42, 0.43, 0.47),
-        (0.12, 0.28, 0.42, 0.39, 0.46),
-        (-0.10, -0.35, 0.37, 0.31, 0.36),
-    )
     for y in range(SIZE):
         for x in range(SIZE):
             u = (x + 0.5 - SIZE / 2) / (SIZE / 2)
-            v = (y + 0.5 - SIZE / 2) / (SIZE / 2)
-            wx = u + 0.075 * math.sin(v * 4.7 + 0.4)
-            wy = v + 0.070 * math.cos(u * 5.1 - 0.3)
-            angle = math.atan2(wy, wx)
-            edge = 0.82 + 0.075 * math.sin(3 * angle + 0.7) + 0.045 * math.sin(5 * angle - 0.4)
-            body = 1.0 - math.hypot(wx, wy) / edge
-            for cx, cy, rx, ry, weight in lobes:
-                lobe = weight * (1.0 - ((wx - cx) / rx) ** 2 - ((wy - cy) / ry) ** 2)
-                body = max(body, lobe)
-            grain = 0.085 * (hash01(x, y, 71) - 0.5) + 0.035 * math.sin(wx * 8.0 + wy * 5.0)
-            body = smooth(0.04, 0.72, body + grain) * border_fade(u, v)
-            write_rgba(image, x, y, body, 0.76)
+            v = -(y + 0.5 - SIZE / 2) / (SIZE / 2)
+            wx = u * 1.03 + 0.035 * math.sin(v * 5.0 + 0.4)
+            wy = v * 1.05 + 0.032 * math.cos(u * 4.7 - 0.3)
+            theta = math.atan2(wy, wx)
+            radius = math.hypot(wx, wy)
+            edge = 0.76 + 0.115 * math.sin(3.0 * theta + 0.55) + 0.065 * math.sin(5.0 * theta - 1.0)
+            edge += 0.050 * math.sin(2.0 * theta + wy * 2.1) + 0.025 * math.sin(7.0 * theta + wx)
+            bulge = 0.17 * math.exp(-((wx + 0.27) ** 2 / 0.085 + (wy - 0.30) ** 2 / 0.075))
+            bulge += 0.14 * math.exp(-((wx - 0.30) ** 2 / 0.080 + (wy + 0.05) ** 2 / 0.085))
+            body = 1.0 - radius / max(0.20, edge) + bulge
+            body = smooth(0.015, 0.60, body + 0.045 * (hash01(x, y, 71) - 0.5))
+            body *= border_fade(u, v)
+            # Low-contrast interior lighting keeps overlapping puffs from
+            # reading as separate bright dots.
+            light = 0.64 + 0.15 * (-wx * 0.55 + wy * 0.76)
+            light += 0.045 * math.sin(wx * 5.3 + wy * 3.8) - 0.055 * max(0.0, 0.5 - 0.5 * wy) ** 1.6
+            write_rgba(image, x, y, body, clamp01(light), 0.76)
     return image
 
 
 def crown_texture():
-    # Ragged upward billows with visible valleys so the upper layer breaks into
-    # clusters instead of producing a flat cap.
+    # Tall asymmetric cumulus with connected bases and several clear upper
+    # lobes. Shading is global (sun from upper-left) instead of per-lobe spots.
     image = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
     lobes = (
-        (0.00, -0.33, 0.68, 0.32, 0.56),
-        (-0.38, -0.02, 0.36, 0.40, 0.52),
-        (-0.08, 0.25, 0.34, 0.42, 0.58),
-        (0.24, 0.11, 0.34, 0.40, 0.54),
-        (0.43, -0.16, 0.30, 0.32, 0.46),
-        (0.00, -0.06, 0.58, 0.41, 0.56),
+        (-0.31, 0.18, 0.35, 0.42, 0.96),
+        (0.01, 0.34, 0.39, 0.39, 1.00),
+        (0.32, 0.19, 0.36, 0.43, 0.98),
+        (-0.04, -0.18, 0.58, 0.44, 1.00),
     )
     for y in range(SIZE):
         for x in range(SIZE):
             u = (x + 0.5 - SIZE / 2) / (SIZE / 2)
             v = -(y + 0.5 - SIZE / 2) / (SIZE / 2)
-            wx = u + 0.055 * math.sin(v * 5.2 + 1.1)
-            wy = v + 0.050 * math.cos(u * 5.6 - 0.7)
-            field = -1.0
+            wx = u + 0.035 * math.sin(v * 5.2 + 0.8)
+            wy = v + 0.030 * math.cos(u * 5.5 - 0.4)
+            coverage = 0.0
             for cx, cy, rx, ry, weight in lobes:
-                d = ((wx - cx) / rx) ** 2 + ((wy - cy) / ry) ** 2
-                field = max(field, weight * (1.0 - d))
-            # The lower centre lobe keeps the billows connected while the
-            # upper silhouette remains split into distinct crowns.
-            grain = 0.08 * (hash01(x, y, 131) - 0.5) + 0.04 * math.sin(wx * 9.0 - wy * 4.0)
-            body = smooth(0.08, 0.76, field + grain) * border_fade(u, -v)
-            write_rgba(image, x, y, body, 0.74)
+                dx = (wx - cx) / rx
+                dy = (wy - cy) / ry
+                coverage = max(coverage, weight * (1.0 - dx * dx - dy * dy))
+            coverage += 0.07 * math.exp(-((wx + 0.08) ** 2 / 0.12 + (wy + 0.22) ** 2 / 0.11))
+            body = smooth(0.005, 0.62, coverage + 0.035 * (hash01(x, y, 131) - 0.5))
+            body *= border_fade(u, v)
+            light = 0.62 + 0.25 * (-wx * 0.50 + wy * 0.82)
+            light += 0.055 * math.sin(wx * 7.0 - wy * 3.2)
+            # Two soft saddles separate the billows without creating petals.
+            light -= 0.10 * math.exp(-((wx + 0.15) / 0.075) ** 2 - ((wy - 0.20) / 0.30) ** 2)
+            light -= 0.09 * math.exp(-((wx - 0.16) / 0.075) ** 2 - ((wy - 0.18) / 0.28) ** 2)
+            light -= 0.13 * max(0.0, 0.5 - 0.5 * wy) ** 1.7
+            write_rgba(image, x, y, body, clamp01(light), 0.74)
     return image
 
 
 def wisp_texture():
-    # Vertical S-curled wisp used for interior parallax instead of another
-    # round blob. The ends taper to transparent and every border pixel is clear.
+    # Curled strand for core parallax and thin recovery smoke. The central
+    # ridge is bright and the edges roll off to transparent.
     image = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
-    curls = (
-        (-0.15, -0.46, 0.25, 0.24, 0.35),
-        (0.04, -0.18, 0.29, 0.30, 0.44),
-        (0.20, 0.14, 0.26, 0.29, 0.42),
-        (0.07, 0.45, 0.23, 0.25, 0.34),
-    )
     for y in range(SIZE):
         for x in range(SIZE):
             u = (x + 0.5 - SIZE / 2) / (SIZE / 2)
             v = -(y + 0.5 - SIZE / 2) / (SIZE / 2)
-            centerline = 0.15 * math.sin(v * 3.4 + 0.4) + 0.055 * math.sin(v * 6.2)
-            width = 0.25 * (0.62 + 0.38 * math.cos(v * 2.4 + 0.2))
-            body = 1.0 - abs(u - centerline) / max(0.08, width)
-            body -= 0.18 * abs(v) ** 1.4
-            for cx, cy, rx, ry, weight in curls:
-                lobe = weight * (1.0 - ((u - cx) / rx) ** 2 - ((v - cy) / ry) ** 2)
-                body = max(body, lobe)
-            grain = 0.075 * (hash01(x, y, 173) - 0.5) + 0.03 * math.sin((u + v) * 16.0)
-            body = smooth(0.05, 0.70, body + grain) * border_fade(u, v)
-            write_rgba(image, x, y, body, 0.68)
+            centerline = 0.16 * math.sin(v * 3.4 + 0.4) + 0.055 * math.sin(v * 6.2)
+            width = 0.24 * (0.60 + 0.40 * math.cos(v * 2.4 + 0.2))
+            ridge = 1.0 - abs(u - centerline) / max(0.07, width)
+            body = ridge - 0.16 * abs(v) ** 1.4
+            shade = clamp01(0.34 + 0.62 * max(0.0, ridge) + 0.08 * math.sin(v * 5.0))
+            grain = 0.055 * (hash01(x, y, 173) - 0.5)
+            body = smooth(0.04, 0.74, body + grain) * border_fade(u, v)
+            write_rgba(image, x, y, body, shade, 0.60)
+    return image
+
+
+def vortex_texture():
+    # Short torn crescent thrown off the rim of a newly opened or regrowing
+    # hole. It gives edge displacement without filling the opening.
+    image = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
+    for y in range(SIZE):
+        for x in range(SIZE):
+            u = (x + 0.5 - SIZE / 2) / (SIZE / 2)
+            v = -(y + 0.5 - SIZE / 2) / (SIZE / 2)
+            angle = math.atan2(v, u)
+            radius = math.hypot(u * 0.94, v * 1.04)
+            ring = 1.0 - abs(radius - (0.38 + 0.045 * math.sin(2.0 * angle + 0.6))) / 0.15
+            opening = smooth(-0.25, 0.80, math.cos(angle + 0.45))
+            tail_center = 0.16 + 0.12 * math.sin(v * 4.1 + 0.8)
+            tail = 1.0 - abs(u - tail_center) / 0.12 - 0.24 * abs(v)
+            body = max(ring * (0.18 + 0.82 * opening), tail * 0.58)
+            shade = clamp01(0.38 + 0.48 * max(0.0, ring) + 0.20 * (0.5 + 0.5 * math.sin(angle * 2.0)))
+            grain = 0.05 * (hash01(x, y, 211) - 0.5)
+            body = smooth(0.055, 0.66, body + grain) * border_fade(u, v)
+            write_rgba(image, x, y, body, shade, 0.64)
     return image
 
 
@@ -221,28 +237,47 @@ def particle(name, texture, rgb, lifetime, alpha_expr, size_from, size_to, speed
     }
 
 
-fade = "(math.min(1, variable.particle_age * 6) * math.min(1, (1 - variable.particle_age / variable.particle_lifetime) * 2.2))"
+fade = "(math.min(1, variable.particle_age * 12) * math.min(1, (1 - variable.particle_age / variable.particle_lifetime) * 3))"
 
 
 def definitions():
     out = {}
     for color, rgb in TINTS.items():
-        # Dense near-ground and body puffs. The short lifetime keeps the active
-        # particle population bounded while overlapping ticks form a volume.
+        # Main body: soft overlapping puffs form one continuous cloud mass.
         out[f"smoke_cloud_{color}"] = particle(
-            f"smoke_cloud_{color}", "bt_smoke_volume", rgb, 0.90, 0.42,
-            0.66, 1.08, 0.16, 0.24, 0.18, 24, True,
+            f"smoke_cloud_{color}", "bt_smoke_volume", rgb, 0.46, 0.42,
+            1.55, 2.75, 0.08, 0.12, 0.40, 24, False,
         )
-        # Interior parallax wisps. Used when the camera is close to or inside
-        # smoke, keeping depth visible without adding an opaque screen layer.
+        # Ground-hugging root puffs: darker than the sunlit crown.
+        out[f"smoke_root_{color}"] = particle(
+            f"smoke_root_{color}", "bt_smoke_volume", shade_rgb(rgb, 0.81), 0.48, 0.45,
+            1.65, 2.65, 0.03, 0.05, 0.46, 16, True,
+        )
+        # Dense interior billows add depth without repeated bright spots.
         out[f"smoke_inner_{color}"] = particle(
-            f"smoke_inner_{color}", "bt_smoke_wisp", rgb, 0.68, 0.23,
-            0.50, 0.80, 0.06, 0.12, 0.30, 16, False,
+            f"smoke_inner_{color}", "bt_smoke_volume", shade_rgb(rgb, 0.84), 0.40, 0.31,
+            1.40, 2.45, 0.05, 0.08, 0.34, 18, False,
         )
-        # Raised crown clusters that billow upward and break the flat top line.
+        # Sparse curls give interior parallax without covering the mass.
+        out[f"smoke_wisp_{color}"] = particle(
+            f"smoke_wisp_{color}", "bt_smoke_wisp", shade_rgb(rgb, 0.82), 0.30, 0.16,
+            0.48, 0.88, 0.04, 0.07, 0.38, 20, False,
+        )
+        # Asymmetric crown clusters stay restrained so the top reads as
+        # billows rather than a row of bright balls.
         out[f"smoke_edge_{color}"] = particle(
-            f"smoke_edge_{color}", "bt_smoke_crown", rgb, 1.12, 0.48,
-            0.48, 0.94, 0.24, 0.34, 0.08, 38, True,
+            f"smoke_edge_{color}", "bt_smoke_crown", shade_rgb(rgb, 1.04), 0.50, 0.34,
+            1.60, 2.75, 0.10, 0.12, 0.26, 10, False,
+        )
+        # Partial-density and wake-recovery puffs remain legible as mist.
+        out[f"smoke_thin_{color}"] = particle(
+            f"smoke_thin_{color}", "bt_smoke_volume", shade_rgb(rgb, 0.96), 0.44, 0.39,
+            1.40, 2.45, 0.04, 0.06, 0.40, 18, False,
+        )
+        # Short-lived rim curls stay well inside the 0.6 s carve hold.
+        out[f"smoke_vortex_{color}"] = particle(
+            f"smoke_vortex_{color}", "bt_smoke_vortex", shade_rgb(rgb, 1.04), 0.21, 0.48,
+            0.42, 0.86, 0.04, 0.05, 0.38, 42, False,
         )
     return out
 
@@ -260,6 +295,7 @@ def build(root=ROOT):
         "bt_smoke_volume.png": volume_texture(),
         "bt_smoke_crown.png": crown_texture(),
         "bt_smoke_wisp.png": wisp_texture(),
+        "bt_smoke_vortex.png": vortex_texture(),
     }
     for name, image in textures.items():
         validate_texture(image, name)

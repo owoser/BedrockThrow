@@ -5,6 +5,7 @@
 #include "protocol/Smoke.h"
 #include "state/SmokeReplica.h"
 #include "ll/api/memory/Hook.h"
+#include "ll/api/mod/NativeMod.h"
 #include "ll/api/service/TargetedBedrock.h"
 #include "mc/client/game/ClientInstance.h"
 #include "mc/client/player/LocalPlayer.h"
@@ -21,6 +22,7 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <cstdlib>
 #include <deque>
 #include <mutex>
 #include <string>
@@ -59,7 +61,10 @@ std::uint32_t activeSession = 0;
 std::int32_t activeDimension = -1;
 std::uint32_t tickCounter = 0;
 std::uint32_t nextFullResync = 0;
-std::size_t lastSamples = 0;
+std::size_t lastSamples = 0, lastEmitted = 0, lastSuppressed = 0, lastLowDensityCells = 0, lastVortex = 0;
+std::size_t lastDisturbedCells = 0, lastReceivedPatchCells = 0, lastAppliedPatchCells = 0;
+std::uint64_t lastTotalPatchCells = 0;
+std::uint8_t lastMinDensity = 0;
 bool hookInstalled = false;
 bool overflowed = false;
 std::uint32_t nextRequestId = 1;
@@ -128,16 +133,24 @@ struct RemoveHandler final
     }
 };
 
-char const* effectName(Layer layer, std::uint8_t tint) {
-    static constexpr char const* names[3][4] = {
+char const* effectName(Form form, std::uint8_t tint) {
+    static constexpr char const* names[7][4] = {
         {"bedrock_throw:smoke_cloud_white", "bedrock_throw:smoke_cloud_red",
          "bedrock_throw:smoke_cloud_green", "bedrock_throw:smoke_cloud_purple"},
-        {"bedrock_throw:smoke_inner_white", "bedrock_throw:smoke_inner_red",
-         "bedrock_throw:smoke_inner_green", "bedrock_throw:smoke_inner_purple"},
+        {"bedrock_throw:smoke_root_white", "bedrock_throw:smoke_root_red",
+         "bedrock_throw:smoke_root_green", "bedrock_throw:smoke_root_purple"},
         {"bedrock_throw:smoke_edge_white", "bedrock_throw:smoke_edge_red",
          "bedrock_throw:smoke_edge_green", "bedrock_throw:smoke_edge_purple"},
+        {"bedrock_throw:smoke_inner_white", "bedrock_throw:smoke_inner_red",
+         "bedrock_throw:smoke_inner_green", "bedrock_throw:smoke_inner_purple"},
+        {"bedrock_throw:smoke_wisp_white", "bedrock_throw:smoke_wisp_red",
+         "bedrock_throw:smoke_wisp_green", "bedrock_throw:smoke_wisp_purple"},
+        {"bedrock_throw:smoke_thin_white", "bedrock_throw:smoke_thin_red",
+         "bedrock_throw:smoke_thin_green", "bedrock_throw:smoke_thin_purple"},
+        {"bedrock_throw:smoke_vortex_white", "bedrock_throw:smoke_vortex_red",
+         "bedrock_throw:smoke_vortex_green", "bedrock_throw:smoke_vortex_purple"},
     };
-    return names[std::clamp(int(layer), 0, 2)][tint & 3u];
+    return names[std::clamp(int(form), 0, 6)][tint & 3u];
 }
 
 void queueResync(std::vector<OutgoingRequest>& requests, std::uint32_t session, std::int32_t dimension,
@@ -155,7 +168,7 @@ void queueResync(std::vector<OutgoingRequest>& requests, std::uint32_t session, 
 }
 
 void applyInbox(std::uint32_t session, std::int32_t dimension, std::uint32_t now,
-                std::vector<OutgoingRequest>& requests) {
+                std::vector<OutgoingRequest>& requests, std::size_t& appliedPatchCells) {
     if (overflowed) {
         overflowed = false;
         inbox.clear();
@@ -194,6 +207,7 @@ void applyInbox(std::uint32_t session, std::int32_t dimension, std::uint32_t now
         if (result == bt::smoke::ApplyResult::Gap || result == bt::smoke::ApplyResult::Invalid) {
             queueResync(requests, session, dimension, volumeId, known, volumeId ? 0 : bt::smoke::RequestAll, now);
         } else if (result == bt::smoke::ApplyResult::Applied) {
+            if (packet.kind == Incoming::Kind::Delta) appliedPatchCells += packet.delta.cellCount;
             if (packet.kind == Incoming::Kind::Remove && !packet.remove.volumeId) nextResync.clear();
             else if (volumeId) nextResync.erase(volumeId);
         }
@@ -317,7 +331,10 @@ void clear() {
     activeDimension = -1;
     tickCounter = 0;
     nextFullResync = 0;
-    lastSamples = 0;
+    lastSamples = lastEmitted = lastSuppressed = lastLowDensityCells = lastVortex = 0;
+    lastDisturbedCells = lastReceivedPatchCells = lastAppliedPatchCells = 0;
+    lastTotalPatchCells = 0;
+    lastMinDensity = 0;
     overflowed = false;
     nextResync.clear();
 }
@@ -346,6 +363,11 @@ void tick(Level& level, Player& player, std::uint32_t session) {
     std::vector<Sample> samples;
     std::vector<OutgoingRequest> requests;
     bool active = false;
+    std::uint32_t renderTick = 0;
+    std::size_t lowDensityCells = 0, disturbedCells = 0, vortexSamples = 0;
+    std::size_t receivedPatchCells = 0, appliedPatchCells = 0;
+    std::uint64_t totalPatchCells = 0;
+    std::uint8_t minimum = 0;
     {
         std::lock_guard lock(guard);
         bool fresh = false;
@@ -358,10 +380,16 @@ void tick(Level& level, Player& player, std::uint32_t session) {
             tickCounter = 0;
             nextFullResync = 0;
             overflowed = false;
+            lastTotalPatchCells = 0;
+            lastReceivedPatchCells = lastAppliedPatchCells = 0;
             fresh = true;
         }
         auto now = ++tickCounter;
-        applyInbox(session, dimension, now, requests);
+        for (auto const& packet : inbox)
+            if (packet.kind == Incoming::Kind::Delta && packet.delta.session == session &&
+                packet.delta.dimension == dimension)
+                receivedPatchCells += packet.delta.cellCount;
+        applyInbox(session, dimension, now, requests, appliedPatchCells);
         replica.step(1);
         if (replica.takeResync()) queueResync(requests, session, dimension, 0, 0, bt::smoke::RequestAll, now);
         // No-delta static volumes would otherwise be invisible after the
@@ -369,6 +397,7 @@ void tick(Level& level, Player& player, std::uint32_t session) {
         // early snapshot queue was empty or incomplete.
         if (fresh) queueResync(requests, session, dimension, 0, 0, bt::smoke::RequestAll, now);
         active = replica.active();
+        renderTick = now;
         if (active) {
             int quality = qualityPref.load(std::memory_order_relaxed);
             bool particlesOnly = particlesOnlyPref.load(std::memory_order_relaxed);
@@ -379,20 +408,67 @@ void tick(Level& level, Player& player, std::uint32_t session) {
             options.viewDistance = quality == 0 ? 32.f : quality == 1 ? 42.f : 56.f;
             samples = sample(replica.volumes(), dimension, eyePos, options);
             lastSamples = samples.size();
+            minimum = 255;
+            for (auto const& volume : replica.volumes()) {
+                if (volume.dimension != dimension || !volume.active()) continue;
+                for (auto const& cell : volume.cells) {
+                    if (cell.deleted()) continue;
+                    auto density = bt::smoke::effectiveDensity(volume, cell);
+                    minimum = std::min(minimum, density);
+                    if (density < 176) ++lowDensityCells;
+                    if (cell.holdTicks || cell.regrowRemaining || cell.detached()) ++disturbedCells;
+                }
+            }
+            for (auto const& item : samples)
+                if (item.form == Form::Vortex) ++vortexSamples;
+            lastLowDensityCells = lowDensityCells;
+            lastDisturbedCells = disturbedCells;
+            lastVortex = vortexSamples;
+            lastMinDensity = minimum;
         } else {
             targets.clear();
-            lastSamples = 0;
+            lastSamples = lastEmitted = lastSuppressed = lastLowDensityCells = lastVortex = 0;
+            lastDisturbedCells = 0;
+            lastMinDensity = 0;
+            lowDensityCells = disturbedCells = vortexSamples = 0;
         }
+        lastReceivedPatchCells = receivedPatchCells;
+        lastAppliedPatchCells = appliedPatchCells;
+        lastTotalPatchCells += receivedPatchCells;
+        totalPatchCells = lastTotalPatchCells;
     }
     for (auto const& request : requests) sendRequest(request);
     if (!active) return;
     auto& world = static_cast<ILevel&>(level);
-    for (auto const& sample : samples) {
-        auto delta = sample.at - eyePos;
-        if (bt::smoke::dot(delta, delta) < .36f) continue; // local wisps never become a screen wash
-        std::uint8_t tint = sample.tint & 3u;
-        world.addParticleEffect(HashedString(effectName(sample.layer, tint)),
-                                Vec3{sample.at.x, sample.at.y, sample.at.z});
+    std::size_t emitted = 0, suppressed = 0;
+    for (std::size_t i = 0; i < samples.size(); ++i) {
+        auto const& item = samples[i];
+        auto delta = item.at - eyePos;
+        if (bt::smoke::dot(delta, delta) < .36f || !shouldEmit(item, renderTick, std::uint32_t(i))) {
+            ++suppressed;
+            continue;
+        }
+        std::uint8_t tint = item.tint & 3u;
+        world.addParticleEffect(HashedString(effectName(item.form, tint)),
+                                Vec3{item.at.x, item.at.y, item.at.z});
+        ++emitted;
+    }
+    {
+        std::lock_guard lock(guard);
+        lastEmitted = emitted;
+        lastSuppressed = suppressed;
+    }
+    static bool debugEnabled = [] {
+        char const* value = std::getenv("BT_SMOKE_DEBUG");
+        return value && *value && *value != '0';
+    }();
+    if (debugEnabled && renderTick % 10 == 0 &&
+        (vortexSamples || lowDensityCells || disturbedCells || receivedPatchCells || suppressed)) {
+        ll::mod::NativeMod::current()->getLogger().info(
+            "BT smoke visual tick={} samples={} emitted={} suppressed={} vortex={} lowCells={} disturbed={} "
+            "patchesIn={} patchesApplied={} totalPatches={} minDensity={}",
+            renderTick, samples.size(), emitted, suppressed, vortexSamples, lowDensityCells, disturbedCells,
+            receivedPatchCells, appliedPatchCells, totalPatchCells, int(minimum));
     }
     if (hideNamesPref.load(std::memory_order_relaxed)) refreshTargets(level, player, dimension);
     else {
@@ -416,12 +492,15 @@ Status status() {
     result.cells = 0;
     for (auto const& volume : replica.volumes()) result.cells += volume.cells.size();
     result.samples = lastSamples;
+    result.emittedSamples = lastEmitted;
+    result.suppressedSamples = lastSuppressed;
+    result.lowDensityCells = lastLowDensityCells;
+    result.disturbedCells = lastDisturbedCells;
+    result.vortexSamples = lastVortex;
+    result.receivedPatchCells = lastReceivedPatchCells;
+    result.appliedPatchCells = lastAppliedPatchCells;
+    result.totalPatchCells = lastTotalPatchCells;
+    result.minEffectiveDensity = lastMinDensity;
     return result;
 }
 } // namespace bt::smokeview
-
-
-
-
-
-
