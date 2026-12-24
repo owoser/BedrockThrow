@@ -654,16 +654,45 @@ bool volumeRule(std::uint32_t volumeId, VolumeRule& out) {
     return true;
 }
 
+SegmentInfluence segmentInfluence(int dim, Vec3 const& from, Vec3 const& to) {
+    SegmentInfluence result;
+    std::lock_guard lock(state().guard);
+    auto const& s = state();
+    std::vector<Volume const*> all;
+    all.reserve(s.world.volumes().size());
+    for (auto const& volume : s.world.volumes()) {
+        if (volume.dimension != dim || !volume.active()) continue;
+        all.push_back(&volume);
+        Volume const* single = &volume;
+        float const t = ::bt::smoke::thickness(std::span<Volume const* const>(&single, 1), toVec(from), toVec(to));
+        if (!(t > 0.f)) continue;
+        auto meta = s.meta.find(volume.id);
+        if (meta == s.meta.end()) continue;
+        SmokeInfluence item;
+        item.volumeId = volume.id;
+        item.revision = volume.revision;
+        item.thickness = t;
+        item.rules = meta->second.item.rules;
+        item.aiCover = meta->second.cover;
+        item.occlusionMilli = volume.occlusionMilli;
+        item.hideNames = volume.hideNames;
+        result.volumes.push_back(std::move(item));
+    }
+    result.thickness = ::bt::smoke::thickness(all, toVec(from), toVec(to));
+    std::sort(result.volumes.begin(), result.volumes.end(), [](auto const& a, auto const& b) {
+        if (a.thickness != b.thickness) return a.thickness > b.thickness;
+        return a.volumeId < b.volumeId;
+    });
+    if (!result.volumes.empty()) result.primaryVolumeId = result.volumes.front().volumeId;
+    return result;
+}
+
 float thickness(int dim, Vec3 const& from, Vec3 const& to) {
     std::lock_guard lock(state().guard);
     std::vector<Volume const*> list;
     list.reserve(state().world.volumes().size());
-    for (auto const& volume : state().world.volumes()) {
-        if (volume.dimension != dim || !volume.active()) continue;
-        auto it = state().meta.find(volume.id);
-        if (it != state().meta.end() && !it->second.cover) continue;
-        list.push_back(&volume);
-    }
+    for (auto const& volume : state().world.volumes())
+        if (volume.dimension == dim && volume.active()) list.push_back(&volume);
     return bt::smoke::thickness(list, toVec(from), toVec(to));
 }
 

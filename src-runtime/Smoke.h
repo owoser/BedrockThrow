@@ -25,8 +25,24 @@ struct VolumeRule {
     bool hideNames = true;
 };
 
+struct SmokeInfluence {
+    std::uint32_t volumeId = 0, revision = 0;
+    float thickness = 0.f;
+    Rules rules{};
+    bool aiCover = true;
+    std::uint16_t occlusionMilli = 1000;
+    bool hideNames = true;
+};
+
+struct SegmentInfluence {
+    float thickness = 0.f;
+    std::uint32_t primaryVolumeId = 0;
+    std::vector<SmokeInfluence> volumes;
+};
+
 std::vector<VolumeRule> volumeRules(int dimension);
 bool volumeRule(std::uint32_t volumeId, VolumeRule& out);
+SegmentInfluence segmentInfluence(int dimension, Vec3 const& from, Vec3 const& to);
 void bind(Level&, Dimension&);
 void trigger(Level&, Dimension&, Vec3 const&, effects::Payload const&, std::uint32_t durationTicks,
              ActorUniqueID model);
