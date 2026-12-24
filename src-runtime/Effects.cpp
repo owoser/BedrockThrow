@@ -908,6 +908,7 @@ void trigger(Level& level, Dimension& dim, Payload const& item, Vec3 const& pos,
     auto& r = item.rules;
     int id = int(dim.getDimensionId());
     bt::smoke::bind(level, dim);
+    bt::perception::configure(panel::rulesFor(ids[Smoke]));
     if (item.debug && r[rule::range]) {
         float rad = r[radius];
         if (component(item, "flash", defaultFlash(item.def.kind)).enabled) rad = r[flashRadius];
@@ -948,7 +949,7 @@ void moveSmoke(ActorUniqueID model, Vec3 const& pos) { bt::smoke::moveCarrier(mo
 void tick(Level& level, Tick now) {
     bt::smoke::tick(level, static_cast<std::uint64_t>(now));
     bt::flash::tick(level, now);
-    bt::perception::configure(panel::current());
+    bt::perception::configure(panel::rulesFor(ids[Smoke]));
     bt::perception::tick(level, static_cast<std::uint64_t>(now));
 
     for (auto& area : areas) {
