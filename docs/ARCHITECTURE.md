@@ -65,9 +65,20 @@ packs/<id>/ ──tools/btpack──► behavior_pack + resource_pack + registry
 权威端读取 `pack::authority()`，客户端的物品页与动作读取 `pack::view()`，本机包管理页始终使用本机内置服的 `pack::authority()` 与本机启停记录。两者都返回 `std::shared_ptr<Catalog const>`，未加载时返回非空的空目录。
 
 - 服务端启动或客户端内置服通过 `pack::activate()`/`pack::prepare()` 获得权威目录，并保留最近一次完整有效结果。
-- 注册表通过 `Settings` 发送有界编码快照；客户端在会话校验通过后调用 `pack::receive(data)` 原子替换视图，再交给 UI 更新。
+- 注册表通过 `Settings` 发送有界编码快照；客户端只在活跃会话与实际来源校验通过后调用 `pack::receive(data)`。返回 `Published`、`Stale`、`Invalid` 或 `Incomplete`，只有 `Published` 才原子替换 `view` 并更新规则、权限与面板；同会话较低 `registryRevision` 不覆盖当前视图，新会话激活时先清空旧视图。
+- `Settings` 早于会话激活到达时不写入目录；会话激活后客户端通过 `Change Refresh` 自动重试拉取（约 500ms 起、约 2s 间隔、最多 8 次）。
 - 每个动作在 `Begin`/`Arm` 时保存物品定义与有效规则快照。规则更改只影响后续动作，正在飞行或生效的对象保持开始时的规则。
-- 客户端退出世界调用 `pack::clearView()`，避免下一个世界复用上一个存档的目录。
+- 客户端退出世界和切换会话时清空视图与临时目录同步状态，避免下一个世界复用上一个存档的目录。
+
+### 握手与会话
+
+`Hello` 当前固定 12 字节，字节 2 为 `ProtocolGeneration=2`，操作码为 Greeting(`0`)、Ack(`1`)、Confirm(`2`)，`serial` 与 `requestId` 各为 32 位小端。`PacketVersion=1` 是 `PacketBase` 结构版本，不能替代应用层代际。0.4.0 开发版旧 gen=1 包（8 字节）与当前 gen=2 包共用 `/0.4.0` 通道名但不能混搭，双端必须来自同一构建。
+
+- 客户端在每次开始加入时生成非零 `requestId` 并推进 generation。服务端为每个连接分配非零挑战号并发送 Greeting；客户端用 Ack 回传挑战号和当前请求号，等待期间每 500ms 重试。
+- 服务端首次收到同来源、同挑战和有效请求号的 Ack 后建立 ready 连接，并由挑战号与请求号派生一个不与其它 ready 连接重复的绑定会话号。Confirm 的 `serial` 是该绑定会话号，不是挑战号；重新发送 Confirm 不会更换已绑定会话。
+- 客户端只接受当前 join 且确认窗口非空的 Confirm，并把实际收到 Confirm 的网络来源与该会话号记为待激活结果。Greeting 不绑定来源；`localEqSource` 仅用于诊断，不参与放行。会话必须等 `ClientJoinLevelEvent` 进入关卡且存在确认结果后才生效（早到确认在进入关卡时激活，晚到确认由 tick 提升）；本地内置服与独立服走同一路径。独立服未在 200 Tick 内完成 Ack 会移除连接并断开，内置服不因该超时断开房主。
+- 取消加入、退出和重进会清空待激活/活跃会话、来源、确认窗口和视图，并推进 generation；退役的 source/serial 记录防止旧包复活。新 join 必须重新完成 Greeting/Ack/Confirm 与目录同步。
+- 握手或目录未完成时，客户端不显示 BedrockThrow 手持/飞行模型，也不取消左键，点击保持原版处理；只有活跃会话且选中可用投掷物时才渲染自定义模型、取消原版左键并发送动作。模型与左键按各自状态分离。
 
 ### 规则编辑与热更新
 
@@ -127,7 +138,7 @@ M18 烟雾由 `bt::smoke::World` 以默认 0.5 格边长、6 格半径、5 格�
 
 ## 4. 网络与表现边界
 
-当前网络协议以 [PROTOCOL.md](PROTOCOL.md) 为准。`Hello` 检查实际连接和完整版本；动作请求只携带会话、动作号、槽位、按住时长与操作码。服务端不信任客户端提供的伤害、命中或效果结果。`Settings` 携带全局规则和最多 256 KiB 的注册表快照，`Change` 携带单个物品 ID 或全局编辑。`BottlePose`、`SoundEvent` 和 `FireArea` 是当前展示同步包，不改变权威物理。
+当前网络协议以 [PROTOCOL.md](PROTOCOL.md) 为准。`Hello` gen=2 通过 Greeting/Ack/Confirm 绑定每 join 请求、服务端挑战、实际 Confirm 来源和绑定会话号，旧 gen=1 的 0.4.0 包不能混搭；本地世界与独立服走同一确认路径。动作请求只携带会话、动作号、槽位、按住时长与操作码。服务端不信任客户端提供的伤害、命中或效果结果。`Settings` 携带全局规则和最多 256 KiB 的注册表快照，只有活跃会话且目录 `Published` 时才更新客户端视图；`Change` 携带单个物品 ID 或全局编辑。`BottlePose`、`SoundEvent` 和 `FireArea` 是当前展示同步包，不改变权威物理。
 
 客户端 `Client.cpp` 以本地动作时钟做表现插值，提交输入后等待权威结果。`SampleFlights` 追踪已注册飞行实体 ID，只为已知物品的飞行模型补间；`Audio.cpp` 从 `SoundEvent` 读取可选事件名，无法使用时回退到默认 `bedrock_throw.*` 音色。服务端 `Foley.cpp` 在声音映射查找时同时处理近距离爆炸与远距离音色。
 

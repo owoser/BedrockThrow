@@ -4,11 +4,15 @@
 
 ### 为什么按下 Alt+B 没有反应？
 
-先确认你已经进入世界，而不是停留在主菜单；确认客户端加载的是匹配 LeviLamina 版本的 DLL。若你改过面板快捷键，请查看 `controls.txt` 首行的字节或删除该文件恢复默认。多人服务器上还要求握手完成。
+先确认你已经进入世界，而不是停留在主菜单；确认客户端加载的是匹配 LeviLamina 版本的 DLL。若你改过面板快捷键，请查看 `controls.txt` 首行的字节或删除该文件恢复默认。多人服务器上还要求与服务端完成同一 0.4.0 构建的 gen=2 握手并收到已发布目录；同一 `0.4.0` 版本号下的旧 gen=1（8 字节 `Hello`）不能与当前 gen=2（12 字节）混搭。若手里拿着投掷物但既没有自定义手模、左键也仍是原版，请先看下方关于会话与目录失败隔离的说明。
 
 ### 客户端能进服，但玩法不同步？
 
-检查客户端与独立服的核心 `BedrockThrow` 完整版本是否一致。0.4.0 还要求协议版本和 `registryRevision` 正常同步；独立服的包由服务端下发，客户端只需同版核心并重新连接。若本地存档出现旧资源，检查本地 `packs/` 与是否已完全重启客户端。
+检查客户端与独立服的核心 `BedrockThrow` 是否为同一构建，且当前会话已激活、目录已发布。仅 `0.4.0` 版本号相同不够：旧 gen=1 包不能与当前 gen=2 包混搭。开启测试诊断后应看到非零 `session`、`settings result=true reason=published` 且 `viewItems>0`；`pending_session_not_active` 表示 Settings 早于会话激活被拒，激活后客户端会自动用 `Change(op=Refresh)` 补拉（约 500ms 首次、之后约每 2s、最多 8 次）。若持续为空，查看 `stale_revision`、`invalid_catalog`、`incomplete_catalog`、`invalid_rules` 与宿主包，随后退出世界重进（本地）或断开重连（独立服）重建请求与会话；独立服超过 200 Tick 未完成 Ack 会断开连接。独立服的包由服务端下发，客户端只需同版核心并重新连接。若本地存档出现旧资源，检查本地 `packs/` 与是否已完全重启客户端。
+
+### 拿着投掷物没有自定义模型、左键还是原版，是坏了吗？
+
+先区分预期的失败隔离与缺陷。没有活跃会话、没有可用目录、仍处于待激活状态或目录未发布时，客户端不会显示 BedrockThrow 手持/飞行模型，也不会取消左键，点击继续按原版处理。这避免在握手失败时拦截玩家正常交互。只有日志已有非零 `session`、`Settings` 为 `published` 且 `viewItems>0` 时，才应显示模型并接管真实投掷物的左键；若此时两者仍相反，请附 `BT_SMOKE_DEBUG=1` 下的 `BT protocol gen=2` 与 `BT input debug` 握手、`promotion`、`settings`、`click` 日志反馈。也请确认没有混用旧 0.4.0 gen=1 与当前 gen=2 构建。
 
 ### 制作或编译 Throw Pack 需要安装 Python 吗？
 

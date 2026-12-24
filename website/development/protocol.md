@@ -1,28 +1,42 @@
 # 协议与同步
 
-BedrockThrow 使用 LeviLamina 自定义包通道，通道 ID 带 `bedrock_throw:` 前缀及 `/` + 完整版本后缀。不同版本不允许混用同一通道布局。
+BedrockThrow 使用 LeviLamina 自定义包通道，通道 ID 带 `bedrock_throw:` 前缀及 `/` + 完整版本后缀。不同版本不允许混用同一通道布局。0.4.0 开发版当前源码使用 `ProtocolGeneration=2`（12 字节 `Hello`）；版本号同为 `0.4.0` 的旧 gen=1 包（8 字节 `Hello`）不能与当前 gen=2 包混搭，双端必须来自同一构建产物。本文依据当前源码整理，不代表已经完成实机验收；验证状态以仓库测试计划与记录为准。
 
 ## 包类型速览
 
 | 通道 | 方向 | 核心内容 |
 | --- | --- | --- |
-| `hello/<version>` | 双向握手 | 模组标识、协议号、方向、会话序号 |
+| `hello/<version>` | 双向握手 | gen=2；S → C 为 Greeting/Confirm，C → S 为 Ack；每连接挑战、每 join 请求号与绑定会话确认 |
 | `settings/<version>` | S → C | 会话、修订、权限、结果、全局规则、目录快照 |
 | `change/<version>` | C → S | 会话、修订、操作、目标 `itemId`、规则草稿 |
 | `action/<version>` | C → S | 会话、动作号、持有时长、槽位、Begin/Arm/Release/Cancel |
+| `charge/<version>` | S → C | 蓄力分段与引信倒计时提示 |
 | `bottle/<version>` | S → C | 手持动作/瓶口姿态与光源/动作同步 |
 | `sound/<version>` | S → C | 序列化声音事件、听者会话过滤 |
 | `fire/<version>` | S → C | 静态火区单元的增删改快照 |
-| `pose` / `spawn` / `state` | 运行协议 | 投掷与飞行实体的动作/实例同步 |
+| `blast/<version>` | S → C | 单次爆炸表现事件 |
+| `smoke_snapshot/<version>` | S → C | 体素烟团分块权威快照 |
+| `smoke_delta/<version>` | S → C | 烟源移动、非源几何补丁或同刻折叠修订 |
+| `smoke_event/<version>` | S → C | 保留编解码与客户端应用路径；当前运行时不独立发流 |
+| `smoke_remove/<version>` | S → C | 移除单烟团或整维清空 |
+| `smoke_request/<version>` | C → S | 请求单烟团快照或全集重同步 |
+| `flash_snapshot/<version>` | S → C | M84 三通道状态、耳鸣与清场 |
+| `flash_query/<version>` | C → S | 客户端按会话查询当前闪光状态 |
 
-更细的逻辑消息与预留设计参考仓库 `docs/PROTOCOL.md`；实现异动时以当前 `src-common/protocol/` 头文件为准。
+更细的字段、长度与常量参考仓库 `docs/PROTOCOL.md`；实现异动时以当前 `src-common/protocol/` 头文件为准。
 
 ## 握手与会话
 
-1. 客户端连接后等待有效握手应答；服务端只接受匹配协议号与完整版本的客户端。
-2. 握手确认后分配或确认本次连接 `session_id`。重连、切维度或范围重置会使旧会话/旧范围快照失效。
-3. 独立服超过 200 Tick 未收到有效应答可断开；内置服保持房主连接。
-4. 所有需要玩家归属的操作都必须核验 `session`，不能只信任包里的动作号或实体 ID。
+以下流程对本地内置服和独立服相同，不因本地连接跳过确认。
+
+1. 客户端每次开始加入（`ClientStartJoinLevelEvent`）生成新的非零 `requestId`，重置确认窗口与当前视图，推进客户端 generation。取消加入、退出世界和重进都会清理旧待激活/活跃会话、来源和确认窗口，使旧会话不可用；有界的已退役 `source/serial` 记录阻止旧包复活。
+2. 服务端在玩家加入时为连接分配非零挑战 `challenge`，发送 Greeting(`serial=challenge`, `requestId=0`)。内置服由 tick 为主机补注册；独立服为未完成 Ack 的连接保留 200 Tick 等待窗口。
+3. 客户端只在当前 join 有 `requestId` 且收到 gen=2 Greeting 时，把挑战记录到有界确认窗口并立即回复 Ack(`requestId`, `serial=challenge`)；确认到达前每 500ms 重发当前窗口中的 Ack。
+4. 服务端只接受已登记连接发来的 gen=2 Ack，要求 `requestId` 非零且 `serial` 等于该连接的挑战。首次有效 Ack 标记连接 ready，并由挑战号和请求号派生一个非零且不与其它 ready 连接重复的绑定会话号 `session`；Confirm 使用该**绑定会话号**填入 `serial`，并回传同一 `requestId`。重复 Ack 仅在至少 2 Tick 后重发 Confirm；不同请求号不能切换已绑定会话。
+5. 客户端只接受当前 join 的 `requestId` 且当前确认窗口非空的 Confirm，并把**实际收到 Confirm 的网络来源**与 Confirm 中的绑定会话号记为待激活结果。Greeting 只用于回复 Ack，不绑定来源或会话。`localEqSource` 仅用于诊断，不参与放行，客户端也不比较本地网络标识与远端来源。
+6. 只有已进入关卡（`ClientJoinLevelEvent`）且存在确认结果后，`session` 才变为活跃会话；确认早于进入关卡时在 `ClientJoinLevelEvent` 中激活，确认晚到时由客户端 tick 的 `promote` 激活。待激活期间不处理 `Settings`、姿态等活跃会话数据。
+7. 独立服超过 200 Tick 未收到有效 Ack 会移除连接并断开；内置服不因该超时断开房主，但同样必须完成 gen=2 握手。
+8. 握手或目录未完成时，客户端不显示 BedrockThrow 手持/飞行模型，也不取消左键，点击保持原版处理。只有活跃会话且选中可用投掷物时，才显示自定义模型、取消原版左键并发送动作；模型与左键按各自状态分离。
 
 ## Settings::Data
 
@@ -38,10 +52,11 @@ struct Data {
 };
 ```
 
-- `catalog` 只在非零时覆盖客户端视图；合法校验先检查 magic、长度、包/物品/警告/字段数量、浮点有限性与 JSON 大小。
-- 客户端在 Settings 的会话校验通过后再调用 `pack::receive(data)`，然后交给 Overlay。
-- `registryRevision` 单调递增；旧目录修订应被忽略。
-- 初始/重置时双方使用相同字段顺序的 `Rules`；不同前端版本不能混装。
+- 客户端只在活跃会话且实际来源匹配时调用 `pack::receive(data)`；待激活会话的 Settings 被拒绝（日志常见 `pending_session_not_active`），不会写入目录。
+- `pack::receive` 返回 `Published`、`Stale`、`Invalid` 或 `Incomplete`。只有 `Published` 才原子更新 `pack::view()`、规则、权限与面板；同会话较低 `registryRevision` 为 `Stale`，不覆盖当前视图，同修订可用于菜单回执；`Invalid`/`Incomplete` 保留上一份有效视图。
+- 新会话激活时会先清空旧视图与目录同步状态，因此新会话即使 `registryRevision` 较低也可重新建立，不沿用上一会话目录。
+- 若首份 Settings 早于会话激活或缺失目录，客户端在激活后通过 `Change(op=Refresh)` 自动补拉：约 500ms 后首次尝试，之后约每 2s 一次，最多 8 次，成功 `Published` 后停止。
+- 初始/重置时双方使用相同字段顺序的 `Rules`；不同前端版本或协议构建不能混装。
 
 ## Change::Data 与编辑
 
@@ -100,13 +115,17 @@ char itemId[128]{};
 - 发送/接收都在游戏线程串行读取，网络线程只做有界解码并提交队列，避免跨线程引用游戏对象。
 - 协议记录中不得出现任意伤害倍率、客户端选择的归属或超出配置范围的值。
 
-## 调试协议问题
+## 握手失败排查与恢复
 
-1. 确认两端版本与 `PacketVersion` 同时更新。
-2. 确认 `CustomPacketId` 后缀包含完整版本，避免旧包落到新处理器。
-3. 检查会话号是否来自当前握手，而非硬编码/旧连接。
-4. 对比服务端 `Panel::sync` 发出的 `revision` 与客户端本地版本。
-5. 观察错误是否发生在“连接建立前”“世界中”“换维度/重连后”还是“清场中”，四类路径处理不同。
+可在测试进程启动环境中设置 `BT_SMOKE_DEBUG=1`，并同时对照客户端 `BT input debug` 与服务端 `BT protocol` 日志。
+
+1. **构建与握手日志**：客户端进入当前服务器后应先看到 `lifecycle kind=begin ... request=<非零>` 和 `BT protocol gen=2 server greeting 0.4.0`，随后 `greeting offer result=acked serial=<challenge> request=<同 join 请求>`；服务端应看到 `BT protocol gen=2 client acknowledged 0.4.0`。没有这些 gen=2 日志时，先核对两端是否为同一 0.4.0 构建，不能混用旧 gen=1 包。
+2. **Confirm 与激活**：客户端应出现 `greeting confirmation result=staged`（重复 Confirm 可为 `duplicate`；若当前来源更新了同一连接会话可能为 `renewed`），并随后出现非零 `promotion result=<session>`。`wrong_request`、`stale_request`、`wrong_source`、`retired`、`superseded` 不建立当前会话；不要复用旧会话或手动注入字段。
+3. **目录同步**：激活后应有 `BT input debug settings result=true reason=published ... viewItems>0`。若日志先出现 `reason=pending_session_not_active`，这是等待激活时被拒绝的早到 Settings；激活后自动 `Change(op=Refresh)` 重试，可通过 `BT input debug resync` 核对次数。持续失败时检查 `stale_revision`、`invalid_catalog`、`incomplete_catalog`、`invalid_rules` 与宿主端包编译/资源。
+4. **失败时的可见状态**：没有活跃会话或可用目录时，不显示自定义手持/飞行模型，左键保持原版，不触发模组投掷。日志显示 `session` 非零且 `viewItems>0` 而模型与左键仍相反时，才是需要记录 `BT input debug click result=... session=... viewItems=... holding=...` 继续排查的缺陷。
+5. **恢复流程**：本地世界退出后重新进入，或独立服断开后重新连接，都会创建新的 `requestId` 并清理旧视图；独立服若已因 200 Tick Ack 超时断开，先把两端更新为同一构建再连接。
+
+以上是源码与离线核对路径，不代表隔离实机已通过。
 
 ## 0.3.1 变更
 
@@ -118,7 +137,7 @@ char itemId[128]{};
 
 Schema 7 的配置与规则迁移仍由权威端校验。旧 `blind`、`ringing` 在缺少新曲线字段时映射到 0.4.0 时序，`back` 默认改为 12%、步长 1。Schema 7 对显式半径冲突执行严格拒绝。
 
-体素烟雾、三通道闪光、生物感知和内部 TaCZ 适配的专用同步包仍在集成验证，不计入当前已交付消息表。相关接口与验证状态以共同规范和测试记录为准。
+体素烟雾、三通道闪光、生物感知和内部 TaCZ 适配的专用同步包已定义在当前源码并列入上方消息表，支持能力与隔离实机验收状态以仓库测试计划、记录和共同规范为准；本文不宣称实机通过。
 
 `SmokeDelta` 的 `op=Source(0)` 表示跟随源坐标变化，`sourceChanged=1`，可带 0 至 64 格补丁。`op=Terrain(1)` 当前承载所有非源几何补丁，包括地形变化、弹道挖洞和 M67 驱散，`sourceChanged=0` 且至少带 1 格。`SmokeEvent` 类型与客户端解析保留，但 0.4.0 权威运行时尚未独立发流，补丁超过 64 格时改发完整快照。
 
