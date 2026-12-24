@@ -234,7 +234,7 @@ void finishActor(Actor& actor) {
 }
 
 void observeCollision(Actor& actor, HitResult const& hit) {
-    if (!hit || !anySmokeFast()) return;
+    if (!anySmokeFast() || !hit) return;
     Level* level = safeActor(actor);
     if (!level) return;
     int dimension = int(actor.getDimensionId());
