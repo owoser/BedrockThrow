@@ -830,26 +830,10 @@ class Client {
             }
             e.cancel();
         });
-        startJoin = bus.emplaceListener<ll::event::ClientStartJoinLevelEvent>([this](auto& e) {
-            auto ci = ll::service::getClientInstance();
-            if (!ci || &*ci != &e.self()) return;
-            beginJoin();
-        });
-        joined = bus.emplaceListener<ll::event::ClientJoinLevelEvent>([this](auto& e) {
-            auto ci = ll::service::getClientInstance();
-            if (!ci || &*ci != &e.self()) return;
-            joinLevel();
-        });
-        cancelJoin = bus.emplaceListener<ll::event::ClientCancelJoinLevelEvent>([this](auto& e) {
-            auto ci = ll::service::getClientInstance();
-            if (!ci || &*ci != &e.self()) return;
-            leaveWorld();
-        });
-        exit = bus.emplaceListener<ll::event::ClientExitLevelEvent>([this](ll::event::ClientExitLevelEvent& e) {
-            auto ci = ll::service::getClientInstance();
-            if (!ci || &*ci != &e.self()) return;
-            leaveWorld();
-        });
+        startJoin = bus.emplaceListener<ll::event::ClientStartJoinLevelEvent>([this](auto&) { beginJoin(); });
+        joined = bus.emplaceListener<ll::event::ClientJoinLevelEvent>([this](auto&) { joinLevel(); });
+        cancelJoin = bus.emplaceListener<ll::event::ClientCancelJoinLevelEvent>([this](auto&) { leaveWorld(); });
+        exit = bus.emplaceListener<ll::event::ClientExitLevelEvent>([this](auto&) { leaveWorld(); });
         if (mouse && key && exit && tick && startJoin && joined && cancelJoin && overlay::enable()) {
             if (!smokeview::enable())
                 ll::mod::NativeMod::current()->getLogger().warn("BedrockThrow smoke view hook unavailable");
