@@ -105,16 +105,24 @@ int main() {
     invalid = r;
     invalid[flashConcussRadius] = 17;
     assert(invalid.error());
-    Rules smallRadius;
-    smallRadius[flashRadius] = 2;
-    assert(smallRadius.error());
-    assert(validateLoadedRules(smallRadius, 6));
-    assert(smallRadius[flashFullRadius] == 2 && smallRadius[flashConcussRadius] == 2);
-    smallRadius[flashFullRadius] = 3;
-    assert(!validateLoadedRules(smallRadius, 7));
-    Rules strictRadius;
-    strictRadius[flashRadius] = 2;
-    assert(!validateLoadedRules(strictRadius, 7));
+    // Panel::readLegacyGlobal and readItemRules share this production load gate
+    // for preset import and world config restore.
+    for (int schema = 1; schema <= 6; ++schema) {
+        Rules importedPreset;
+        importedPreset[flashRadius] = 2;
+        assert(importedPreset.error());
+        assert(validateLoadedRules(importedPreset, schema));
+        assert(importedPreset[flashFullRadius] == 2 && importedPreset[flashConcussRadius] == 2);
+    }
+    Rules strictImport;
+    strictImport[flashRadius] = 2;
+    assert(!validateLoadedRules(strictImport, 7));
+    Rules strictExplicit;
+    strictExplicit[flashRadius] = 2;
+    strictExplicit[flashFullRadius] = 4;
+    strictExplicit[flashConcussRadius] = 6.5f;
+    assert(!validateLoadedRules(strictExplicit, 7));
+    assert(strictExplicit.error());
     assert(r.damage(0) == 30 && r.damage(4) == 16 && r.damage(8) == 2 && r.damage(9) == 0);
     r[curve] = 1;
     assert(r.damage(4) == 9);
