@@ -111,7 +111,7 @@ bool readLegacyGlobal(nlohmann::json const& obj, Rules& result) {
         if (it == obj.end() || (!it->is_number() && !it->is_boolean())) return false;
         if (!number(*it, r[field.key])) return false;
     }
-    if (r.error()) return false;
+    if (!rule::validateLoadedRules(r, schema)) return false;
     // Schemas 1/2 stored the old default as 1. Keep custom strengths.
     if (schema < 3 && r[push] == 1) r[push] = 0;
     r[testShield] = 0;
@@ -134,17 +134,18 @@ bool readGlobalPage(nlohmann::json const& object, Rules& result) {
     return true;
 }
 
-bool readItemRules(nlohmann::json const& object, Kind kind, Rules& result) {
+bool readItemRules(nlohmann::json const& object, Kind kind, int schema, Rules& result) {
     if (!object.is_object()) return false;
     (void)kind;
     Rules r;
     for (auto const& field : fields) {
         if (isGlobal(field)) continue;
+        if (schema < 7 && introducedInV4(field.key)) continue;
         auto it = object.find(field.name);
         if (it == object.end()) continue;
         if (!number(*it, r[field.key])) return false;
     }
-    if (r.error()) return false;
+    if (!rule::validateLoadedRules(r, schema)) return false;
     result = r;
     return true;
 }
@@ -180,7 +181,7 @@ bool readState(fs::path const& src, State& output) {
                 auto body = value.find("rules");
                 nlohmann::json const* rulesObject = body != value.end() ? &*body : &value;
                 Rules rules;
-                if (!readItemRules(*rulesObject, kind, rules)) return false;
+                if (!readItemRules(*rulesObject, kind, schema, rules)) return false;
                 result.items.emplace(id, ItemState{kind, rules});
             }
         }
@@ -344,8 +345,7 @@ bool migrateAndPrune(State& state, pack::Catalog const& catalog) {
         }
         if (sourceSchema < 7) {
             normalized.deriveLegacyCurves();
-            normalized[flashFullRadius] = std::min(normalized[flashFullRadius], normalized[flashRadius]);
-            normalized[flashConcussRadius] = std::min(normalized[flashConcussRadius], normalized[flashRadius]);
+            normalized.clampLegacyFlashRadii();
         }
         if (normalized.error() || sameItemRules(normalized, item->defaults)) {
             it = state.items.erase(it);

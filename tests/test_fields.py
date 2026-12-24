@@ -74,6 +74,15 @@ class RulesSourceTests(unittest.TestCase):
 
 
 class RuleValidationTests(unittest.TestCase):
+    def test_all_rule_steps_align_and_64_items_fit_fixed_budget(self) -> None:
+        for key, page, title, initial, lo, hi, step in fields.RULES:
+            with self.subTest(key=key, page=page, title=title):
+                for value in (initial, lo, hi):
+                    units = float(value) / float(step)
+                    self.assertLessEqual(abs(units - round(units)), 1e-9)
+        fixed_bytes = 64 * 2 * len(fields.RULES) * 4
+        self.assertLess(fixed_bytes, 256 * 1024)
+
     def test_normalize_fills_all_rules_physics_effects_and_menu_defaults(self) -> None:
         item = base_item()
         item["rules"] = {"smokeRadius": 6, "smokeLife": 18}

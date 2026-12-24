@@ -197,6 +197,13 @@ struct Rules {
         value[deafHold] = legacyDeafHold(value[ringing]);
         value[deafRecover] = legacyDeafRecover(value[ringing]);
     }
+    void clampLegacyFlashRadii() {
+        auto radius = value[flashRadius];
+        auto const& spec = fields[flashRadius];
+        if (!std::isfinite(radius) || radius < spec.lo || radius > spec.hi) return;
+        value[flashFullRadius] = std::min(value[flashFullRadius], radius);
+        value[flashConcussRadius] = std::min(value[flashConcussRadius], radius);
+    }
     unsigned fuseFor(Kind k) const {
         return k == Bottle ? 100 : ticks(k == Smoke ? smokeFuse : k == Flash ? flashFuse : fuse);
     }
@@ -242,6 +249,10 @@ struct Rules {
         return std::min({1.f, value[grow] ? age / value[grow] : 1.f, value[fade] ? remaining / value[fade] : 1.f});
     }
 };
+inline bool validateLoadedRules(Rules& rules, int schema) {
+    if (schema < 7) rules.clampLegacyFlashRadii();
+    return rules.error() == nullptr;
+}
 inline Rules preset(int i) {
     Rules r;
     if (i == 1) {

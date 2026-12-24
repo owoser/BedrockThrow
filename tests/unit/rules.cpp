@@ -10,7 +10,10 @@ int main() {
     using namespace bt::rule;
     static_assert(count == 138 && bounce == 75 && ceilingLight == 88 && smokeVoxelSize == 89);
     static_assert(!introducedInV4(ceilingLight) && introducedInV4(smokeVoxelSize));
+    static_assert(sizeof(Rules) == count * sizeof(float));
+    static_assert(64ull * 2ull * sizeof(Rules) < 256ull * 1024ull);
     assert(Rules{}[back] == 12.f);
+    assert(!Rules{}.error());
     assert(std::abs(Rules{}[smokeVoxelSize] - .5f) < .001f);
     assert(Rules{}[smokeHeight] == 3.5f && Rules{}[smokeVoxels] == 4096.f && Rules{}[smokeActive] == 8.f);
     assert(Rules{}[blindHold] == 1.8f && Rules{}[blindFade] == 2.f);
@@ -65,6 +68,12 @@ int main() {
     assert(r.value == preset(0).value && !r[blocks] && !r[fire]);
     for (auto f : fields) {
         assert(fields[f.key].key == f.key);
+        if (f.page != Physics) {
+            auto aligned = [&](float value) {
+                return std::abs(value / f.step - std::round(value / f.step)) <= .001f;
+            };
+            assert(aligned(f.initial) && aligned(f.lo) && aligned(f.hi));
+        }
         for (float bad : {f.lo - f.step, f.hi + f.step, f.lo + .5f * f.step,
                           std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity()}) {
             auto invalid = r;
@@ -96,6 +105,16 @@ int main() {
     invalid = r;
     invalid[flashConcussRadius] = 17;
     assert(invalid.error());
+    Rules smallRadius;
+    smallRadius[flashRadius] = 2;
+    assert(smallRadius.error());
+    assert(validateLoadedRules(smallRadius, 6));
+    assert(smallRadius[flashFullRadius] == 2 && smallRadius[flashConcussRadius] == 2);
+    smallRadius[flashFullRadius] = 3;
+    assert(!validateLoadedRules(smallRadius, 7));
+    Rules strictRadius;
+    strictRadius[flashRadius] = 2;
+    assert(!validateLoadedRules(strictRadius, 7));
     assert(r.damage(0) == 30 && r.damage(4) == 16 && r.damage(8) == 2 && r.damage(9) == 0);
     r[curve] = 1;
     assert(r.damage(4) == 9);

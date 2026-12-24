@@ -513,6 +513,67 @@ class CompileTests(unittest.TestCase):
         self.assertEqual(rules["flashFullRadius"], 4)
         self.assertEqual(rules["flashConcussRadius"], 6.5)
 
+    def test_legacy_flash_small_radius_survives_inheritance_and_patch(self) -> None:
+        default_legacy = self.packs / "default" / "data" / "bedrock_throw" / "throwables" / "m84_legacy.json"
+        write_json(default_legacy, {
+            "id": "bedrock_throw:m84_legacy", "name": "旧版闪光", "kind": "flash",
+            "rules": {"flashRadius": 2, "blind": 4, "ringing": 6},
+            "effects": {}, "display": "bedrock_throw:m18_smoke", "menu": {"fields": []},
+        })
+        write_json(self.packs / "test" / "data" / "test" / "throwables" / "legacy_child.json", {
+            "id": "test:legacy_child", "extends": "bedrock_throw:m84_legacy",
+            "name": "继承旧版半径", "kind": "flash", "rules": {"flashFuse": 2.0},
+            "menu": {"fields": []},
+        })
+        patch = self.packs / "legacy_patch"
+        write_json(patch / "pack.json", {
+            "format_version": 1, "id": "legacy_patch", "name": "Legacy Radius Patch",
+            "version": "1.0.0", "authors": ["T"], "type": "patch",
+            "requires": {"bedrock_throw": ">=0.4.0 <0.5.0"},
+            "dependencies": {"test": "^1.2.0"},
+        })
+        write_json(patch / "patches" / "radius.json", {
+            "target": "test:legacy_child", "replace": {"rules.flashRadius": 2.5},
+        })
+        result = compile_project(self.root, self.output, base=self.base, host_version="0.4.0",
+                                 generate_fn=stub_generate)
+        self.assertTrue(result.success, [d.format() for d in result.diagnostics])
+        items = {item["id"]: item for item in result.items}
+        parent = items["bedrock_throw:m84_legacy"]["rules"]
+        child = items["test:legacy_child"]["rules"]
+        self.assertEqual((parent["flashRadius"], parent["flashFullRadius"], parent["flashConcussRadius"]),
+                         (2, 2, 2))
+        self.assertEqual((child["flashRadius"], child["flashFullRadius"], child["flashConcussRadius"]),
+                         (2.5, 2.5, 2.5))
+
+    def test_schema7_explicit_invalid_flash_radius_is_rejected(self) -> None:
+        path = self.packs / "test" / "data" / "test" / "throwables" / "blue_smoke.json"
+        item = json.loads(path.read_text(encoding="utf-8"))
+        item["rules"].update({"flashRadius": 2, "flashFullRadius": 4, "flashConcussRadius": 6.5})
+        write_json(path, item)
+        result = compile_project(self.root, self.output, base=self.base, host_version="0.4.0",
+                                 generate_fn=stub_generate)
+        self.assertFalse(result.success)
+        self.assertTrue(any(d.code == "E_NORMALIZE" and "flashFullRadius" in d.message
+                            for d in result.diagnostics))
+
+    def test_64_items_with_138_fields_fit_catalog_budget(self) -> None:
+        extra = self.packs / "test" / "data" / "test" / "throwables"
+        for index in range(61):
+            write_json(extra / f"budget_{index:02d}.json", {
+                "id": f"test:budget_{index:02d}", "name": f"Budget {index}", "kind": "frag",
+                "rules": {}, "effects": {}, "physics": {}, "trigger": "timer",
+                "display": "bedrock_throw:m18_smoke", "menu": {"fields": []},
+            })
+        result = compile_project(self.root, self.output, base=self.base, host_version="0.4.0",
+                                 generate_fn=stub_generate)
+        self.assertTrue(result.success, [d.format() for d in result.diagnostics])
+        self.assertEqual(len(result.items), 64)
+        self.assertTrue(all(len(item["rules"]) == 138 for item in result.items))
+        catalog_size = _validate_registry_limits(result.registry, _json_bytes(result.registry))
+        self.assertLess(catalog_size, 256 * 1024)
+        self.assertGreaterEqual(catalog_size, 64 * 2 * 138 * 4)
+
     def test_65th_item_is_rejected_during_compile(self) -> None:
         extra = self.packs / "test" / "data" / "test" / "throwables"
         for index in range(62):
