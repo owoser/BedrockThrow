@@ -31,6 +31,14 @@ struct Status {
     std::size_t receivedPatchCells = 0;
     std::size_t appliedPatchCells = 0;
     std::uint64_t totalPatchCells = 0;
+    std::uint64_t totalAppliedPatchCells = 0;
+    // Large cuts use snapshots. Partial wakes and full cuts can be diagnosed
+    // from cell timers, but the wire format does not identify the actor.
+    std::size_t appliedSnapshotCells = 0;
+    std::size_t heldCells = 0;
+    std::size_t partialCells = 0;
+    std::size_t refillingCells = 0;
+    std::size_t emittedVortexSamples = 0;
     std::uint8_t minEffectiveDensity = 0;
 };
 

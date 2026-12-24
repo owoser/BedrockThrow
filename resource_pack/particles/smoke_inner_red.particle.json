@@ -16,7 +16,7 @@
         "active_time": 0.05
       },
       "minecraft:particle_lifetime_expression": {
-        "max_lifetime": 0.4
+        "max_lifetime": 0.22
       },
       "minecraft:emitter_shape_point": {
         "offset": [
@@ -45,8 +45,8 @@
       },
       "minecraft:particle_appearance_billboard": {
         "size": [
-          "1.4 + 1.05 * (variable.particle_age / variable.particle_lifetime)",
-          "1.4 + 1.05 * (variable.particle_age / variable.particle_lifetime)"
+          "1.6 + 0.68 * (variable.particle_age / variable.particle_lifetime)",
+          "1.6 + 0.68 * (variable.particle_age / variable.particle_lifetime)"
         ],
         "facing_camera_mode": "lookat_xyz",
         "uv": {
@@ -67,7 +67,7 @@
           0.6888,
           0.2268,
           0.20159999999999997,
-          "0.31 * (math.min(1, variable.particle_age * 12) * math.min(1, (1 - variable.particle_age / variable.particle_lifetime) * 3))"
+          "0.41 * (math.min(1, variable.particle_age * 12) * math.min(1, (1 - variable.particle_age / variable.particle_lifetime) * 3))"
         ]
       }
     }

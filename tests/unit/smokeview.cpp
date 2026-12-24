@@ -7,6 +7,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstdio>
+#include <set>
 #include <vector>
 
 namespace {
@@ -70,9 +71,127 @@ smoke::Volume plume() {
     smoke::rebuildIndex(v);
     return v;
 }
+
+smokeview::SampleOptions options(int q, unsigned tick) {
+    return {q, tick, smokeview::budgetForQuality(q, false), 32.f};
+}
+void visualRegression() {
+    using namespace smoke;
+    using namespace smokeview;
+    World original;
+    auto id = original.create(0, {.25f, 1.25f, .25f}, Mode::Fixed, {}, [](Voxel p) { return p.y < 2; });
+    assert(id);
+    original.step(100);
+    auto const& v = *original.find(id);
+    Vec3f eye{.25f, 3.75f, 16.f};
+    auto stairs = [](Voxel p) { return p.y < 2 + std::clamp((p.x + 6) / 2, 0, 5); };
+    Volume stepped;
+    assert(spawn(stepped, 102, 0, {.25f, 3.75f, .25f}, Mode::Fixed, {}, stairs));
+    step(stepped, 100);
+
+    for (int q = 0; q <= 2; ++q) {
+        // Every anchor stays in its source voxel, including concave faces.
+        // No double stamp at a crown, even when there is spare capacity.
+        std::set<Voxel> seen;
+        unsigned levels = 0, quadrants = 0;
+        for (auto const& s : sample({&stepped, 1}, 0, eye, options(q, 200))) {
+            auto p = toVoxel(s.at, .5f);
+            assert(seen.insert(p).second && !stairs(p) && densityAt(stepped, p) > 0);
+            quadrants |= 1u << ((p.x >= 0) + 2 * (p.z >= 0));
+            if (!stepped.has(p + Voxel{0, -1, 0})) {
+                assert(s.form == Form::Root || s.form == Form::Thin);
+                levels |= (p.y <= 3) ? 1u : 2u;
+            }
+        }
+        assert(levels == 3 && quadrants == 15);
+
+        // A real 24-cell sweep changes only interior voxels in this scene.
+        // Recreate it independently for each quality and collision box.
+        for (Vec3f half : {Vec3f{.3f,.9f,.3f}, Vec3f{.45f,.68f,.45f}}) {
+            auto w = original;
+            auto sweep = w.disturbVolume(id, {-2,2,.25f}, {2,2,.25f}, half, .75f, 35, 0, 10,
+                                         WakePatchBudgetPerVolume);
+            assert(sweep.changed == 24 && sweep.maxReduction == 89);
+            unsigned emitted = 0;
+            for (unsigned t = 0; t <= 10; ++t) {
+                auto picks = sample(w.volumes(), 0, eye, options(q, t + 101));
+                for (unsigned i = 0; i < picks.size(); ++i) {
+                    auto const& s = picks[i];
+                    if (s.form != Form::Vortex) continue;
+                    assert(t < 10);
+                    auto* c = w.find(id)->findCell(toVoxel(s.at, .5f));
+                    assert(c);
+                    if (c->regrowRemaining && shouldEmit(s, t + 101, i)) ++emitted;
+                }
+                w.step();
+            }
+            assert(emitted >= 10);
+        }
+
+        // No stamps in the held tunnel. Mist ramps up inside it and the rim
+        // persists past the first refill tick, then disappears completely.
+        auto cut = v;
+        assert(carveRay(cut, {.25f,3.75f,8}, {.25f,3.75f,-8}, .5f, 12, 8) > 0);
+        float early = 0, late = 0;
+        for (unsigned t = 0; t <= 20; ++t) {
+            unsigned rim = 0;
+            for (auto const& s : sample({&cut, 1}, 0, eye, options(q, 100 + t))) {
+                auto* c = cut.findCell(toVoxel(s.at, .5f));
+                assert(c && effectiveDensity(cut, *c) == s.density && s.density);
+                rim += s.form == Form::Vortex;
+                if (c->regrowRemaining) {
+                    assert(t > 12 && s.form == Form::Thin);
+                    if (t == 13) early += s.coverage * emissionChance(s);
+                    if (t == 19) late += s.coverage * emissionChance(s);
+                }
+            }
+            if (t <= 15) assert(rim);
+            if (t == 20) assert(!rim);
+            step(cut);
+        }
+        assert(early > 0 && late > early * 4);
+
+        auto count = [&](std::span<Volume const> clouds) {
+            std::array<unsigned, 2> totals{};
+            for (unsigned t = 1; t <= 32; ++t) {
+                auto picks = sample(clouds, 0, {8, 6, 24}, options(q, t));
+                assert(picks.size() <= options(q, t).budget);
+                unsigned n = 0;
+                for (unsigned i = 0; i < picks.size(); ++i) {
+                    if (!shouldEmit(picks[i], t, i)) continue;
+                    ++n;
+                    ++totals[picks[i].volumeId == id ? 0 : 1];
+                }
+                assert(n);
+            }
+            return totals;
+        };
+        auto full = count({&v, 1})[0];
+        auto previous = full;
+        std::array<Volume, 2> pair{v, v};
+        auto& other = pair[1];
+        other.id = id + 1;
+        other.source.x += 14;
+        for (auto& c : other.cells) c.voxel.x += 28;
+        rebuildIndex(other);
+        other.boundsDirty = true;
+        for (auto density : {178, 140, 89, 26, 23}) {
+            for (auto& c : other.cells) c.density = c.regrowTarget = std::uint8_t(density);
+            auto faint = count({&other, 1})[1];
+            assert(faint > 0 && faint < previous);
+            if (density == 89) assert(faint * 3 > full);
+            if (density == 26) {
+                auto mixed = count(pair);
+                assert(mixed[0] * 10 >= full * 9 && mixed[1] > 0 && mixed[1] < mixed[0] / 3);
+            }
+            previous = faint;
+        }
+    }
+}
 } // namespace
 
 int main() {
+    visualRegression();
     static_assert(smoke::SnapshotPacketBytes <= 4096);
     static_assert(smoke::MaxSnapshotChunks >= (smoke::DefaultMaxCells + smoke::SnapshotChunkCells - 1) /
                                                    smoke::SnapshotChunkCells);

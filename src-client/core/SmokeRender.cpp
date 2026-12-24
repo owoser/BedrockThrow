@@ -7,8 +7,6 @@
 
 namespace bt::smokeview {
 namespace {
-constexpr std::uint8_t faceThreshold = 24;
-constexpr std::uint8_t thinThreshold = 128;
 constexpr float twoPi = 6.28318530718f;
 constexpr std::array<bt::smoke::Voxel, 6> normals{{{1, 0, 0}, {-1, 0, 0}, {0, 1, 0},
                                                     {0, -1, 0}, {0, 0, 1}, {0, 0, -1}}};
@@ -55,9 +53,10 @@ struct Candidate {
     Form form = Form::Body;
     std::uint8_t cluster = 0;
     std::uint32_t order = 0;
+    float gain = 1.f;
 };
 struct Candidates {
-    std::vector<Candidate> base, surface, crown, interior, vortex;
+    std::vector<Candidate> base, surface, crown, interior, vortex, recovering;
     std::uint32_t id = 0;
     std::uint8_t tint = 0;
 };
@@ -110,28 +109,29 @@ std::pair<std::uint8_t, float> crownCluster(bt::smoke::Vec3f center, bt::smoke::
 } // namespace
 
 float emissionChance(Sample const& sample) {
-    if (sample.density <= faceThreshold) return 0.f;
-    float n = std::clamp(float(sample.density - faceThreshold) / float(255 - faceThreshold), 0.f, 1.f);
+    // No density cliff during the final fade. A 10% cloud uses about a
+    // fifth of the lanes of a full cloud, with gentler translucent artwork.
+    float n = std::pow(float(sample.density) / 255.f, .68f);
     switch (sample.form) {
-    case Form::Body: return .50f * std::pow(n, .72f);
-    case Form::Root: return .56f * std::pow(n, .72f);
-    case Form::Crown: return .36f * std::pow(n, .72f);
-    case Form::Core: return .34f * std::pow(n, .72f);
-    case Form::Wisp: return .14f * std::pow(n, .65f);
-    case Form::Thin: return .44f * std::pow(n, .72f);
-    case Form::Vortex: return .52f * (.25f + .75f * n);
+    case Form::Body: return .78f * n;
+    case Form::Root: return .80f * n;
+    case Form::Crown: return .65f * n;
+    case Form::Core: return .57f * n;
+    case Form::Wisp: return .29f * n;
+    case Form::Thin: return .72f * n;
+    case Form::Vortex: return .86f * n;
     }
     return 0.f;
 }
 
 bool shouldEmit(Sample const& sample, std::uint32_t tick, std::uint32_t lane) {
     float chance = emissionChance(sample) * sample.coverage;
-    if (chance >= .9995f) return true;
+    if (chance >= 1.f) return true;
     if (chance <= 0.f) return false;
-    std::uint32_t h = mix(sample.volumeId ^ (tick * 0x9e3779b9u));
-    h = mix(h ^ (lane * 0x85ebca6bu));
-    h = mix(h ^ (std::uint32_t(sample.form) * 0xc2b2ae35u));
-    return unit(h) < chance;
+    // Rotate a low-discrepancy sequence over the spatially distributed lanes.
+    // Independent Bernoulli draws made small / low-quality clouds blink out.
+    auto phase = mix(sample.volumeId ^ (tick * 0x85ebca6bu));
+    return float((phase + lane * 0x9e3779b9u) >> 8) * (1.f / 16777216.f) < chance;
 }
 
 std::vector<Sample> sample(std::span<bt::smoke::Volume const> volumes, std::int32_t dimension,
@@ -172,7 +172,7 @@ std::vector<Sample> sample(std::span<bt::smoke::Volume const> volumes, std::int3
         for (auto const& cellRecord : volume.cells) {
             if (cellRecord.deleted()) continue;
             std::uint8_t density = bt::smoke::effectiveDensity(volume, cellRecord);
-            if (density <= faceThreshold) continue;
+            if (!density) continue;
             auto center = bt::smoke::cellCenter(cellRecord.voxel, cell);
             auto toEye = eye - center;
             if (bt::smoke::dot(toEye, toEye) > view2) continue;
@@ -181,32 +181,58 @@ std::vector<Sample> sample(std::span<bt::smoke::Volume const> volumes, std::int3
             int exposed = 0;
             float awayX = 0.f, awayY = 0.f, awayZ = 0.f;
             int openings = 0;
-            // Delayed growth and terrain boundaries are not projectile holes.
-            // A partial wake has no empty cells. Use its actual density drop
-            // to push the rim back, then release it as the replica refills.
-            auto displaced = [](bt::smoke::Cell const& c) {
-                return !c.detached() && (c.holdTicks ||
-                    (c.regrowRemaining && int(c.density) * 5 < int(c.regrowTarget) * 4));
-            };
-            bool inWake = displaced(cellRecord);
+            float rim = 0.f;
+            bool recovering = cellRecord.regrowRemaining && !cellRecord.detached();
+            auto seed = cellHash(cellRecord.voxel, volume.id, 0x7a51u);
+            auto order = spatialOrder(cellRecord.voxel, box.min);
+            if (recovering) {
+                // Both players and mobs leave nonzero residual density. Sample
+                // those *interior* cells even on low. A fully carved opening
+                // instead admits progressively denser mist as it refills.
+                float remaining = float(cellRecord.regrowRemaining) / float(cellRecord.regrowTotal);
+                float phase = angle(seed) + float(phaseTick) * .42f;
+                bool partial = cellRecord.regrowStart != 0;
+                float gain = partial ? remaining : 1.f - remaining;
+                if (partial)
+                    gain *= std::clamp(3.f * (cellRecord.regrowTarget - cellRecord.regrowStart) /
+                                           std::max(1, int(cellRecord.regrowTarget)), 0.f, 1.f);
+                bt::smoke::Vec3f offset{cell * .30f * std::cos(phase), cell * (.25f - .5f * remaining),
+                                        cell * .30f * std::sin(phase)};
+                list.recovering.push_back({clampInsideCell(center, offset, cell), density,
+                                           partial ? Form::Vortex : Form::Thin, 0, order, gain});
+                continue;
+            }
+            // One local pass. A missing neighbour is a terrain or exterior
+            // face. Only an authoritative opening displaces the nearby smoke.
             for (int i = 0; i < 6; ++i) {
                 auto const& normal = normals[size_t(i)];
                 auto const* neighbour = volume.findCell(cellRecord.voxel + normal);
-                if (!neighbour || bt::smoke::effectiveDensity(volume, *neighbour) <= faceThreshold) {
+                if (!neighbour || !bt::smoke::effectiveDensity(volume, *neighbour)) {
                     ++exposed;
                     exposedMask |= 1u << i;
                 }
-                if (!neighbour || neighbour->deleted() || inWake || !displaced(*neighbour)) continue;
-                awayX -= float(normal.x);
-                awayY -= float(normal.y);
-                awayZ -= float(normal.z);
+                if (!neighbour || neighbour->deleted() || neighbour->detached()) continue;
+                float displacement = 0.f;
+                if (neighbour->holdTicks) displacement = 1.f;
+                else if (neighbour->regrowRemaining) {
+                    displacement = float(neighbour->regrowRemaining) / float(neighbour->regrowTotal);
+                    if (neighbour->regrowStart)
+                        displacement *= std::clamp(3.f * (neighbour->regrowTarget - neighbour->regrowStart) /
+                                                       std::max(1, int(neighbour->regrowTarget)), 0.f, 1.f);
+                }
+                if (displacement <= 0.f) continue;
+                rim = std::max(rim, displacement);
+                awayX -= float(normal.x) * displacement;
+                awayY -= float(normal.y) * displacement;
+                awayZ -= float(normal.z) * displacement;
                 ++openings;
             }
-            if (openings) {
+            // Release individual rim cells at stable, staggered phases. This
+            // avoids restoring every large billboard on the first refill tick.
+            if (openings && unit(mix(seed ^ 0x35feu)) <= rim) {
                 // A carved cell contributes nothing. The dense cell beside the
                 // opening only emits a tiny rim curl pushed back into itself,
                 // so a bullet or player-sized tunnel stays visibly open.
-                std::uint32_t seed = cellHash(cellRecord.voxel, volume.id, 0x7a51u);
                 float phase = angle(seed);
                 float awayLen = std::sqrt(awayX * awayX + awayY * awayY + awayZ * awayZ);
                 if (awayLen < .05f) {
@@ -222,33 +248,28 @@ std::vector<Sample> sample(std::span<bt::smoke::Volume const> volumes, std::int3
                     cell * (awayZ * inv * .22f + .025f * std::sin(phase * .7f)),
                 };
                 list.vortex.push_back({clampInsideCell(center, offset, cell), density, Form::Vortex, 0,
-                                       spatialOrder(cellRecord.voxel, box.min)});
+                                       order, rim});
                 continue;
             }
 
             float heightT = std::clamp((center.y - minY) / height, 0.f, 1.f);
             bool topExposed = (exposedMask & (1u << 2)) != 0;
-            bool baseBand = heightT <= .22f;
-            bool disturbed = cellRecord.holdTicks || cellRecord.regrowRemaining || cellRecord.detached();
-            bool thin = density < thinThreshold || disturbed;
-            bool upper = topExposed || (heightT >= .58f && exposed >= 2);
+            // The local underside follows stair treads and ledges even when
+            // the lowest cell of the volume is several blocks below this one.
+            bool baseBand = (exposedMask & (1u << 3)) || heightT <= .22f;
+            bool thin = cellRecord.detached() || density < 76u + (seed % 96u);
+            bool upper = !baseBand && (topExposed || (heightT >= .58f && exposed >= 2));
             auto clusterResult = upper ? crownCluster(center, volume, radius, lobes)
                                        : std::pair<std::uint8_t, float>{0, -1.f};
             std::uint8_t cluster = clusterResult.first;
             float lobe = clusterResult.second;
             bool clustered = radius <= cell * 1.25f || lobe >= .15f;
             bool crownChosen = quality > 0 && upper && clustered;
-            bool gatedTop = topExposed && heightT >= .68f && !clustered && exposed < 3;
-            std::uint32_t seed = cellHash(cellRecord.voxel, volume.id, 0x7a51u);
+            bool gatedTop = !baseBand && topExposed && heightT >= .68f && !clustered && exposed < 3;
             float phase = angle(seed);
             float swirl = phase + float(phaseTick) * .11f + heightT * 2.3f;
-            std::uint32_t order = spatialOrder(cellRecord.voxel, box.min);
 
-            if (inWake) {
-                // A wake only displaces part of a cell's contents. Keep a
-                // short trailing wisp instead of painting a full billboard.
-                list.vortex.push_back({center, density, Form::Wisp, 0, order});
-            } else if (exposed && !gatedTop) {
+            if (exposed && !gatedTop) {
                 int bestFace = -1;
                 float bestScore = -1.e38f;
                 for (int i = 0; i < 6; ++i) {
@@ -327,8 +348,9 @@ std::vector<Sample> sample(std::span<bt::smoke::Volume const> volumes, std::int3
         sortSpatial(list.crown);
         sortSpatial(list.interior);
         sortSpatial(list.vortex);
+        sortSpatial(list.recovering);
         if (!list.base.empty() || !list.surface.empty() || !list.crown.empty() || !list.interior.empty() ||
-            !list.vortex.empty())
+            !list.vortex.empty() || !list.recovering.empty())
             all.push_back(std::move(list));
     }
 
@@ -341,82 +363,72 @@ std::vector<Sample> sample(std::span<bt::smoke::Volume const> volumes, std::int3
         for (auto const& list : all) total += (list.*member).size();
         return total;
     };
-    auto takeLayer = [&](auto member, Layer layer, std::uint32_t allowance) -> std::uint32_t {
-        std::size_t total = 0;
-        for (auto const& list : all) total += (list.*member).size();
-        if (!total || !allowance) return 0;
-        std::vector<std::uint32_t> shares(all.size(), 0);
-        std::uint32_t assigned = 0;
+    auto takeLayer = [&](auto member, Layer layer, std::uint32_t allowance) {
+        // Apportion by effective smoke mass before sampling. The thin cloud
+        // spends its smaller share at a higher rate, avoiding empty lanes
+        // that would otherwise come out of the dense cloud's share.
+        struct Share {
+            float mass = 0.f;
+            std::uint32_t count = 0;
+        };
+        std::vector<Share> shares(all.size());
         for (std::size_t i = 0; i < all.size(); ++i) {
-            auto n = (all[i].*member).size();
-            auto share = std::uint64_t(allowance) * std::uint64_t(n) / std::uint64_t(total);
-            shares[i] = std::uint32_t(std::min<std::uint64_t>(share, n));
-            assigned += shares[i];
+            auto const& candidates = all[i].*member;
+            if (candidates.empty()) continue;
+            std::uint32_t sum = 0;
+            for (auto const& c : candidates) sum += c.density;
+            float size = float(candidates.size());
+            shares[i].mass = size * std::pow(float(sum) / (size * 255.f), .78f);
         }
-        std::uint32_t left = allowance - std::min(allowance, assigned);
-        for (std::size_t round = 0; left && round < all.size() * 4; ++round) {
-            bool progressed = false;
-            for (std::size_t i = 0; i < all.size() && left; ++i) {
-                auto n = (all[i].*member).size();
-                if (shares[i] < n) {
-                    ++shares[i];
-                    --left;
-                    progressed = true;
+        for (std::uint32_t slot = 0; slot < allowance; ++slot) {
+            std::size_t best = all.size();
+            float highest = 0.f;
+            for (std::size_t i = 0; i < all.size(); ++i) {
+                if (shares[i].count >= (all[i].*member).size()) continue;
+                float score = shares[i].mass / (shares[i].count + 1);
+                if (score > highest) {
+                    highest = score;
+                    best = i;
                 }
             }
-            if (!progressed) break;
+            if (best == all.size()) break;
+            ++shares[best].count;
         }
-        std::uint32_t used = 0;
-        for (std::size_t i = 0; i < all.size() && used < allowance; ++i) {
+        for (std::size_t i = 0; i < all.size(); ++i) {
             auto const& candidates = all[i].*member;
-            if (candidates.empty() || !shares[i]) continue;
-            auto count = std::min<std::uint32_t>(shares[i], std::uint32_t(candidates.size()));
-            std::uint64_t salt = std::uint64_t(phaseTick) * (shares[i] * 2u + 1u) +
-                                 std::uint64_t(all[i].id) * 2654435761ull +
-                                 std::uint64_t(unsigned(layer)) * 97531ull;
-            auto start = std::size_t(salt % candidates.size());
-            for (std::uint32_t j = 0; j < count && used < allowance; ++j) {
+            auto count = shares[i].count;
+            if (!count) continue;
+            float qualityGain = quality == 0 ? 1.15f : quality == 1 ? 1.10f : 1.f;
+            float coverage = qualityGain * std::min(5.f, float(allowance) / float(count));
+            // A fractional turn per tick avoids repeating the same patch
+            // when the pool size is a multiple of the requested share.
+            std::uint32_t salt = phaseTick * 0x9e3779b9u + mix(all[i].id ^ (unsigned(layer) * 97531u));
+            auto start = std::size_t((std::uint64_t(salt) * candidates.size()) >> 32);
+            for (std::uint32_t j = 0; j < count; ++j) {
                 auto offset = std::size_t((std::uint64_t(j) * candidates.size()) / count);
                 auto const& candidate = candidates[(start + offset) % candidates.size()];
-                // Share a fixed global cap. Use a larger fraction of lanes
-                // when quality or multiple clouds reduce each cloud's budget.
-                float coverage = std::clamp(144.f * float(all.size()) / float(budget), 1.f, 1.95f);
-                out.push_back({candidate.at, candidate.density, all[i].tint, layer, all[i].id, candidate.form,
-                               coverage});
-                ++used;
+                out.push_back({candidate.at, candidate.density, all[i].tint, layer, all[i].id,
+                               candidate.form, candidate.gain * coverage});
             }
         }
-        return used;
     };
 
-    bool hasVortex = hasLayer(&Candidates::vortex) != 0;
     struct Pool {
         std::vector<Candidate> Candidates::*member;
         Layer layer;
         std::uint32_t weight;
-        std::uint32_t capacity;
+        std::uint32_t capacity = 0;
         std::uint32_t allowance = 0;
     };
-    auto weight = [&](std::vector<Candidate> Candidates::*member, std::uint32_t baseWeight) {
-        return hasLayer(member) ? baseWeight : 0u;
-    };
-    std::array<Pool, 5> pools{{
-        {&Candidates::base, Layer::Surface,
-         weight(&Candidates::base, quality == 0 ? 34u : (hasVortex ? 18u : 22u)),
-         std::uint32_t(hasLayer(&Candidates::base)), 0},
-        {&Candidates::surface, Layer::Surface,
-         weight(&Candidates::surface, quality == 0 ? (hasVortex ? 52u : 66u) : (hasVortex ? 26u : 29u)),
-         std::uint32_t(hasLayer(&Candidates::surface)), 0},
-        {&Candidates::crown, Layer::Edge,
-         weight(&Candidates::crown, quality == 0 ? 0u : (hasVortex ? 20u : 23u)),
-         std::uint32_t(hasLayer(&Candidates::crown)), 0},
-        {&Candidates::vortex, Layer::Surface,
-         hasVortex ? 12u : 0u,
-         std::uint32_t(hasLayer(&Candidates::vortex)), 0},
-        {&Candidates::interior, Layer::Interior,
-         quality == 0 ? 0u : weight(&Candidates::interior, hasVortex ? 24u : 26u),
-         std::uint32_t(hasLayer(&Candidates::interior)), 0},
+    std::array<Pool, 6> pools{{
+        {&Candidates::base, Layer::Surface, quality == 0 ? 32u : 22u},
+        {&Candidates::surface, Layer::Surface, quality == 0 ? 68u : 29u},
+        {&Candidates::crown, Layer::Edge, 23u},
+        {&Candidates::vortex, Layer::Surface, 9u},
+        {&Candidates::recovering, Layer::Surface, 8u},
+        {&Candidates::interior, Layer::Interior, 26u},
     }};
+    for (auto& pool : pools) pool.capacity = std::uint32_t(hasLayer(pool.member));
     // Allocate against only the layers that actually exist for this view. This
     // keeps a low-density cloud's thin surface visible instead of losing the
     // crown/interior budget when those forms were intentionally skipped.
@@ -435,7 +447,7 @@ std::vector<Sample> sample(std::span<bt::smoke::Volume const> volumes, std::int3
         --unassigned;
     }
     for (auto const& pool : pools)
-        if (pool.allowance) (void)takeLayer(pool.member, pool.layer, pool.allowance);
+        if (pool.allowance) takeLayer(pool.member, pool.layer, pool.allowance);
     return out;
 }
 } // namespace bt::smokeview

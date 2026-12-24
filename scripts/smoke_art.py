@@ -133,24 +133,25 @@ def wisp_texture():
 
 
 def vortex_texture():
-    # Short torn crescent thrown off the rim of a newly opened or regrowing
-    # hole. It gives edge displacement without filling the opening.
+    # Loose, wind-sheared fragments with broad soft cores. No stroked arc,
+    # hard highlights or closed outline when several wisps overlap.
     image = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
     for y in range(SIZE):
         for x in range(SIZE):
-            u = (x + 0.5 - SIZE / 2) / (SIZE / 2)
-            v = -(y + 0.5 - SIZE / 2) / (SIZE / 2)
-            angle = math.atan2(v, u)
-            radius = math.hypot(u * 0.94, v * 1.04)
-            ring = 1.0 - abs(radius - (0.38 + 0.045 * math.sin(2.0 * angle + 0.6))) / 0.15
-            opening = smooth(-0.25, 0.80, math.cos(angle + 0.45))
-            tail_center = 0.16 + 0.12 * math.sin(v * 4.1 + 0.8)
-            tail = 1.0 - abs(u - tail_center) / 0.12 - 0.24 * abs(v)
-            body = max(ring * (0.18 + 0.82 * opening), tail * 0.58)
-            shade = clamp01(0.38 + 0.48 * max(0.0, ring) + 0.20 * (0.5 + 0.5 * math.sin(angle * 2.0)))
-            grain = 0.05 * (hash01(x, y, 211) - 0.5)
-            body = smooth(0.055, 0.66, body + grain) * border_fade(u, v)
-            write_rgba(image, x, y, body, shade, 0.64)
+            u = (x + 0.5) / (SIZE / 2) - 1.0
+            v = 1.0 - (y + 0.5) / (SIZE / 2)
+            a = u + 0.13 * math.sin(4.0 * v + 0.3)
+            b = v - 0.27 * u + 0.07 * math.sin(6.0 * u + v)
+            fog = 0.0
+            for cx, cy, rx, ry, gain in (
+                (-0.18, -0.07, 0.48, 0.37, 0.72),
+                (0.26, 0.11, 0.35, 0.26, 0.56),
+                (-0.08, 0.32, 0.28, 0.25, 0.34),
+                (0.36, -0.32, 0.26, 0.17, 0.27),
+            ):
+                fog += gain * math.exp(-((a - cx) / rx) ** 2 - ((b - cy) / ry) ** 2)
+            fog *= 0.90 + 0.08 * math.sin(9 * a + 5 * b) + 0.04 * hash01(x, y, 211)
+            write_rgba(image, x, y, fog * border_fade(u, v), 0.57 + 0.08 * v, 0.65)
     return image
 
 
@@ -245,39 +246,39 @@ def definitions():
     for color, rgb in TINTS.items():
         # Main body: soft overlapping puffs form one continuous cloud mass.
         out[f"smoke_cloud_{color}"] = particle(
-            f"smoke_cloud_{color}", "bt_smoke_volume", rgb, 0.46, 0.42,
-            1.55, 2.75, 0.08, 0.12, 0.40, 24, False,
+            f"smoke_cloud_{color}", "bt_smoke_volume", rgb, 0.24, 0.54,
+            1.78, 2.68, 0.08, 0.12, 0.40, 24, False,
         )
         # Ground-hugging root puffs: darker than the sunlit crown.
         out[f"smoke_root_{color}"] = particle(
-            f"smoke_root_{color}", "bt_smoke_volume", shade_rgb(rgb, 0.81), 0.48, 0.45,
-            1.65, 2.65, 0.03, 0.05, 0.46, 16, True,
+            f"smoke_root_{color}", "bt_smoke_volume", shade_rgb(rgb, 0.81), 0.25, 0.57,
+            1.86, 2.65, 0.03, 0.05, 0.46, 16, True,
         )
         # Dense interior billows add depth without repeated bright spots.
         out[f"smoke_inner_{color}"] = particle(
-            f"smoke_inner_{color}", "bt_smoke_volume", shade_rgb(rgb, 0.84), 0.40, 0.31,
-            1.40, 2.45, 0.05, 0.08, 0.34, 18, False,
+            f"smoke_inner_{color}", "bt_smoke_volume", shade_rgb(rgb, 0.84), 0.22, 0.41,
+            1.60, 2.28, 0.05, 0.08, 0.34, 18, False,
         )
         # Sparse curls give interior parallax without covering the mass.
         out[f"smoke_wisp_{color}"] = particle(
-            f"smoke_wisp_{color}", "bt_smoke_wisp", shade_rgb(rgb, 0.82), 0.30, 0.16,
+            f"smoke_wisp_{color}", "bt_smoke_wisp", shade_rgb(rgb, 0.82), 0.19, 0.21,
             0.48, 0.88, 0.04, 0.07, 0.38, 20, False,
         )
         # Asymmetric crown clusters stay restrained so the top reads as
         # billows rather than a row of bright balls.
         out[f"smoke_edge_{color}"] = particle(
-            f"smoke_edge_{color}", "bt_smoke_crown", shade_rgb(rgb, 1.04), 0.50, 0.34,
-            1.60, 2.75, 0.10, 0.12, 0.26, 10, False,
+            f"smoke_edge_{color}", "bt_smoke_crown", shade_rgb(rgb, 1.04), 0.25, 0.45,
+            1.80, 2.70, 0.10, 0.12, 0.26, 10, False,
         )
         # Partial-density and wake-recovery puffs remain legible as mist.
         out[f"smoke_thin_{color}"] = particle(
-            f"smoke_thin_{color}", "bt_smoke_volume", shade_rgb(rgb, 0.96), 0.44, 0.39,
-            1.40, 2.45, 0.04, 0.06, 0.40, 18, False,
+            f"smoke_thin_{color}", "bt_smoke_volume", shade_rgb(rgb, 0.96), 0.24, 0.42,
+            1.70, 2.55, 0.04, 0.06, 0.40, 18, False,
         )
-        # Short-lived rim curls stay well inside the 0.6 s carve hold.
+        # Short-lived fragments turn as they rise and fade within the carve hold.
         out[f"smoke_vortex_{color}"] = particle(
-            f"smoke_vortex_{color}", "bt_smoke_vortex", shade_rgb(rgb, 1.04), 0.21, 0.48,
-            0.42, 0.86, 0.04, 0.05, 0.38, 42, False,
+            f"smoke_vortex_{color}", "bt_smoke_vortex", shade_rgb(rgb, 0.93), 0.18, 0.44,
+            0.54, 1.02, 0.20, 0.15, 0.38, 168, False,
         )
     return out
 
