@@ -14,6 +14,7 @@
 #include "ll/api/event/player/PlayerDisconnectEvent.h"
 #include "ll/api/event/world/ServerLevelTickEvent.h"
 #include "ll/api/mod/RegisterHelper.h"
+#include "mc/common/SubClientId.h"
 #include "mc/network/NetworkIdentifier.h"
 #include <mutex>
 #include <unordered_map>
@@ -21,8 +22,11 @@
 namespace bt {
 class Server {
     struct Connection {
-        uint32_t challenge;
-        uint64_t deadline;
+        uint32_t challenge = 0;
+        uint32_t session = 0;
+        uint32_t request = 0;
+        uint64_t deadline = 0;
+        Tick nextConfirm = 0;
         bool ready = false, synced = false;
         Tick nextPanel = 0;
         std::optional<Change::Data> pending;
@@ -47,8 +51,13 @@ class Server {
             std::lock_guard lock(guard);
             if (peers.contains(p.getNetworkIdentifier())) return;
             if (++serial == 0) ++serial;
-            greeting.emplace().setSerial(serial);
-            peers.insert_or_assign(p.getNetworkIdentifier(), Connection{serial, now + 200});
+            greeting.emplace();
+            greeting->setOp(Hello::OpGreeting);
+            greeting->setSerial(serial);
+            Connection connection;
+            connection.challenge = serial;
+            connection.deadline = now + 200;
+            peers.insert_or_assign(p.getNetworkIdentifier(), std::move(connection));
         }
         greeting->sendTo(p);
     }
@@ -77,7 +86,7 @@ class Server {
                 std::lock_guard lock(guard);
                 auto it = peers.find(p.getNetworkIdentifier());
                 if (it == peers.end() || !it->second.ready) return true;
-                session = it->second.challenge;
+                session = it->second.session;
                 auto& connection = it->second;
                 sync = !connection.synced;
                 connection.synced = true;
@@ -124,33 +133,62 @@ class Server {
     uint32_t sessionOf(Player& p) {
         std::lock_guard lock(guard);
         auto it = peers.find(p.getNetworkIdentifier());
-        return it != peers.end() && it->second.ready ? it->second.challenge : 0;
+        return it != peers.end() && it->second.ready ? it->second.session : 0;
     }
     void configure(NetworkIdentifier const& id, Change::Data const& request) {
         std::lock_guard lock(guard);
         auto it = peers.find(id);
         if (it == peers.end()) return;
         auto& c = it->second;
-        if (!c.ready || request.session != c.challenge || c.pending || now < c.nextPanel) return;
+        if (!c.ready || request.session != c.session || c.pending || now < c.nextPanel) return;
         c.pending = request;
         c.nextPanel = now + (request.op == EditOp::Refresh ? 1 : 6);
     }
     void enqueue(NetworkIdentifier const& id, Input input) {
         std::lock_guard lock(guard);
         auto it = peers.find(id);
-        if (it == peers.end() || !it->second.ready || it->second.challenge != input.session ||
+        if (it == peers.end() || !it->second.ready || it->second.session != input.session ||
             it->second.queue.size() >= 16)
             return;
         it->second.queue.push_back({input, millis()});
     }
     void acknowledge(NetworkIdentifier const& id, Hello const& message) {
         if (!registryReady) return;
-        std::lock_guard lock(guard);
-        auto it = peers.find(id);
-        if (it == peers.end() || it->second.ready || !message.valid(1) || message.serial() != it->second.challenge)
-            return;
-        it->second.ready = true;
-        ll::mod::NativeMod::current()->getLogger().info("BT protocol 1 client acknowledged " BT_VERSION);
+        std::optional<Hello> confirmation;
+        {
+            std::lock_guard lock(guard);
+            auto it = peers.find(id);
+            if (it == peers.end() || !message.valid(Hello::OpAck) || !message.requestId() ||
+                message.serial() != it->second.challenge)
+                return;
+            auto& connection = it->second;
+            if (connection.ready) {
+                if (connection.request != message.requestId() || now < connection.nextConfirm) return;
+            } else {
+                auto request = message.requestId();
+                auto session = allocateSessionId(
+                    connection.challenge, request,
+                    [this](uint32_t candidate) {
+                        for (auto const& [peerId, peer] : peers) {
+                            (void)peerId;
+                            if (peer.ready && peer.session == candidate) return true;
+                        }
+                        return false;
+                    });
+                if (!session) return;
+                connection.ready = true;
+                connection.request = request;
+                connection.session = session;
+                ll::mod::NativeMod::current()->getLogger().info(
+                    "BT protocol gen=2 client acknowledged " BT_VERSION);
+            }
+            connection.nextConfirm = now + 2;
+            confirmation.emplace();
+            confirmation->setOp(Hello::OpConfirm);
+            confirmation->setSerial(connection.session);
+            confirmation->setRequestId(connection.request);
+        }
+        if (confirmation) confirmation->sendToClient(id, SubClientId::PrimaryClient);
     }
     bool load() {
         if (!loadAttempted) {
@@ -206,8 +244,8 @@ class Server {
             std::lock_guard lock(guard);
             auto it = peers.find(e.self().getNetworkIdentifier());
             if (it != peers.end()) {
-                panel::forget(it->second.challenge);
-                game::leave(it->second.challenge);
+                panel::forget(it->second.session);
+                game::leave(it->second.session);
                 peers.erase(it);
             }
         });

@@ -11,6 +11,7 @@
 #include <optional>
 #include <thread>
 
+using bt::clientlifecycle::AckWindow;
 using bt::clientlifecycle::CatalogSync;
 using bt::clientlifecycle::Greeting;
 using bt::clientlifecycle::GreetingReason;
@@ -22,260 +23,197 @@ using bt::clientlifecycle::State;
 namespace {
 using Lifecycle = State<std::uint64_t>;
 using LockedLifecycle = SerializedState<std::uint64_t>;
-constexpr std::uint64_t Local = 0;
 constexpr std::uint64_t RemoteA = 100;
 constexpr std::uint64_t RemoteB = 200;
 
-void testBasicAndEarlySettings() {
+void testRequestBoundConfirmation() {
     Lifecycle lifecycle;
     assert(lifecycle.currentPhase() == Phase::Idle);
-    assert(lifecycle.stage(1, RemoteA) == Greeting::Rejected);
-    assert(lifecycle.stage(0, RemoteA) == Greeting::Rejected);
+    assert(lifecycle.confirm(1, 10, RemoteA).greeting == Greeting::Rejected);
 
-    lifecycle.beginJoin(false);
+    lifecycle.beginJoin(100, false);
     assert(lifecycle.currentPhase() == Phase::Joining);
-    assert(lifecycle.stage(7, RemoteA) == Greeting::Staged);
-    assert(lifecycle.stage(7, RemoteA) == Greeting::Duplicate);
-    assert(lifecycle.stage(9, RemoteA) == Greeting::Staged);
+    assert(lifecycle.joinRequestValue() == 100);
+    assert(lifecycle.pendingCount() == 0);
+    assert(lifecycle.packetStatus(10, RemoteA) == PacketStatus::NoCandidate);
+
+    auto wrongRequest = lifecycle.confirm(99, 10, RemoteA);
+    assert(wrongRequest.greeting == Greeting::Rejected && wrongRequest.reason == GreetingReason::WrongRequest);
+    assert(lifecycle.pendingCount() == 0);
+
+    auto confirmed = lifecycle.confirm(100, 10, RemoteA);
+    assert(confirmed.greeting == Greeting::Staged && confirmed.reason == GreetingReason::None);
+    assert(lifecycle.confirmedSessionValue() == 10);
     assert(lifecycle.pendingCount() == 1);
-    assert(lifecycle.activeSessionValue() == 0);
-    assert(lifecycle.accepts(9, RemoteA));
-    assert(!lifecycle.accepts(9, RemoteB));
-    assert(lifecycle.packetStatus(7, RemoteA) == PacketStatus::Retired);
-    assert(lifecycle.packetStatus(9, RemoteB) == PacketStatus::WrongSource);
+    assert(lifecycle.packetStatus(10, RemoteA) == PacketStatus::AcceptedPending);
+    assert(lifecycle.packetStatus(10, RemoteB) == PacketStatus::WrongSource);
+    assert(lifecycle.packetStatus(11, RemoteA) == PacketStatus::WrongSession);
 
-    int applied = 0;
-    PacketStatus status = PacketStatus::NoCandidate;
-    assert(lifecycle.applyPacket(9, RemoteA, [&] { ++applied; }, &status));
-    assert(status == PacketStatus::AcceptedPending && applied == 1);
+    auto joined = lifecycle.joinLevel(false);
+    assert(joined.session == 10 && !joined.implicitBegin);
+    assert(lifecycle.activeSessionValue() == 10);
+    assert(lifecycle.packetStatus(10, RemoteA) == PacketStatus::AcceptedActive);
+    assert(!lifecycle.accepts(10, RemoteB));
 
-    auto early = lifecycle.joinLevel(std::nullopt);
-    assert(!early.implicitBegin && early.session == 9);
-    assert(lifecycle.currentPhase() == Phase::InLevel);
-    assert(lifecycle.activeSessionValue() == 9);
-    assert(lifecycle.promote(std::nullopt) == 0);
-    assert(lifecycle.accepts(9, RemoteA));
-    assert(!lifecycle.accepts(9, RemoteB));
-    assert(lifecycle.packetStatus(9, RemoteA) == PacketStatus::AcceptedActive);
-    assert(lifecycle.applyPacket(9, RemoteA, [&] { ++applied; }, &status));
-    assert(status == PacketStatus::AcceptedActive && applied == 2);
-    assert(lifecycle.stage(9, RemoteA) == Greeting::Duplicate);
-    assert(lifecycle.stage(7, RemoteA) == Greeting::Rejected);
-    assert(lifecycle.stage(10, RemoteB) == Greeting::Rejected);
-}
-
-void testOldAndFreshSourceOrdering() {
-    Lifecycle lifecycle;
-    std::uint32_t serial = 20;
-    for (bool oldFirst : {true, false}) {
-        auto oldSerial = serial++;
-        auto freshSerial = serial++;
-        lifecycle.beginJoin(false);
-        if (oldFirst) {
-            assert(lifecycle.stage(oldSerial, RemoteA) == Greeting::Staged);
-            assert(lifecycle.stage(freshSerial, RemoteB) == Greeting::Staged);
-        } else {
-            assert(lifecycle.stage(freshSerial, RemoteB) == Greeting::Staged);
-            assert(lifecycle.stage(oldSerial, RemoteA) == Greeting::Staged);
-        }
-        assert(lifecycle.pendingCount() == 2);
-        auto joined = lifecycle.joinLevel(std::optional<std::uint64_t>{RemoteB}, false, true);
-        assert(joined.session == freshSerial);
-        assert(lifecycle.accepts(freshSerial, RemoteB));
-        assert(!lifecycle.accepts(oldSerial, RemoteA));
-        lifecycle.leave();
-    }
-
-    // A remote path that lacks the real peer id must not guess by enqueue order.
-    lifecycle.beginJoin(false);
-    assert(lifecycle.stage(30, RemoteA) == Greeting::Staged);
-    assert(lifecycle.stage(31, RemoteB) == Greeting::Staged);
-    assert(lifecycle.joinLevel(std::nullopt, false, true).session == 0);
-    assert(lifecycle.pendingCount() == 2 && lifecycle.needsPromotion());
-    assert(lifecycle.promote(std::nullopt, true) == 0);
-    assert(lifecycle.promote(std::optional<std::uint64_t>{RemoteB}, true) == 31);
+    // A late confirmation is still valid before level join, then promotes.
     lifecycle.leave();
+    lifecycle.beginJoin(200, false);
+    auto beforeConfirm = lifecycle.joinLevel(false);
+    assert(beforeConfirm.session == 0 && lifecycle.pendingCount() == 0);
+    assert(lifecycle.promote() == 0);
+    auto late = lifecycle.confirm(200, 20, RemoteA);
+    assert(late.greeting == Greeting::Staged && lifecycle.needsPromotion());
+    assert(lifecycle.promote() == 20);
+    assert(lifecycle.packetStatus(20, RemoteA) == PacketStatus::AcceptedActive);
+
+    // Local integrated worlds use the same confirmation contract.
+    lifecycle.leave();
+    lifecycle.beginJoin(300, true);
+    assert(lifecycle.joinLevel(true).session == 0);
+    assert(lifecycle.promote() == 0);
+    assert(lifecycle.confirm(300, 30, RemoteB).greeting == Greeting::Staged);
+    assert(lifecycle.promote() == 30);
+    assert(lifecycle.packetStatus(30, RemoteB) == PacketStatus::AcceptedActive);
 }
 
-void testRepeatedJoinAndLatePromotion() {
+void testAckWindowPreservesValidSerial() {
+    AckWindow window;
+    window.reset(50);
+    window.add(20);
+    window.add(10);
+    assert(window.awaiting() && window.count() == 2 && window.matchesRequest(50));
+    // The delayed older serial must not displace or hide the valid serial.
+    assert(window.accepts(50, 20));
+    assert(window.accepts(50, 10));
+    assert(!window.accepts(51, 20) && !window.matchesRequest(51));
+    window.confirmed();
+    assert(!window.awaiting());
+    assert(window.accepts(50, 20));
+    window.reset(51);
+    assert(!window.accepts(50, 20));
+    for (std::uint32_t serial = 1; serial <= AckWindow::MaxSerials + 4; ++serial) window.add(serial);
+    assert(window.count() == AckWindow::MaxSerials);
+    assert(!window.accepts(51, 1));
+    assert(window.accepts(51, static_cast<std::uint32_t>(AckWindow::MaxSerials + 4)));
+}
+
+void testDuplicateJoinAndRenewal() {
     LockedLifecycle lifecycle;
     int resets = 0;
-    lifecycle.beginJoin(false, [&] { ++resets; });
+    lifecycle.beginJoin(7, false, [&] { ++resets; });
     assert(resets == 1);
-    assert(lifecycle.stage(7, RemoteA) == Greeting::Staged);
-    auto first = lifecycle.joinLevel(std::nullopt, false, [&] { ++resets; });
-    assert(first.session == 7 && !first.implicitBegin);
-    assert(lifecycle.session() == 7 && resets == 1);
+    assert(lifecycle.confirm(7, 10, RemoteA).greeting == Greeting::Staged);
+    auto first = lifecycle.joinLevel(false, [&] { ++resets; });
+    assert(first.session == 10 && resets == 1 && lifecycle.session() == 10);
 
-    auto repeated = lifecycle.joinLevel(std::nullopt, false, [&] { ++resets; });
-    assert(repeated.session == 7 && !repeated.implicitBegin);
-    assert(lifecycle.session() == 7 && lifecycle.activeSessionValue() == 7);
-    assert(lifecycle.currentPhase() == Phase::InLevel && resets == 1);
-
-    auto mismatchedRepeat = lifecycle.joinLevel(std::optional<std::uint64_t>{RemoteB}, false, [&] { ++resets; });
-    assert(mismatchedRepeat.session == 7 && lifecycle.session() == 7 && resets == 1);
-    int applied = 0;
-    assert(lifecycle.applyPacket(7, RemoteA, [&] { ++applied; }));
-    assert(applied == 1);
-
+    auto repeated = lifecycle.joinLevel(false, [&] { ++resets; });
+    assert(repeated.session == 10 && lifecycle.session() == 10 && resets == 1);
+    assert(lifecycle.confirm(8, 10, RemoteA).greeting == Greeting::Rejected);
+    assert(lifecycle.confirm(7, 10, RemoteA).greeting == Greeting::Duplicate);
+    auto renewed = lifecycle.confirm(7, 11, RemoteA);
+    assert(renewed.greeting == Greeting::Renewed);
+    assert(lifecycle.session() == 11 && lifecycle.activeSessionValue() == 11);
+    assert(lifecycle.packetStatus(10, RemoteA) == PacketStatus::Retired);
+    assert(lifecycle.applyPacket(10, RemoteA, [] {} ) == false);
+    assert(lifecycle.applyPacket(11, RemoteA, [] {} ) == true);
+    assert(lifecycle.confirm(7, 12, RemoteB).greeting == Greeting::Rejected);
+    assert(lifecycle.session() == 11);
     lifecycle.leave([&] { ++resets; });
-    assert(lifecycle.session() == 0 && resets == 2);
-    lifecycle.beginJoin(false, [&] { ++resets; });
-    assert(resets == 3);
-    auto late = lifecycle.joinLevel(std::nullopt, false, [&] { ++resets; });
-    assert(late.session == 0 && !late.implicitBegin && resets == 3);
-    assert(lifecycle.stage(12, RemoteB) == Greeting::Staged);
-    assert(lifecycle.needsPromotion());
-    auto lateAgain = lifecycle.joinLevel(std::nullopt, false, [&] { ++resets; });
-    assert(lateAgain.session == 12 && !lateAgain.implicitBegin);
-    assert(lifecycle.session() == 12 && resets == 3 && !lifecycle.needsPromotion());
+    assert(lifecycle.session() == 0 && lifecycle.activeSessionValue() == 0);
 }
 
-void testMismatchPreservesPendingAndLocalFallback() {
+void testCrossGenerationReconnectAndDelayedOldSerial() {
     Lifecycle lifecycle;
-    lifecycle.beginJoin(false);
-    assert(lifecycle.stage(30, RemoteA) == Greeting::Staged);
-    auto wrong = lifecycle.joinLevel(std::optional<std::uint64_t>{RemoteB});
-    assert(wrong.session == 0 && lifecycle.pendingCount() == 1);
-    assert(lifecycle.needsPromotion());
-    int applied = 0;
+    lifecycle.beginJoin(1, false);
+    assert(lifecycle.confirm(1, 10, RemoteA).greeting == Greeting::Staged);
+    assert(lifecycle.joinLevel(false).session == 10);
+    lifecycle.leave();
+
+    // Same source + same serial is valid for a fresh join request.
+    lifecycle.beginJoin(2, false);
+    assert(lifecycle.confirm(2, 10, RemoteA).greeting == Greeting::Staged);
+    assert(lifecycle.joinLevel(false).session == 10);
+    lifecycle.leave();
+
+    lifecycle.beginJoin(3, false);
+    // A delayed confirmation from the old request cannot bind the new join.
+    auto oldRequest = lifecycle.confirm(2, 10, RemoteA);
+    assert(oldRequest.greeting == Greeting::Rejected && oldRequest.reason == GreetingReason::WrongRequest);
+    assert(lifecycle.confirm(3, 20, RemoteA).greeting == Greeting::Staged);
+    // A delayed old serial with the current request cannot replace a newer binding.
+    auto oldSerial = lifecycle.confirm(3, 10, RemoteA);
+    assert(oldSerial.greeting == Greeting::Rejected && oldSerial.reason == GreetingReason::Retired);
+    assert(lifecycle.joinLevel(false).session == 20);
+    auto late = lifecycle.confirm(3, 10, RemoteA);
+    assert(late.greeting == Greeting::Rejected && late.reason == GreetingReason::Retired);
+    assert(lifecycle.activeSessionValue() == 20);
+}
+
+void testSettingsActiveOnlyAndStrictSource() {
+    LockedLifecycle lifecycle;
+    std::atomic<int> applied{0};
+    lifecycle.beginJoin(9, false, [] {});
+    assert(lifecycle.confirm(9, 42, RemoteA).greeting == Greeting::Staged);
+
     PacketStatus status = PacketStatus::NoCandidate;
-    assert(lifecycle.applyPacket(30, RemoteA, [&] { ++applied; }, &status));
-    assert(status == PacketStatus::AcceptedPending && applied == 1);
-    assert(lifecycle.promote(std::optional<std::uint64_t>{RemoteB}) == 0);
-    assert(lifecycle.pendingCount() == 1);
-    assert(lifecycle.promote(std::nullopt) == 30);
-    assert(lifecycle.accepts(30, RemoteA));
+    assert(!lifecycle.applyPacket(42, RemoteA, [&] { ++applied; }, &status, true));
+    assert(status == PacketStatus::AcceptedPending && applied.load() == 0);
+    assert(!lifecycle.applyPacket(42, RemoteB, [&] { ++applied; }, &status, true));
+    assert(status == PacketStatus::WrongSource && applied.load() == 0);
+    // Default API still reports the confirmed pending candidate, while the
+    // production Client path passes activeOnly=true.
+    assert(lifecycle.applyPacket(42, RemoteA, [&] { ++applied; }, &status));
+    assert(status == PacketStatus::AcceptedPending && applied.load() == 1);
 
-    lifecycle.leave();
-    lifecycle.beginJoin(true);
-    assert(lifecycle.stage(40, RemoteA) == Greeting::Staged);
-    assert(lifecycle.stage(14, RemoteB) == Greeting::Staged);
-    assert(lifecycle.pendingCount() == 2);
-    auto localFallback = lifecycle.joinLevel(std::optional<std::uint64_t>{Local});
-    assert(localFallback.session == 14);
-    assert(lifecycle.accepts(14, RemoteB));
-    assert(!lifecycle.accepts(40, RemoteA));
+    assert(lifecycle.joinLevel(false, [] {}).session == 42);
+    assert(!lifecycle.applyPacket(42, RemoteB, [&] { ++applied; }, &status, true));
+    assert(status == PacketStatus::WrongSource && applied.load() == 1);
+    assert(lifecycle.applyPacket(42, RemoteA, [&] { ++applied; }, &status, true));
+    assert(status == PacketStatus::AcceptedActive && applied.load() == 2);
 }
 
-void testCrossGenerationAndSameGenerationRetired() {
-    Lifecycle lifecycle;
-    lifecycle.beginJoin(false);
-    assert(lifecycle.stage(10, RemoteA) == Greeting::Staged);
-    assert(lifecycle.joinLevel(std::optional<std::uint64_t>{RemoteA}, false, true).session == 10);
-
-    lifecycle.leave();
-    lifecycle.beginJoin(false);
-    // Server restart/reconnect may reuse the same source and serial in a new generation.
-    assert(lifecycle.stage(10, RemoteA) == Greeting::Staged);
-    assert(lifecycle.joinLevel(std::optional<std::uint64_t>{RemoteA}, false, true).session == 10);
-
-    lifecycle.leave();
-    lifecycle.beginJoin(false);
-    assert(lifecycle.stage(20, RemoteA) == Greeting::Staged);
-    assert(lifecycle.stage(21, RemoteA) == Greeting::Staged);
-    auto replay = lifecycle.stageDetailed(20, RemoteA);
-    assert(replay.greeting == Greeting::Rejected && replay.reason == GreetingReason::Retired);
-    assert(lifecycle.joinLevel(std::optional<std::uint64_t>{RemoteA}, false, true).session == 21);
-}
-
-void testRenewalAndSameSerialTwoSources() {
-    Lifecycle lifecycle;
-    lifecycle.beginJoin(false);
-    assert(lifecycle.stage(11, RemoteA) == Greeting::Staged);
-    assert(lifecycle.joinLevel(std::optional<std::uint64_t>{RemoteA}, false, true).session == 11);
-    assert(lifecycle.stage(11, RemoteA) == Greeting::Duplicate);
-    assert(lifecycle.stage(12, RemoteA) == Greeting::Renewed);
-    assert(lifecycle.activeSessionValue() == 12);
-    assert(lifecycle.accepts(12, RemoteA));
-    assert(!lifecycle.accepts(11, RemoteA));
-    assert(lifecycle.stage(13, RemoteB) == Greeting::Rejected);
-
-    lifecycle.leave();
-    lifecycle.beginJoin(false);
-    assert(lifecycle.stage(7, RemoteA) == Greeting::Staged);
-    assert(lifecycle.stage(7, RemoteB) == Greeting::Staged);
-    int applied = 0;
-    PacketStatus status = PacketStatus::NoCandidate;
-    assert(!lifecycle.applyPacket(
-        7, RemoteA, [&] { ++applied; }, &status, std::optional<std::uint64_t>{RemoteB}));
-    assert(status == PacketStatus::WrongSource && applied == 0);
-    assert(lifecycle.applyPacket(
-        7, RemoteB, [&] { ++applied; }, &status, std::optional<std::uint64_t>{RemoteB}));
-    assert(status == PacketStatus::AcceptedPending && applied == 1);
-    auto joined = lifecycle.joinLevel(std::optional<std::uint64_t>{RemoteB}, false, true);
-    assert(joined.session == 7 && lifecycle.accepts(7, RemoteB));
-    assert(!lifecycle.accepts(7, RemoteA));
-}
-
-void testSettingsTimingAndRejectReasons() {
-    Lifecycle lifecycle;
-    lifecycle.beginJoin(false);
-    int applied = 0;
-    PacketStatus status = PacketStatus::AcceptedActive;
-    assert(!lifecycle.applyPacket(0, RemoteA, [&] { ++applied; }, &status));
-    assert(status == PacketStatus::NoSerial && applied == 0);
-    assert(!lifecycle.applyPacket(7, RemoteA, [&] { ++applied; }, &status));
-    assert(status == PacketStatus::NoCandidate && applied == 0);
-
-    assert(lifecycle.stage(7, RemoteA) == Greeting::Staged);
-    assert(!lifecycle.applyPacket(7, RemoteB, [&] { ++applied; }, &status));
-    assert(status == PacketStatus::WrongSource);
-    assert(!lifecycle.applyPacket(8, RemoteA, [&] { ++applied; }, &status));
-    assert(status == PacketStatus::WrongSession);
-    assert(lifecycle.applyPacket(7, RemoteA, [&] { ++applied; }, &status));
-    assert(status == PacketStatus::AcceptedPending && applied == 1);
-
-    assert(lifecycle.stage(8, RemoteA) == Greeting::Staged);
-    assert(!lifecycle.applyPacket(7, RemoteA, [&] { ++applied; }, &status));
-    assert(status == PacketStatus::Retired && applied == 1);
-    assert(lifecycle.applyPacket(8, RemoteA, [&] { ++applied; }, &status));
-    assert(status == PacketStatus::AcceptedPending && applied == 2);
-    assert(lifecycle.joinLevel(std::nullopt).session == 8);
-
-    lifecycle.leave();
-    assert(!lifecycle.applyPacket(8, RemoteA, [&] { ++applied; }, &status));
-    assert(status == PacketStatus::Idle && applied == 2);
-}
-
-void testCatalogResync() {
+void testCatalogSyncSessionBudgetAndCap() {
     CatalogSync sync;
     assert(!sync.due(0, 0));
-    assert(!sync.due(7, 1000));
-    assert(sync.attempts() == 0);
-    assert(!sync.due(7, 1499));
-    assert(sync.due(7, 1500));
-    assert(sync.attempts() == 1);
-    assert(!sync.due(7, 2000));
-    assert(sync.due(7, 3500));
-    assert(sync.attempts() == 2);
-    sync.accepted(7, true);
-    assert(sync.syncedSession() == 7 && sync.attempts() == 0);
-    assert(!sync.due(7, 10000));
-    // A renewed session whose catalog came from the old session must retry.
-    assert(!sync.due(8, 10000));
-    assert(sync.due(8, 10500));
-    assert(sync.attempts() == 1);
-    sync.accepted(8, false);
-    assert(sync.syncedSession() == 0);
-
-    sync.reset();
-    assert(!sync.due(9, 20000));
+    assert(!sync.due(9, 1000));
     for (std::uint32_t i = 0; i < CatalogSync::MaxAttempts; ++i) {
-        assert(sync.due(9, 20500 + i * CatalogSync::RetryMs));
+        assert(sync.due(9, 1500 + i * CatalogSync::RetryMs));
     }
     assert(sync.attempts() == CatalogSync::MaxAttempts);
-    assert(!sync.due(9, 20500 + CatalogSync::MaxAttempts * CatalogSync::RetryMs));
+    assert(!sync.due(9, 50000));
+    sync.accepted(9, false);
     assert(sync.attempts() == CatalogSync::MaxAttempts);
+    assert(!sync.due(9, 50000));
+
+    // A new session gets a fresh retry budget and timer.
+    sync.accepted(10, false);
+    assert(sync.syncedSession() == 0 && sync.attempts() == 0);
+    assert(!sync.due(10, 1000));
+    assert(sync.due(10, 1500));
+    assert(sync.attempts() == 1);
+    sync.accepted(10, true);
+    assert(sync.syncedSession() == 10 && sync.attempts() == 0);
+    assert(!sync.due(10, 50000));
+
+    // Session change alone resets an exhausted budget even before a snapshot.
+    sync.reset();
+    sync.due(11, 1000);
+    for (std::uint32_t i = 0; i < CatalogSync::MaxAttempts; ++i) {
+        assert(sync.due(11, 1500 + i * CatalogSync::RetryMs));
+    }
+    assert(sync.attempts() == CatalogSync::MaxAttempts);
+    assert(!sync.due(11, 50000));
+    assert(!sync.due(12, 60000));
+    assert(sync.due(12, 60500));
 }
 
 void testAtomicApplication() {
     LockedLifecycle lifecycle;
     std::atomic<int> writes{0};
 
-    lifecycle.beginJoin(false, [&] { writes.store(0); });
-    assert(lifecycle.stage(10, RemoteB) == Greeting::Staged);
-    assert(lifecycle.joinLevel(std::nullopt, false, [&] { writes.store(0); }).session == 10);
+    lifecycle.beginJoin(1, false, [&] { writes.store(0); });
+    assert(lifecycle.confirm(1, 10, RemoteB).greeting == Greeting::Staged);
+    assert(lifecycle.joinLevel(false, [&] { writes.store(0); }).session == 10);
     assert(!lifecycle.applyPacket(10, RemoteA, [&] { writes.store(88); }));
     assert(writes.load() == 0);
     assert(lifecycle.applyPacket(10, RemoteB, [&] { writes.store(2); }));
@@ -316,9 +254,9 @@ void testAtomicApplication() {
     assert(writes.load() == 0);
     assert(lifecycle.session() == 0);
 
-    lifecycle.beginJoin(false, [&] { writes.store(0); });
-    assert(lifecycle.stage(52, RemoteA) == Greeting::Staged);
-    assert(lifecycle.joinLevel(std::nullopt, false, [&] { writes.store(0); }).session == 52);
+    lifecycle.beginJoin(2, false, [&] { writes.store(0); });
+    assert(lifecycle.confirm(2, 20, RemoteA).greeting == Greeting::Staged);
+    assert(lifecycle.joinLevel(false, [&] { writes.store(0); }).session == 20);
     std::promise<void> joinCallbackEntered, joinStarting;
     std::atomic<bool> joinDone{false};
     {
@@ -327,7 +265,7 @@ void testAtomicApplication() {
     }
     {
         std::thread packet([&] {
-            bool accepted = lifecycle.applyPacket(52, RemoteA, [&] {
+            bool accepted = lifecycle.applyPacket(20, RemoteA, [&] {
                 joinCallbackEntered.set_value();
                 std::unique_lock lock(waitMutex);
                 waitCv.wait(lock, [&] { return release; });
@@ -338,7 +276,7 @@ void testAtomicApplication() {
         joinCallbackEntered.get_future().wait();
         std::thread transition([&] {
             joinStarting.set_value();
-            lifecycle.beginJoin(false, [&] { writes.store(0); });
+            lifecycle.beginJoin(3, false, [&] { writes.store(0); });
             joinDone.store(true);
         });
         joinStarting.get_future().wait();
@@ -356,40 +294,18 @@ void testAtomicApplication() {
     assert(writes.load() == 0);
     assert(lifecycle.currentPhase() == Phase::Joining);
     assert(lifecycle.session() == 0);
-
-    assert(lifecycle.stage(60, RemoteA) == Greeting::Staged);
-    assert(lifecycle.session() == 0);
-    assert(lifecycle.applyPacket(60, RemoteA, [&] { writes.store(4); }));
-    assert(writes.load() == 4);
-    assert(lifecycle.stage(61, RemoteA) == Greeting::Staged);
-    assert(!lifecycle.applyPacket(60, RemoteA, [&] { writes.store(91); }));
-    assert(writes.load() == 4);
-
-    assert(lifecycle.joinLevel(std::nullopt, false, [&] { writes.store(0); }).session == 61);
-    auto repeated = lifecycle.joinLevel(std::nullopt, false, [&] { writes.store(99); });
-    assert(repeated.session == 61 && writes.load() == 4);
-    assert(lifecycle.stage(62, RemoteA) == Greeting::Renewed);
-    assert(lifecycle.session() == 62);
-    assert(!lifecycle.applyPacket(61, RemoteA, [&] { writes.store(90); }));
-    assert(lifecycle.applyPacket(62, RemoteA, [&] { writes.store(3); }));
-    assert(writes.load() == 3);
-    assert(lifecycle.stage(62, RemoteB) == Greeting::Rejected);
-    assert(lifecycle.stage(61, RemoteA) == Greeting::Rejected);
-    lifecycle.leave([&] { writes.store(0); });
 }
 
 } // namespace
 
 int main() {
-    testBasicAndEarlySettings();
-    testOldAndFreshSourceOrdering();
-    testRepeatedJoinAndLatePromotion();
-    testMismatchPreservesPendingAndLocalFallback();
-    testCrossGenerationAndSameGenerationRetired();
-    testRenewalAndSameSerialTwoSources();
-    testSettingsTimingAndRejectReasons();
-    testCatalogResync();
+    testRequestBoundConfirmation();
+    testAckWindowPreservesValidSerial();
+    testDuplicateJoinAndRenewal();
+    testCrossGenerationReconnectAndDelayedOldSerial();
+    testSettingsActiveOnlyAndStrictSource();
+    testCatalogSyncSessionBudgetAndCap();
     testAtomicApplication();
-    std::puts("PASS: client lifecycle peer selection, early settings, repeated join, reconnect, resync cap and atomic apply");
+    std::puts("PASS: client lifecycle confirmation binding, ack window, active-only settings, reconnect and resync cap");
     return 0;
 }

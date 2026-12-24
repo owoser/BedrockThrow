@@ -28,6 +28,7 @@ std::mutex catalogMutex;
 std::shared_ptr<Catalog const> authorityState;
 std::shared_ptr<Catalog const> viewState;
 uint32_t viewRevision = 0;
+uint32_t viewSession = 0;
 
 std::shared_ptr<Catalog const> emptyCatalog() {
     static auto empty = std::make_shared<Catalog>();
@@ -513,6 +514,7 @@ void clearView() {
     std::lock_guard lock(catalogMutex);
     viewState.reset();
     viewRevision = 0;
+    viewSession = 0;
 }
 
 void publish(Catalog catalog) {
@@ -805,23 +807,27 @@ bool read(Settings::Data const& data, Catalog& output, std::string* error) {
     return decode(data.catalog, output, error);
 }
 
-void receive(Settings::Data const& data) {
-    if (data.catalog.empty()) return;
-    if (data.rules.error()) return;
+ReceiveStatus receive(Settings::Data const& data) {
+    if (data.catalog.empty() || data.rules.error()) return ReceiveStatus::Invalid;
     Catalog decoded;
     std::string error;
-    if (!read(data, decoded, &error)) return;
+    if (!read(data, decoded, &error)) return ReceiveStatus::Invalid;
+    if (decoded.items.empty()) return ReceiveStatus::Incomplete;
     for (auto& item : decoded.items) {
         for (auto const& field : rule::fields) {
             if (field.page == rule::General || field.page == rule::Debug) item.rules[field.key] = data.rules[field.key];
         }
-        if (item.rules.error()) return;
+        if (item.rules.error()) return ReceiveStatus::Invalid;
     }
     auto next = std::make_shared<Catalog const>(std::move(decoded));
     std::lock_guard lock(catalogMutex);
-    if (data.registryRevision < viewRevision) return;
+    if (viewState && viewSession == data.session && data.registryRevision < viewRevision) {
+        return ReceiveStatus::Stale;
+    }
+    viewSession = data.session;
     viewRevision = data.registryRevision;
     viewState = std::move(next);
+    return ReceiveStatus::Published;
 }
 
 } // namespace bt::pack

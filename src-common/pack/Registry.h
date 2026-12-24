@@ -3,6 +3,7 @@
 #include "config/Rules.h"
 #include "protocol/Settings.h"
 #include <nlohmann/json.hpp>
+#include <cstdint>
 #include <filesystem>
 #include <map>
 #include <memory>
@@ -44,8 +45,9 @@ struct Catalog {
 std::shared_ptr<Catalog const> authority();
 std::shared_ptr<Catalog const> view();
 Item const* find(Catalog const& catalog, std::string_view id);
+enum class ReceiveStatus : std::uint8_t { Published, Stale, Invalid, Incomplete };
 void clearView();
-void receive(Settings::Data const& data);
+ReceiveStatus receive(Settings::Data const& data);
 
 // Runtime integration helpers. authority() and view() remain non-null even
 // before the first registry has been loaded.

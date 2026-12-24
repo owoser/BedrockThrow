@@ -147,6 +147,7 @@ int main() {
     catalog.items[1].rules[smokeRadius] = 8;
     catalog.items[1].rules[smokeLife] = 20;
     Settings::Data packet;
+    packet.session = 7;
     packet.revision = 7;
     packet.rules = Rules{};
     packet.rules[enabled] = 0;
@@ -157,7 +158,7 @@ int main() {
     assert(!packet.catalog.empty() && packet.catalog.size() < 32u * 1024u &&
            packet.catalog.size() < Settings::MaxCatalogBytes);
     packet.registryRevision = 3;
-    pack::receive(packet);
+    assert(pack::receive(packet) == pack::ReceiveStatus::Published);
     auto first = pack::view();
     assert(first && !first->items.empty());
     auto* synced = pack::find(*first, "test:blue_smoke");
@@ -167,21 +168,39 @@ int main() {
     assert(synced->rules[enabled] == 0 && synced->rules[cooldown] == 1.25f);
     assert(synced->rules[numbers] == 1 && synced->rules[testShield] == 1);
 
+    // Same-revision menu replies remain valid and update the visible rules.
+    auto reply = packet;
+    reply.rules[cooldown] = 2.0f;
+    assert(pack::receive(reply) == pack::ReceiveStatus::Published);
+    auto replied = pack::view();
+    auto* repliedCustom = pack::find(*replied, "test:blue_smoke");
+    assert(replied != first && repliedCustom && repliedCustom->rules[cooldown] == 2.0f);
+
     // Older revisions and corrupt payloads leave the current view untouched.
     auto stale = packet;
     stale.registryRevision = 2;
-    pack::receive(stale);
-    assert(pack::view() == first);
+    assert(pack::receive(stale) == pack::ReceiveStatus::Stale);
+    assert(pack::view() == replied);
     auto corrupt = packet;
     corrupt.registryRevision = 5;
     corrupt.catalog[0] = 'X';
-    pack::receive(corrupt);
-    assert(pack::view() == first);
+    assert(pack::receive(corrupt) == pack::ReceiveStatus::Invalid);
+    assert(pack::view() == replied);
     auto invalidRules = packet;
     invalidRules.registryRevision = 5;
     invalidRules.rules[smokeRadius] = std::numeric_limits<float>::quiet_NaN();
-    pack::receive(invalidRules);
-    assert(pack::view() == first);
+    assert(pack::receive(invalidRules) == pack::ReceiveStatus::Invalid);
+    assert(pack::view() == replied);
+
+    // A new session isolates the old view even when its registry revision is lower.
+    auto nextSession = packet;
+    nextSession.session = 8;
+    nextSession.registryRevision = 1;
+    assert(pack::receive(nextSession) == pack::ReceiveStatus::Published);
+    auto isolated = pack::view();
+    assert(isolated != replied && !isolated->items.empty());
+    auto* isolatedCustom = pack::find(*isolated, "test:blue_smoke");
+    assert(isolatedCustom && isolatedCustom->rules[cooldown] == 1.25f);
     std::vector<char> oversized(Settings::MaxCatalogBytes + 1, 'x');
     pack::Catalog decoded;
     assert(!pack::decode(oversized, decoded, &error));
@@ -200,5 +219,5 @@ int main() {
     assert(pack::view() != nullptr && pack::view()->items.empty());
 
     fs::remove_all(dir, ec);
-    std::puts("PASS: registry loading, validation, bounded sync, per-item snapshot and stale rejection");
+    std::puts("PASS: registry loading, validation, same-revision replies, session isolation and stale rejection");
 }

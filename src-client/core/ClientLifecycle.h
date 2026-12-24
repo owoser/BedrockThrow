@@ -15,10 +15,10 @@ enum class GreetingReason : std::uint8_t {
     None,
     NoSerial,
     Idle,
+    WrongRequest,
     Retired,
     WrongSource,
     Superseded,
-    Capacity,
 };
 
 struct StageResult {
@@ -26,9 +26,6 @@ struct StageResult {
     GreetingReason reason = GreetingReason::None;
 };
 
-// Packet acceptance is source-and-serial bound. Pending packets are accepted
-// only for the greeting of the current generation, so an early Settings can
-// arrive before level activation without widening acceptance to other peers.
 enum class PacketStatus : std::uint8_t {
     AcceptedActive,
     AcceptedPending,
@@ -45,49 +42,41 @@ struct JoinResult {
     bool implicitBegin = false;
 };
 
-// Pure lifecycle state machine. NetworkId is an opaque comparable value. The
-// client passes the packet handler's remote NetworkIdentifier while tests use
-// integers. Client-local network identifiers are never used as remote peers.
+// Pure lifecycle state machine. A session is bound only from a Hello
+// confirmation carrying the current join request id and the server's
+// authoritative serial. Raw server greetings never bind a source or session.
 template <class NetworkId>
 class State {
 public:
-    static constexpr std::size_t MaxPending = 8;
     static constexpr std::size_t MaxRetired = 32;
 
-    void beginJoin(bool localServerHint = false) {
+    void beginJoin(std::uint32_t requestId, bool localServerHint = false) {
         retireCurrent();
         if (++generation == 0) generation = 1;
         phase = Phase::Joining;
+        joinRequest = requestId;
         localServer = localServerHint;
+        confirmedSession = 0;
+        confirmedSource.reset();
         activeSession = 0;
         activeSource.reset();
-        clearPending();
-        nextOrder = 1;
     }
 
-    JoinResult joinLevel(std::optional<NetworkId> const& expected, bool localHint = false,
-                         bool requireExpected = false) {
+    JoinResult joinLevel(bool localHint = false) {
         JoinResult result;
         if (phase == Phase::InLevel) {
             if (localHint) localServer = true;
-            // Repeated join events are idempotent. An already active session
-            // stays active and its world state is not reset. If the greeting
-            // arrived late, activate it without starting another generation.
-            if (activeSession) {
-                result.session = activeSession;
-                return result;
-            }
-            result.session = activate(expected, requireExpected);
+            result.session = activeSession ? activeSession : activate();
             return result;
         }
         if (phase == Phase::Idle) {
-            beginJoin(localHint);
+            beginJoin(0, localHint);
             result.implicitBegin = true;
         } else if (localHint) {
             localServer = true;
         }
         phase = Phase::InLevel;
-        result.session = activate(expected, requireExpected);
+        result.session = activate();
         return result;
     }
 
@@ -95,16 +84,18 @@ public:
         retireCurrent();
         if (++generation == 0) generation = 1;
         phase = Phase::Idle;
+        joinRequest = 0;
         localServer = false;
+        confirmedSession = 0;
+        confirmedSource.reset();
         activeSession = 0;
         activeSource.reset();
-        clearPending();
-        nextOrder = 1;
     }
 
-    StageResult stageDetailed(std::uint32_t serial, NetworkId const& source) {
+    StageResult confirm(std::uint32_t requestId, std::uint32_t serial, NetworkId const& source) {
         if (!serial) return {Greeting::Rejected, GreetingReason::NoSerial};
         if (phase == Phase::Idle) return {Greeting::Rejected, GreetingReason::Idle};
+        if (!requestId || requestId != joinRequest) return {Greeting::Rejected, GreetingReason::WrongRequest};
         if (isRetired(source, serial)) return {Greeting::Rejected, GreetingReason::Retired};
         if (activeSession) {
             if (!activeSource || !(*activeSource == source)) {
@@ -114,154 +105,87 @@ public:
             retire(source, activeSession, generation);
             activeSession = serial;
             activeSource = source;
-            clearPending();
+            confirmedSession = serial;
+            confirmedSource = source;
             return {Greeting::Renewed, GreetingReason::None};
         }
-
-        std::optional<Candidate>* sameSource = nullptr;
-        std::optional<Candidate>* free = nullptr;
-        for (auto& slot : pending) {
-            if (!slot) {
-                if (!free) free = &slot;
-                continue;
+        if (confirmedSession) {
+            if (!confirmedSource || !(*confirmedSource == source)) {
+                return {Greeting::Rejected, GreetingReason::WrongSource};
             }
-            if (slot->generation != generation) {
-                slot.reset();
-                if (!free) free = &slot;
-                continue;
-            }
-            if (slot->source == source) {
-                sameSource = &slot;
-                break;
-            }
-        }
-        if (sameSource) {
-            auto& candidate = **sameSource;
-            if (candidate.serial == serial) {
-                candidate.order = nextOrder++;
-                return {Greeting::Duplicate, GreetingReason::None};
-            }
-            retire(source, candidate.serial, generation);
-            candidate.serial = serial;
-            candidate.order = nextOrder++;
+            if (serial == confirmedSession) return {Greeting::Duplicate, GreetingReason::None};
+            retire(source, confirmedSession, generation);
+            confirmedSession = serial;
+            confirmedSource = source;
             return {Greeting::Staged, GreetingReason::Superseded};
         }
-        if (!free) {
-            std::optional<Candidate>* oldest = nullptr;
-            for (auto& slot : pending)
-                if (slot && (!oldest || slot->order < (*oldest)->order)) oldest = &slot;
-            if (!oldest) return {Greeting::Rejected, GreetingReason::Capacity};
-            retire((*oldest)->source, (*oldest)->serial, generation);
-            oldest->reset();
-            free = oldest;
-        }
-        free->emplace(Candidate{serial, source, generation, nextOrder++});
+        confirmedSession = serial;
+        confirmedSource = source;
         return {Greeting::Staged, GreetingReason::None};
     }
 
-    Greeting stage(std::uint32_t serial, NetworkId const& source) {
-        return stageDetailed(serial, source).greeting;
-    }
-
-    std::uint32_t promote(std::optional<NetworkId> const& expected, bool requireExpected = false) {
+    std::uint32_t promote() {
         if (phase != Phase::InLevel || activeSession) return 0;
-        return activate(expected, requireExpected);
+        return activate();
     }
 
-    PacketStatus packetStatus(std::uint32_t serial, NetworkId const& source,
-                              std::optional<NetworkId> const& expected = std::nullopt) const {
+    PacketStatus packetStatus(std::uint32_t serial, NetworkId const& source) const {
         if (!serial) return PacketStatus::NoSerial;
-        if (expected && !(*expected == source)) return PacketStatus::WrongSource;
         if (activeSession) {
             if (!activeSource || !(*activeSource == source)) return PacketStatus::WrongSource;
             return serial == activeSession ? PacketStatus::AcceptedActive : PacketStatus::Retired;
         }
         if (phase == Phase::Idle) return PacketStatus::Idle;
         if (isRetired(source, serial)) return PacketStatus::Retired;
-        bool sameSource = false;
-        bool sameSerial = false;
-        for (auto const& slot : pending) {
-            if (!slot || slot->generation != generation) continue;
-            if (slot->source == source) {
-                sameSource = true;
-                if (slot->serial == serial) return PacketStatus::AcceptedPending;
-            }
-            if (slot->serial == serial) sameSerial = true;
+        if (confirmedSession) {
+            if (!confirmedSource || !(*confirmedSource == source)) return PacketStatus::WrongSource;
+            return serial == confirmedSession ? PacketStatus::AcceptedPending : PacketStatus::WrongSession;
         }
-        if (sameSource) return PacketStatus::WrongSession;
-        if (sameSerial) return PacketStatus::WrongSource;
         return PacketStatus::NoCandidate;
     }
 
-    bool accepts(std::uint32_t serial, NetworkId const& source,
-                 std::optional<NetworkId> const& expected = std::nullopt) const {
-        auto status = packetStatus(serial, source, expected);
+    bool accepts(std::uint32_t serial, NetworkId const& source) const {
+        auto status = packetStatus(serial, source);
         return status == PacketStatus::AcceptedActive || status == PacketStatus::AcceptedPending;
     }
 
     template <class Apply>
     bool applyPacket(std::uint32_t serial, NetworkId const& source, Apply&& apply,
-                     PacketStatus* decision = nullptr,
-                     std::optional<NetworkId> const& expected = std::nullopt) {
-        auto status = packetStatus(serial, source, expected);
+                     PacketStatus* decision = nullptr, bool activeOnly = false) {
+        auto status = packetStatus(serial, source);
         if (decision) *decision = status;
-        if (status != PacketStatus::AcceptedActive && status != PacketStatus::AcceptedPending) return false;
+        if (status == PacketStatus::AcceptedPending && !activeOnly) {
+            apply();
+            return true;
+        }
+        if (status != PacketStatus::AcceptedActive) return false;
         apply();
         return true;
     }
 
     [[nodiscard]] Phase currentPhase() const noexcept { return phase; }
     [[nodiscard]] std::uint32_t activeSessionValue() const noexcept { return activeSession; }
+    [[nodiscard]] std::uint32_t confirmedSessionValue() const noexcept { return confirmedSession; }
+    [[nodiscard]] std::uint32_t joinRequestValue() const noexcept { return joinRequest; }
     [[nodiscard]] std::uint64_t currentGeneration() const noexcept { return generation; }
     [[nodiscard]] bool localServerJoin() const noexcept { return localServer; }
     [[nodiscard]] bool needsPromotion() const noexcept {
-        return phase == Phase::InLevel && !activeSession && pendingCount() != 0;
+        return phase == Phase::InLevel && !activeSession && confirmedSession != 0;
     }
-    [[nodiscard]] std::size_t pendingCount() const noexcept {
-        std::size_t count = 0;
-        for (auto const& slot : pending)
-            if (slot && slot->generation == generation) ++count;
-        return count;
-    }
+    [[nodiscard]] std::size_t pendingCount() const noexcept { return confirmedSession ? 1u : 0u; }
     [[nodiscard]] std::optional<NetworkId> activeNetworkId() const { return activeSource; }
-    [[nodiscard]] std::optional<NetworkId> pendingNetworkId() const {
-        std::optional<NetworkId> result;
-        std::uint64_t order = 0;
-        for (auto const& slot : pending) {
-            if (!slot || slot->generation != generation) continue;
-            if (!result || slot->order > order) {
-                result = slot->source;
-                order = slot->order;
-            }
-        }
-        return result;
-    }
+    [[nodiscard]] std::optional<NetworkId> pendingNetworkId() const { return confirmedSource; }
 
 private:
-    struct Candidate {
-        std::uint32_t serial = 0;
-        NetworkId source{};
-        std::uint64_t generation = 0;
-        std::uint64_t order = 0;
-    };
     struct Retired {
         NetworkId source{};
         std::uint32_t serial = 0;
         std::uint64_t generation = 0;
     };
 
-    void clearPending() {
-        for (auto& slot : pending) slot.reset();
-    }
-
-    void retirePending() {
-        for (auto const& slot : pending)
-            if (slot && slot->generation == generation) retire(slot->source, slot->serial, generation);
-    }
-
     void retireCurrent() {
         if (activeSession && activeSource) retire(*activeSource, activeSession, generation);
-        retirePending();
+        if (confirmedSession && confirmedSource) retire(*confirmedSource, confirmedSession, generation);
     }
 
     void retire(NetworkId const& source, std::uint32_t serial, std::uint64_t retiredGeneration) {
@@ -274,63 +198,103 @@ private:
         retiredNext = (retiredNext + 1) % retired.size();
     }
 
+    std::optional<std::uint32_t> currentSerialForSource(NetworkId const& source) const {
+        if (activeSession && activeSource && *activeSource == source) return activeSession;
+        if (confirmedSession && confirmedSource && *confirmedSource == source) return confirmedSession;
+        return std::nullopt;
+    }
+
     bool isRetired(NetworkId const& source, std::uint32_t serial) const {
-        for (auto const& slot : retired)
-            if (slot && slot->generation == generation && slot->serial == serial && slot->source == source)
-                return true;
+        for (auto const& slot : retired) {
+            if (!slot || slot->source != source || slot->serial != serial) continue;
+            if (slot->generation == generation) return true;
+            // A prior-generation retired serial is allowed only when this
+            // source has no different current binding. Same-number reconnect
+            // therefore works, while a delayed old serial cannot roll back a
+            // newer confirmed session.
+            auto current = currentSerialForSource(source);
+            if (current && *current != serial) return true;
+        }
         return false;
     }
 
-    std::uint32_t activate(std::optional<NetworkId> const& expected, bool requireExpected) {
-        if (phase != Phase::InLevel || activeSession) return 0;
-        Candidate const* chosen = nullptr;
-        if (expected) {
-            for (auto const& slot : pending) {
-                if (!slot || slot->generation != generation || !(slot->source == *expected)) continue;
-                if (!chosen || slot->order > chosen->order) chosen = &*slot;
-            }
-            // A local world can expose a local identity that does not match
-            // the greeting source. Fall back only for that local marker.
-            if (!chosen && localServer) {
-                for (auto const& slot : pending) {
-                    if (!slot || slot->generation != generation) continue;
-                    if (!chosen || slot->order > chosen->order) chosen = &*slot;
-                }
-            }
-            // A mismatched remote expectation is not proof that the staged
-            // source is stale. Keep pending intact so a later expected or
-            // local promotion can still activate the observed connection.
-            if (!chosen) return 0;
-        } else {
-            if (requireExpected && !localServer) return 0;
-            for (auto const& slot : pending) {
-                if (!slot || slot->generation != generation) continue;
-                if (!chosen || slot->order > chosen->order) chosen = &*slot;
-            }
-            if (!chosen) return 0;
-        }
-        auto serial = chosen->serial;
-        auto source = chosen->source;
-        for (auto const& slot : pending) {
-            if (!slot || slot->generation != generation) continue;
-            if (slot->serial == serial && slot->source == source) continue;
-            retire(slot->source, slot->serial, generation);
-        }
-        activeSession = serial;
-        activeSource = source;
-        clearPending();
+    std::uint32_t activate() {
+        if (phase != Phase::InLevel || activeSession || !confirmedSession || !confirmedSource) return 0;
+        activeSession = confirmedSession;
+        activeSource = confirmedSource;
         return activeSession;
     }
 
     Phase phase = Phase::Idle;
     std::uint64_t generation = 0;
+    std::uint32_t joinRequest = 0;
+    std::uint32_t confirmedSession = 0;
+    std::optional<NetworkId> confirmedSource;
     std::uint32_t activeSession = 0;
     std::optional<NetworkId> activeSource;
     bool localServer = false;
-    std::uint64_t nextOrder = 1;
-    std::array<std::optional<Candidate>, MaxPending> pending{};
     std::array<std::optional<Retired>, MaxRetired> retired{};
     std::size_t retiredNext = 0;
+};
+
+// Bounded acknowledgement window for the current join request. A delayed old
+// greeting serial may be acknowledged, but it must not evict a still-valid
+// serial or cause the matching confirmation to be rejected.
+class AckWindow {
+public:
+    static constexpr std::size_t MaxSerials = 16;
+
+    void reset(std::uint32_t request = 0) {
+        request_ = request;
+        count_ = 0;
+        awaitingConfirm_ = false;
+    }
+
+    void add(std::uint32_t serial) {
+        if (!request_ || !serial) return;
+        for (std::size_t i = 0; i < count_; ++i) {
+            if (serials_[i] == serial) {
+                for (std::size_t j = i; j + 1 < count_; ++j) serials_[j] = serials_[j + 1];
+                serials_[count_ - 1] = serial;
+                awaitingConfirm_ = true;
+                return;
+            }
+        }
+        if (count_ == MaxSerials) {
+            for (std::size_t i = 1; i < MaxSerials; ++i) serials_[i - 1] = serials_[i];
+            serials_[MaxSerials - 1] = serial;
+        } else {
+            serials_[count_++] = serial;
+        }
+        awaitingConfirm_ = true;
+    }
+
+    [[nodiscard]] bool matchesRequest(std::uint32_t request) const noexcept {
+        return request && request == request_;
+    }
+
+    [[nodiscard]] bool accepts(std::uint32_t request, std::uint32_t serial) const {
+        if (!matchesRequest(request) || !serial) return false;
+        for (std::size_t i = 0; i < count_; ++i)
+            if (serials_[i] == serial) return true;
+        return false;
+    }
+
+    void confirmed() { awaitingConfirm_ = false; }
+    [[nodiscard]] std::uint32_t request() const noexcept { return request_; }
+    [[nodiscard]] std::size_t count() const noexcept { return count_; }
+    [[nodiscard]] bool awaiting() const noexcept { return awaitingConfirm_; }
+    [[nodiscard]] std::array<std::uint32_t, MaxSerials> serials() const {
+        std::array<std::uint32_t, MaxSerials> result{};
+        for (std::size_t i = 0; i < count_; ++i) result[i] = serials_[i];
+        return result;
+    }
+
+private:
+    std::uint32_t request_ = 0;
+    std::array<std::uint32_t, MaxSerials> serials_{};
+    std::size_t count_ = 0;
+    bool awaitingConfirm_ = false;
 };
 
 // Bounded retry state for the first Settings snapshot. A missing catalog is
@@ -346,9 +310,11 @@ public:
         synced_.store(0, std::memory_order_relaxed);
         retryAt_.store(0, std::memory_order_relaxed);
         attempts_.store(0, std::memory_order_relaxed);
+        budgetSession_.store(0, std::memory_order_relaxed);
     }
 
     void accepted(std::uint32_t session, bool hasCatalog) {
+        resetBudgetFor(session);
         synced_.store(hasCatalog ? session : 0, std::memory_order_relaxed);
         if (hasCatalog) {
             retryAt_.store(0, std::memory_order_relaxed);
@@ -358,6 +324,7 @@ public:
 
     bool due(std::uint32_t session, std::uint64_t now) {
         if (!session) return false;
+        resetBudgetFor(session);
         if (synced_.load(std::memory_order_relaxed) == session) return false;
         if (attempts_.load(std::memory_order_relaxed) >= MaxAttempts) return false;
         auto dueAt = retryAt_.load(std::memory_order_relaxed);
@@ -371,8 +338,6 @@ public:
         if (!retryAt_.compare_exchange_strong(expected, now + RetryMs, std::memory_order_relaxed)) return false;
         auto previous = attempts_.load(std::memory_order_relaxed);
         if (previous >= MaxAttempts) return false;
-        // Only one thread can advance an expired slot. Keep the cap exact
-        // when a concurrent waiter observes the same timer value.
         if (!attempts_.compare_exchange_strong(previous, previous + 1, std::memory_order_relaxed)) return false;
         return previous < MaxAttempts;
     }
@@ -385,39 +350,42 @@ public:
     }
 
 private:
+    void resetBudgetFor(std::uint32_t session) {
+        auto current = budgetSession_.load(std::memory_order_relaxed);
+        if (current == session) return;
+        if (!budgetSession_.compare_exchange_strong(current, session, std::memory_order_relaxed)) return;
+        attempts_.store(0, std::memory_order_relaxed);
+        retryAt_.store(0, std::memory_order_relaxed);
+        if (synced_.load(std::memory_order_relaxed) != session) synced_.store(0, std::memory_order_relaxed);
+    }
+
     std::atomic<std::uint32_t> synced_{0};
     std::atomic<std::uint32_t> attempts_{0};
     std::atomic<std::uint64_t> retryAt_{0};
+    std::atomic<std::uint32_t> budgetSession_{0};
 };
 
-// Thread-safe production wrapper. Lock order is:
-//   SerializedState::mutex_ -> Client::lock -> module locks.
-// Callback code may acquire Client/module locks, but must never re-enter this
-// state machine. All lifecycle transitions and packet applications are
-// serialized by the same mutex, closing the validate/apply race without a
-// second lock or reversed acquisition path.
+// Thread-safe wrapper. All transitions and packet applications are serialized
+// by the same mutex so validation and application cannot cross leave/join.
 template <class NetworkId>
 class SerializedState {
 public:
     template <class Reset>
-    void beginJoin(bool localServer, Reset&& reset) {
+    void beginJoin(std::uint32_t requestId, bool localServer, Reset&& reset) {
         std::lock_guard lock(mutex_);
-        state_.beginJoin(localServer);
+        state_.beginJoin(requestId, localServer);
         session_.store(0, std::memory_order_release);
         reset();
     }
 
     template <class Reset>
-    JoinResult joinLevel(std::optional<NetworkId> const& expected, bool localHint, Reset&& reset,
-                         bool requireExpected = false) {
+    JoinResult joinLevel(bool localHint, Reset&& reset) {
         std::lock_guard lock(mutex_);
-        auto result = state_.joinLevel(expected, localHint, requireExpected);
+        auto result = state_.joinLevel(localHint);
         if (result.implicitBegin) {
             session_.store(0, std::memory_order_release);
             reset();
         }
-        // A repeated join without an active session must not erase a mirror
-        // that an earlier activation already published.
         if (result.session) session_.store(result.session, std::memory_order_release);
         return result;
     }
@@ -430,36 +398,30 @@ public:
         reset();
     }
 
-    StageResult stageDetailed(std::uint32_t serial, NetworkId const& source) {
+    StageResult confirm(std::uint32_t requestId, std::uint32_t serial, NetworkId const& source) {
         std::lock_guard lock(mutex_);
-        auto result = state_.stageDetailed(serial, source);
+        auto result = state_.confirm(requestId, serial, source);
         session_.store(state_.activeSessionValue(), std::memory_order_release);
         return result;
     }
 
-    Greeting stage(std::uint32_t serial, NetworkId const& source) {
-        return stageDetailed(serial, source).greeting;
-    }
-
-    std::uint32_t promote(std::optional<NetworkId> const& expected, bool requireExpected = false) {
+    std::uint32_t promote() {
         std::lock_guard lock(mutex_);
-        auto session = state_.promote(expected, requireExpected);
+        auto session = state_.promote();
         if (session) session_.store(session, std::memory_order_release);
         return session;
     }
 
     template <class Apply>
     bool applyPacket(std::uint32_t serial, NetworkId const& source, Apply&& apply,
-                     PacketStatus* decision = nullptr,
-                     std::optional<NetworkId> const& expected = std::nullopt) {
+                     PacketStatus* decision = nullptr, bool activeOnly = false) {
         std::lock_guard lock(mutex_);
-        return state_.applyPacket(serial, source, apply, decision, expected);
+        return state_.applyPacket(serial, source, apply, decision, activeOnly);
     }
 
-    [[nodiscard]] PacketStatus packetStatus(std::uint32_t serial, NetworkId const& source,
-                                            std::optional<NetworkId> const& expected = std::nullopt) const {
+    [[nodiscard]] PacketStatus packetStatus(std::uint32_t serial, NetworkId const& source) const {
         std::lock_guard lock(mutex_);
-        return state_.packetStatus(serial, source, expected);
+        return state_.packetStatus(serial, source);
     }
     [[nodiscard]] bool needsPromotion() const {
         std::lock_guard lock(mutex_);
@@ -473,6 +435,14 @@ public:
     [[nodiscard]] std::uint32_t activeSessionValue() const {
         std::lock_guard lock(mutex_);
         return state_.activeSessionValue();
+    }
+    [[nodiscard]] std::uint32_t confirmedSessionValue() const {
+        std::lock_guard lock(mutex_);
+        return state_.confirmedSessionValue();
+    }
+    [[nodiscard]] std::uint32_t joinRequestValue() const {
+        std::lock_guard lock(mutex_);
+        return state_.joinRequestValue();
     }
     [[nodiscard]] std::uint64_t currentGeneration() const {
         std::lock_guard lock(mutex_);
