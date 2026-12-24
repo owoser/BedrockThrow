@@ -21,8 +21,12 @@ inline constexpr Tick TicksPerSecond = 20;
 inline constexpr std::uint16_t DefaultMaxCells = 4096;
 inline constexpr std::uint16_t DefaultMaxVolumes = 8;
 inline constexpr std::uint16_t MaxActiveVolumes = 32;
-inline constexpr std::uint16_t SnapshotChunkCells = 512;
+// 200 cells * 20-byte compact wire records + 72-byte header = 4072 bytes.
+inline constexpr std::uint16_t SnapshotChunkCells = 200;
+inline constexpr std::uint16_t MaxSnapshotChunks = 32;
 inline constexpr std::uint16_t DeltaPatchCells = 64;
+inline constexpr std::size_t MaxInboxPackets =
+    static_cast<std::size_t>(MaxActiveVolumes) * MaxSnapshotChunks;
 inline constexpr float MaxWorldHorizontal = 30000000.f;
 inline constexpr float MaxWorldVertical = 4096.f;
 inline constexpr std::uint32_t InvalidIndex = std::numeric_limits<std::uint32_t>::max();
@@ -71,7 +75,7 @@ enum CellFlags : std::uint8_t { Detached = 1, Deleted = 128 };
 struct Config {
     float cellSize = .5f;
     float radius = 6.f;
-    float height = 3.5f;
+    float height = 5.f;
     float densityScale = 1.f;
     std::uint16_t maxCells = DefaultMaxCells;
     std::uint16_t maxVolumes = DefaultMaxVolumes;
@@ -144,6 +148,8 @@ struct Volume {
     std::uint64_t sourceEntity = 0;
     Tick age = 0;
     Config config{};
+    bool grounded = false;
+    std::int32_t groundY = 0;
     std::uint8_t tint = 0;
     std::uint16_t occlusionMilli = 1000;
     bool hideNames = true;
@@ -175,6 +181,8 @@ struct Change {
     std::uint64_t sourceEntity = 0;
     bool sourceChanged = false;
     bool removedVolume = false;
+    std::uint32_t baseRevision = 0;
+    Tick tick = 0;
     std::vector<Cell> patches;
 };
 
@@ -319,7 +327,7 @@ inline void recordPatch(std::vector<Cell>* patches, Cell const& c) {
 inline void eraseAt(Volume& v, std::uint32_t i, std::vector<Cell>* patches) {
     if (i >= v.cells.size()) return;
     Cell removed = v.cells[i];
-    removed.flags |= Deleted;
+    removed.flags = Deleted;
     removed.density = 0;
     removed.emergeTicks = removed.holdTicks = removed.regrowRemaining = removed.regrowTotal = 0;
     removed.regrowStart = 0;
@@ -359,16 +367,79 @@ inline std::uint8_t targetDensity(Config const& cfg) noexcept {
     return static_cast<std::uint8_t>(std::clamp<long>(std::lround(255.f * cfg.densityScale), 1L, 255L));
 }
 
-inline bool insideDomain(Config const& cfg, Vec3f source, Voxel p) noexcept {
-    Voxel origin = toVoxel(source, cfg.cellSize);
-    int const vertical = std::max(1, static_cast<int>(std::ceil(cfg.height / cfg.cellSize)));
-    int const low = -(vertical / 2);
-    int const high = low + vertical - 1;
-    int const dy = p.y - origin.y;
-    if (dy < low || dy > high) return false;
-    Vec3f c = cellCenter(p, cfg.cellSize);
-    float const dx = c.x - source.x, dz = c.z - source.z;
-    return dx * dx + dz * dz <= cfg.radius * cfg.radius + 1.e-4f;
+inline bool insideDomain(Config const& cfg, Vec3f source, Voxel p, bool grounded = false,
+                          std::int32_t groundY = 0) noexcept {
+    Voxel const origin = toVoxel(source, cfg.cellSize);
+    float const heightCells = std::max(1.f, cfg.height / cfg.cellSize);
+    float const radiusCells = std::max(1.f, cfg.radius / cfg.cellSize);
+    std::int64_t const dx = std::int64_t{p.x} - std::int64_t{origin.x};
+    std::int64_t const dy = std::int64_t{p.y} - std::int64_t{origin.y};
+    std::int64_t const dz = std::int64_t{p.z} - std::int64_t{origin.z};
+    double const cellLimit = double(radiusCells) + 1.0;
+    if (std::abs(double(dx)) > cellLimit || std::abs(double(dz)) > cellLimit) return false;
+
+    double const wx = (double(p.x) + .5) * cfg.cellSize - source.x;
+    double const wz = (double(p.z) + .5) * cfg.cellSize - source.z;
+    double const radial = std::sqrt(wx * wx + wz * wz);
+    if (radial > double(cfg.radius) + 1.e-4) return false;
+    float const rn = float(std::clamp(radial / std::max(1.e-5, double(cfg.radius)), 0.0, 1.0));
+    float const seed = float(origin.x) * .137f + float(origin.z) * .193f;
+    float const angle = std::atan2(float(wz), float(wx));
+    float const lobe =
+        .50f * std::sin(2.f * angle + rn * 2.2f + seed) +
+        .32f * std::sin(3.f * angle - rn * 2.8f - seed * .7f + .8f) +
+        .18f * std::sin(5.f * angle + rn * 1.7f + seed * 1.3f);
+    float const notchRaw = std::max(0.f, -std::sin(3.f * angle + seed * .9f + rn * 1.5f));
+    float const notch = notchRaw * notchRaw;
+    float const organic = std::clamp(.98f + .20f * lobe - .28f * notch, .38f, 1.08f);
+
+    if (grounded) {
+        int const downCells = std::min(
+            static_cast<int>(heightCells) / 2,
+            std::max(1, static_cast<int>(std::ceil(std::min(2.5f, cfg.radius * .4f) / cfg.cellSize))));
+        if (p.y < groundY - downCells) return false;
+        if (p.y < groundY) {
+            int const below = groundY - p.y;
+            float const reach = 1.f - float(below) / float(downCells + 2) * .55f;
+            return rn <= reach;
+        }
+        float const above = (float(p.y - groundY) + 1.f) * cfg.cellSize;
+        if (above <= cfg.cellSize + 1.e-4f) return true;
+        float const base = std::sqrt(std::max(0.f, 1.f - rn * rn));
+        return above <= std::min(cfg.height, cfg.height * base * organic) + 1.e-4f;
+    }
+
+    int const cells = std::max(1, static_cast<int>(heightCells));
+    int const down = cells / 2;
+    int const up = cells - 1 - down;
+    if (dy < -down || dy > up) return false;
+    if (down + up == 0) return rn <= organic;
+    float const u = std::clamp((float(dy) + float(down)) / float(down + up), 0.f, 1.f);
+    float const vertical = u * 2.f - 1.f;
+    float const lateral = std::sqrt(std::max(0.f, 1.f - vertical * vertical));
+    return rn <= lateral * organic + 1.e-4f;
+}
+
+template <class Blocked>
+bool hasGroundBelow(Config const& cfg, Voxel origin, Blocked const& blocked, std::int32_t* groundY = nullptr) {
+    int const probe =
+        std::max(1, static_cast<int>(std::ceil(std::min(2.5f, cfg.radius * .4f) / cfg.cellSize)));
+    for (int d = 1; d <= probe; ++d) {
+        if (blocked(Voxel{origin.x, origin.y - d, origin.z})) {
+            if (groundY) *groundY = origin.y - d + 1;
+            return true;
+        }
+    }
+    return false;
+}
+
+template <class Blocked>
+bool hasGroundBelow(Config const& cfg, Voxel origin, Blocked const& blocked) {
+    int const probe =
+        std::max(1, static_cast<int>(std::ceil(std::min(2.5f, cfg.radius * .4f) / cfg.cellSize)));
+    for (int d = 1; d <= probe; ++d)
+        if (blocked(Voxel{origin.x, origin.y - d, origin.z})) return true;
+    return false;
 }
 
 inline bool adjacentToSmoke(Volume const& v, Voxel p) noexcept {
@@ -395,14 +466,24 @@ bool spawn(Volume& v, std::uint32_t id, std::int32_t dimension, Vec3f source, Mo
     v.config = cfg;
     Voxel origin = toVoxel(source, cfg.cellSize);
     if (blocked(origin)) return false;
+    std::int32_t groundY = origin.y;
+    bool const grounded = hasGroundBelow(cfg, origin, blocked, &groundY);
+    v.grounded = grounded;
+    v.groundY = groundY;
 
     struct Node { Voxel p; std::uint16_t depth; };
     std::deque<Node> queue;
-    auto delay = [&](std::uint16_t depth) {
-        std::uint32_t const maxDepth = static_cast<std::uint32_t>(std::ceil(cfg.radius / cfg.cellSize)) +
-                                       static_cast<std::uint32_t>(std::ceil(cfg.height / cfg.cellSize)) + 1u;
-        return static_cast<std::uint16_t>(std::min<std::uint32_t>(
-            cfg.spreadTicks, static_cast<std::uint32_t>(depth) * cfg.spreadTicks / std::max(1u, maxDepth)));
+    std::uint32_t const maxDepth = static_cast<std::uint32_t>(std::ceil(cfg.radius / cfg.cellSize)) +
+                                   static_cast<std::uint32_t>(std::ceil(cfg.height / cfg.cellSize)) + 1u;
+    auto delay = [&](Voxel pos, std::uint16_t depth) {
+        std::uint32_t value = static_cast<std::uint32_t>(depth) * cfg.spreadTicks / std::max(1u, maxDepth);
+        if (grounded) {
+            int const dy = std::max(0, pos.y - origin.y);
+            std::uint32_t const verticalSteps =
+                static_cast<std::uint32_t>(std::max(1.f, std::ceil(cfg.height / cfg.cellSize)));
+            value += static_cast<std::uint32_t>(dy) * cfg.spreadTicks / std::max(1u, verticalSteps * 3u);
+        }
+        return static_cast<std::uint16_t>(std::min<std::uint32_t>(cfg.spreadTicks, value));
     };
     std::uint8_t const fill = targetDensity(cfg);
     Cell originCell{};
@@ -419,12 +500,12 @@ bool spawn(Volume& v, std::uint32_t id, std::int32_t dimension, Vec3f source, Mo
         for (auto s : steps) {
             if (v.cells.size() >= cfg.maxCells) break;
             Voxel n = cur.p + s;
-            if (!insideDomain(cfg, source, n) || v.has(n) || blocked(n)) continue;
+            if (!insideDomain(cfg, source, n, grounded, groundY) || v.has(n) || blocked(n)) continue;
             Cell c{};
             c.voxel = n;
             c.density = fill;
             c.regrowTarget = fill;
-            c.emergeTicks = delay(static_cast<std::uint16_t>(std::min<std::uint32_t>(cur.depth + 1u, 65535u)));
+            c.emergeTicks = delay(n, static_cast<std::uint16_t>(std::min<std::uint32_t>(cur.depth + 1u, 65535u)));
             insertOrUpdate(v, c);
             queue.push_back({n, static_cast<std::uint16_t>(std::min<std::uint32_t>(cur.depth + 1u, 65535u))});
         }
@@ -437,51 +518,129 @@ template <class Blocked>
 bool moveSource(Volume& v, Vec3f source, Blocked&& blocked, std::uint64_t sourceEntity = 0,
                 std::vector<Cell>* patches = nullptr) {
     if (v.mode != Mode::Follow || !v.config.valid() || !inWorld(source)) return false;
+    if (source == v.source && sourceEntity == v.sourceEntity) return false;
+    Voxel const origin = toVoxel(source, v.config.cellSize);
+    Voxel const previousOrigin = toVoxel(v.source, v.config.cellSize);
+    Vec3f const previousSource = v.source;
     bool changed = source != v.source || sourceEntity != v.sourceEntity;
     v.source = source;
     v.sourceEntity = sourceEntity;
+    // Sub-voxel movement changes the carrier position but cannot alter the
+    // occupancy grid. Avoid a full-domain AABB scan for this common case.
+    if (origin == previousOrigin) return changed;
+    if (source != previousSource) {
+        std::int32_t groundY = origin.y;
+        bool const grounded = hasGroundBelow(v.config, origin, blocked, &groundY);
+        if (grounded != v.grounded || (grounded && groundY != v.groundY)) {
+            v.grounded = grounded;
+            v.groundY = groundY;
+            changed = true;
+        }
+    }
     for (std::uint32_t i = 0; i < v.cells.size();) {
         Cell& c = v.cells[i];
-        if (!insideDomain(v.config, source, c.voxel) && !c.detached()) {
-            if (!v.config.fadeTicks) {
-                eraseAt(v, i, patches);
+        bool const inside = insideDomain(v.config, source, c.voxel, v.grounded, v.groundY);
+        if (!inside) {
+            if (!c.detached()) {
+                if (!v.config.fadeTicks) {
+                    eraseAt(v, i, patches);
+                    changed = true;
+                    continue;
+                }
+                c.flags |= Detached;
+                c.regrowRemaining = v.config.fadeTicks;
+                c.regrowTotal = v.config.fadeTicks;
+                recordPatch(patches, c);
                 changed = true;
-                continue;
             }
-            c.flags |= Detached;
-            c.regrowRemaining = v.config.fadeTicks;
-            c.regrowTotal = v.config.fadeTicks;
+            ++i;
+            continue;
+        }
+        if (c.detached()) {
+            c.flags &= static_cast<std::uint8_t>(~Detached);
+            c.regrowRemaining = 0;
+            c.regrowTotal = 0;
+            if (c.regrowTarget) c.density = c.regrowTarget;
             recordPatch(patches, c);
             changed = true;
         }
         ++i;
     }
-    Voxel origin = toVoxel(source, v.config.cellSize);
     if (blocked(origin)) return changed;
-    std::deque<Voxel> queue;
-    static constexpr std::array steps{Voxel{0, -1, 0}, Voxel{-1, 0, 0}, Voxel{1, 0, 0},
-                                      Voxel{0, 0, -1}, Voxel{0, 0, 1}, Voxel{0, 1, 0}};
-    auto add = [&](Voxel p, std::uint16_t emerge) {
-        if (v.cells.size() >= v.config.maxCells || v.has(p) || !insideDomain(v.config, source, p) ||
-            blocked(p))
-            return false;
+    if (!insideDomain(v.config, source, origin, v.grounded, v.groundY)) return changed;
+
+    bool purged = false;
+    auto ensureRoom = [&]() {
+        if (v.cells.size() < v.config.maxCells) return true;
+        if (!purged) {
+            purged = true;
+            for (std::uint32_t i = 0; i < v.cells.size();) {
+                if (v.cells[i].detached()) {
+                    eraseAt(v, i, patches);
+                    changed = true;
+                } else {
+                    ++i;
+                }
+            }
+        }
+        return v.cells.size() < v.config.maxCells;
+    };
+
+    struct Node { Voxel p; std::uint16_t depth; };
+    std::uint32_t const maxDepth = static_cast<std::uint32_t>(std::ceil(v.config.radius / v.config.cellSize)) +
+                                   static_cast<std::uint32_t>(std::ceil(v.config.height / v.config.cellSize)) + 1u;
+    auto delay = [&](Voxel pos, std::uint16_t depth) {
+        std::uint32_t value = static_cast<std::uint32_t>(depth) * v.config.spreadTicks / std::max(1u, maxDepth);
+        if (v.grounded) {
+            int const dy = std::max(0, pos.y - origin.y);
+            std::uint32_t const verticalSteps =
+                static_cast<std::uint32_t>(std::max(1.f, std::ceil(v.config.height / v.config.cellSize)));
+            value += static_cast<std::uint32_t>(dy) * v.config.spreadTicks / std::max(1u, verticalSteps * 3u);
+        }
+        return static_cast<std::uint16_t>(std::min<std::uint32_t>(v.config.spreadTicks, value));
+    };
+
+    std::unordered_set<Voxel, VoxelHash> visited;
+    visited.reserve(std::min<std::size_t>(v.config.maxCells * 2 + 32, 8200));
+    std::deque<Node> queue;
+    if (!v.has(origin)) {
+        if (!ensureRoom()) return changed;
         Cell c{};
-        c.voxel = p;
+        c.voxel = origin;
         c.density = targetDensity(v.config);
         c.regrowTarget = c.density;
-        c.emergeTicks = emerge;
         insertOrUpdate(v, c);
         recordPatch(patches, c);
         changed = true;
-        queue.push_back(p);
-        return true;
-    };
-    std::uint16_t const emerge = static_cast<std::uint16_t>(std::max<std::uint32_t>(1u, v.config.spreadTicks / 4u));
-    add(origin, emerge);
-    while (!queue.empty() && v.cells.size() < v.config.maxCells) {
-        Voxel cur = queue.front();
+    } else if (!ensureRoom()) {
+        return changed;
+    }
+    visited.insert(origin);
+    queue.push_back({origin, 0});
+    static constexpr std::array steps{Voxel{0, -1, 0}, Voxel{-1, 0, 0}, Voxel{1, 0, 0},
+                                      Voxel{0, 0, -1}, Voxel{0, 0, 1}, Voxel{0, 1, 0}};
+    while (!queue.empty()) {
+        if (!ensureRoom()) break;
+        Node cur = queue.front();
         queue.pop_front();
-        for (auto s : steps) add(cur + s, emerge);
+        for (auto s : steps) {
+            Voxel n = cur.p + s;
+            if (!visited.insert(n).second) continue;
+            if (!insideDomain(v.config, source, n, v.grounded, v.groundY) || blocked(n)) continue;
+            if (!v.has(n)) {
+                if (!ensureRoom()) return changed;
+                Cell c{};
+                c.voxel = n;
+                c.density = targetDensity(v.config);
+                c.regrowTarget = c.density;
+                c.emergeTicks =
+                    delay(n, static_cast<std::uint16_t>(std::min<std::uint32_t>(cur.depth + 1u, 65535u)));
+                insertOrUpdate(v, c);
+                recordPatch(patches, c);
+                changed = true;
+            }
+            queue.push_back({n, static_cast<std::uint16_t>(std::min<std::uint32_t>(cur.depth + 1u, 65535u))});
+        }
     }
     return changed;
 }
@@ -504,7 +663,7 @@ std::size_t updateTerrain(Volume& v, std::span<Voxel const> changed, Blocked&& b
             }
             continue;
         }
-        if (!v.has(p) && insideDomain(v.config, v.source, p) && adjacentToSmoke(v, p))
+        if (!v.has(p) && insideDomain(v.config, v.source, p, v.grounded, v.groundY) && adjacentToSmoke(v, p))
             queue.push_back(p);
     }
     std::uint16_t const emerge = static_cast<std::uint16_t>(std::max<std::uint32_t>(1u, v.config.spreadTicks / 4u));
@@ -513,7 +672,7 @@ std::size_t updateTerrain(Volume& v, std::span<Voxel const> changed, Blocked&& b
     while (!queue.empty() && v.cells.size() < v.config.maxCells) {
         Voxel p = queue.front();
         queue.pop_front();
-        if (v.has(p) || !insideDomain(v.config, v.source, p) || blocked(p)) continue;
+        if (v.has(p) || !insideDomain(v.config, v.source, p, v.grounded, v.groundY) || blocked(p)) continue;
         Cell c{};
         c.voxel = p;
         c.density = targetDensity(v.config);
@@ -524,60 +683,65 @@ std::size_t updateTerrain(Volume& v, std::span<Voxel const> changed, Blocked&& b
         ++count;
         for (auto s : steps) {
             Voxel n = p + s;
-            if (!v.has(n) && insideDomain(v.config, v.source, n) && !blocked(n)) queue.push_back(n);
+            if (!v.has(n) && insideDomain(v.config, v.source, n, v.grounded, v.groundY) && !blocked(n)) queue.push_back(n);
         }
     }
     return count;
 }
+inline bool stepCell(Cell& c, Tick ticks = 1) noexcept {
+    if (!ticks) return true;
+    if (c.emergeTicks) {
+        if (ticks <= c.emergeTicks) {
+            c.emergeTicks = static_cast<std::uint16_t>(c.emergeTicks - ticks);
+            return true;
+        }
+        ticks -= c.emergeTicks;
+        c.emergeTicks = 0;
+        if (!ticks) return true;
+    }
+    if (c.detached()) {
+        std::uint16_t const old = c.regrowRemaining;
+        if (!old) return false;
+        std::uint16_t const next = static_cast<std::uint16_t>(old > ticks ? old - ticks : 0);
+        c.density = static_cast<std::uint8_t>((static_cast<std::uint64_t>(c.density) * next) / old);
+        c.regrowRemaining = next;
+        return next != 0;
+    }
+    for (Tick t = 0; t < ticks; ++t) {
+        if (c.holdTicks) {
+            --c.holdTicks;
+            c.density = 0;
+            if (!c.holdTicks) {
+                if (c.regrowTotal) {
+                    c.regrowRemaining = c.regrowTotal;
+                    c.density = c.regrowStart;
+                } else c.density = c.regrowTarget;
+            }
+            continue;
+        }
+        if (c.regrowRemaining) {
+            --c.regrowRemaining;
+            if (!c.regrowRemaining) c.density = c.regrowTarget;
+            else {
+                std::uint32_t const span = std::uint32_t(c.regrowTarget) - c.regrowStart;
+                std::uint32_t const done = c.regrowTotal - c.regrowRemaining;
+                c.density = static_cast<std::uint8_t>(
+                    c.regrowStart + (span * done) / std::max<std::uint16_t>(1, c.regrowTotal));
+            }
+        }
+    }
+    return true;
+}
+
 inline void step(Volume& v, Tick ticks = 1) {
     if (!v.active() || !ticks) return;
     Tick const limit = v.config.durationTicks > v.age ? std::min(ticks, v.config.durationTicks - v.age) : 0;
     for (Tick t = 0; t < limit; ++t) {
         ++v.age;
         for (std::uint32_t i = 0; i < v.cells.size();) {
-            Cell& c = v.cells[i];
-            if (c.emergeTicks) {
-                --c.emergeTicks;
-                ++i;
+            if (!stepCell(v.cells[i], 1)) {
+                eraseAt(v, i, nullptr);
                 continue;
-            }
-            if (c.detached()) {
-                std::uint16_t const old = c.regrowRemaining;
-                if (!old) {
-                    eraseAt(v, i, nullptr);
-                    continue;
-                }
-                std::uint16_t const next = static_cast<std::uint16_t>(old - 1);
-                c.density = static_cast<std::uint8_t>((static_cast<std::uint32_t>(c.density) * next) / old);
-                c.regrowRemaining = next;
-                if (!next) {
-                    eraseAt(v, i, nullptr);
-                    continue;
-                }
-                ++i;
-                continue;
-            }
-            if (c.holdTicks) {
-                --c.holdTicks;
-                c.density = 0;
-                if (!c.holdTicks) {
-                    if (c.regrowTotal) {
-                        c.regrowRemaining = c.regrowTotal;
-                        c.density = c.regrowStart;
-                    } else c.density = c.regrowTarget;
-                }
-                ++i;
-                continue;
-            }
-            if (c.regrowRemaining) {
-                --c.regrowRemaining;
-                if (!c.regrowRemaining) c.density = c.regrowTarget;
-                else {
-                    std::uint32_t const span = std::uint32_t(c.regrowTarget) - c.regrowStart;
-                    std::uint32_t const done = c.regrowTotal - c.regrowRemaining;
-                    c.density = static_cast<std::uint8_t>(
-                        c.regrowStart + (span * done) / std::max<std::uint16_t>(1, c.regrowTotal));
-                }
             }
             ++i;
         }
@@ -799,9 +963,15 @@ inline bool occluded(std::span<Volume const* const> volumes, Vec3f from, Vec3f t
 }
 
 class World {
+    static constexpr std::size_t MaxHistoryEntries = 16;
+    static constexpr std::size_t MaxHistoryCells = 512;
+    static constexpr std::size_t MaxRemovedEntries = 512;
     Config defaults_{};
     std::vector<Volume> volumes_;
     std::vector<Change> changes_;
+    std::unordered_map<std::uint32_t, std::deque<Change>> history_;
+    std::unordered_map<std::uint32_t, std::uint32_t> removedRevision_;
+    std::deque<std::uint32_t> removedOrder_;
     std::uint32_t nextId_ = 0;
     Tick now_ = 0;
 
@@ -832,7 +1002,68 @@ class World {
         auto it = std::find_if(volumes_.begin(), volumes_.end(), [&](auto const& v) { return v.id == id; });
         return it == volumes_.end() ? nullptr : &*it;
     }
+    static void mergePatch(std::vector<Cell>& dst, std::vector<Cell>&& src) {
+        if (src.empty()) return;
+        if (dst.empty()) {
+            dst = std::move(src);
+            return;
+        }
+        std::unordered_map<Voxel, std::size_t, VoxelHash> index;
+        index.reserve(dst.size() * 2 + 1);
+        for (std::size_t i = 0; i < dst.size(); ++i) index.emplace(dst[i].voxel, i);
+        for (auto& cell : src) {
+            auto [it, inserted] = index.emplace(cell.voxel, dst.size());
+            if (inserted) dst.push_back(cell);
+            else dst[it->second] = cell;
+        }
+    }
+    void noteRemoved(std::uint32_t id, std::uint32_t revision) {
+        if (auto it = removedRevision_.find(id); it != removedRevision_.end()) {
+            it->second = std::max(it->second, revision);
+            return;
+        }
+        removedRevision_.emplace(id, revision);
+        removedOrder_.push_back(id);
+        while (removedOrder_.size() > MaxRemovedEntries) {
+            auto oldest = removedOrder_.front();
+            removedOrder_.pop_front();
+            removedRevision_.erase(oldest);
+        }
+    }
+    void rememberChange(Change const& c) {
+        if (c.removedVolume) {
+            noteRemoved(c.volumeId, c.revision);
+            history_.erase(c.volumeId);
+            return;
+        }
+        if (c.patches.size() > DeltaPatchCells) {
+            history_.erase(c.volumeId);
+            return;
+        }
+        auto& queue = history_[c.volumeId];
+        queue.push_back(c);
+        std::size_t cells = 0;
+        for (auto const& item : queue) cells += item.patches.size();
+        while (queue.size() > MaxHistoryEntries || cells > MaxHistoryCells) {
+            cells -= queue.front().patches.size();
+            queue.pop_front();
+        }
+        if (queue.empty()) history_.erase(c.volumeId);
+    }
     void record(Volume const& v, std::vector<Cell> patches, bool sourceChanged = false, bool removed = false) {
+        for (auto it = changes_.rbegin(); it != changes_.rend(); ++it) {
+            if (it->volumeId != v.id || it->tick != now_) continue;
+            it->revision = v.revision;
+            it->age = v.age;
+            it->mode = v.mode;
+            it->source = v.source;
+            it->sourceEntity = v.sourceEntity;
+            it->sourceChanged = it->sourceChanged || sourceChanged;
+            it->removedVolume = it->removedVolume || removed;
+            if (it->removedVolume) it->patches.clear();
+            else mergePatch(it->patches, std::move(patches));
+            return;
+        }
         Change c;
         c.dimension = v.dimension;
         c.volumeId = v.id;
@@ -843,7 +1074,9 @@ class World {
         c.sourceEntity = v.sourceEntity;
         c.sourceChanged = sourceChanged;
         c.removedVolume = removed;
-        c.patches = std::move(patches);
+        c.baseRevision = v.revision ? v.revision - 1 : 0;
+        c.tick = now_;
+        if (!removed) c.patches = std::move(patches);
         changes_.push_back(std::move(c));
     }
 
@@ -853,6 +1086,9 @@ public:
         defaults_ = defaults;
         volumes_.clear();
         changes_.clear();
+        history_.clear();
+        removedRevision_.clear();
+        removedOrder_.clear();
         seen_.clear();
         nextId_ = 0;
         now_ = 0;
@@ -860,13 +1096,51 @@ public:
     void clear() {
         volumes_.clear();
         changes_.clear();
+        history_.clear();
+        removedRevision_.clear();
+        removedOrder_.clear();
         seen_.clear();
         nextId_ = 0;
         now_ = 0;
     }
     void clearDimension(std::int32_t dimension) {
+        for (auto const& volume : volumes_)
+            if (volume.dimension == dimension) noteRemoved(volume.id, volume.revision + 1);
         std::erase_if(volumes_, [&](auto const& v) { return v.dimension == dimension; });
         std::erase_if(changes_, [&](auto const& c) { return c.dimension == dimension; });
+        for (auto it = history_.begin(); it != history_.end();) {
+            auto const* volume = find(it->first);
+            if (!volume || volume->dimension == dimension) it = history_.erase(it);
+            else ++it;
+        }
+    }
+    bool empty() const noexcept { return volumes_.empty(); }
+    bool anyActive() const noexcept {
+        return std::any_of(volumes_.begin(), volumes_.end(), [](Volume const& v) { return v.active(); });
+    }
+    std::uint32_t lastRemovedRevision(std::uint32_t id) const noexcept {
+        auto it = removedRevision_.find(id);
+        return it == removedRevision_.end() ? 0 : it->second;
+    }
+    bool replay(std::uint32_t id, std::uint32_t knownRevision, std::vector<Change>& out) const {
+        out.clear();
+        auto const* current = find(id);
+        if (!current || !current->active()) return false;
+        if (knownRevision >= current->revision) return knownRevision == current->revision;
+        auto it = history_.find(id);
+        if (it == history_.end()) return false;
+        std::uint32_t cursor = knownRevision;
+        for (auto const& change : it->second) {
+            if (change.baseRevision != cursor) {
+                if (out.empty()) continue;
+                return false;
+            }
+            if (change.removedVolume) return false;
+            out.push_back(change);
+            cursor = change.revision;
+            if (cursor == current->revision) return true;
+        }
+        return false;
     }
     Config const& defaults() const noexcept { return defaults_; }
 
@@ -907,7 +1181,7 @@ public:
     bool moveSource(std::uint32_t volumeId, Vec3f source, Blocked&& blocked, std::uint64_t sourceEntity = 0) {
         Volume* v = findMutable(volumeId);
         if (!v || !inWorld(source)) return false;
-        bool const moved = source != v->source;
+        bool const moved = source != v->source || sourceEntity != v->sourceEntity;
         std::vector<Cell> patches;
         if (!bt::smoke::moveSource(*v, source, blocked, sourceEntity, &patches)) return false;
         v->revision++;
@@ -1076,6 +1350,13 @@ public:
         volumes_.pop_back();
         return true;
     }
-    std::vector<Change> takeChanges() { return std::exchange(changes_, {}); }
+    std::vector<Change> takeChanges() {
+        auto out = std::exchange(changes_, {});
+        for (auto const& change : out) {
+            if (change.removedVolume) noteRemoved(change.volumeId, change.revision);
+            rememberChange(change);
+        }
+        return out;
+    }
 };
 } // namespace bt::smoke

@@ -30,8 +30,9 @@ static Volume denseVolume(Config cfg, std::initializer_list<Voxel> positions, st
 int main() {
     Config cfg;
     assert(cfg.valid());
-    assert(cfg.cellSize == .5f && cfg.radius == 6.f && cfg.height == 3.5f);
+    assert(cfg.cellSize == .5f && cfg.radius == 6.f && cfg.height == 5.f);
     assert(cfg.maxCells == 4096 && cfg.maxVolumes == 8);
+    assert(cfg.height == 5.f);
     assert(cfg.durationTicks == 400 && cfg.spreadTicks == 40 && cfg.fadeTicks == 60);
     auto bad = cfg;
     bad.cellSize = 0;
@@ -45,7 +46,7 @@ int main() {
     assert(spawn(open, 1, 0, Vec3f{.25f, .25f, .25f}, Mode::Fixed, cfg, [](Voxel) { return false; }));
     assert(open.cells.size() > 1000 && open.cells.size() <= cfg.maxCells);
     auto b = bounds(open);
-    assert(b.min.y == -3 && b.max.y == 3);
+    assert(b.min.y == -5 && b.max.y == 4);
     bool delayed = false;
     for (auto const& c : open.cells) {
         Vec3f center = cellCenter(c.voxel, cfg.cellSize);
@@ -194,6 +195,77 @@ int main() {
     assert(world.create(0, {8, 0, 0}, Mode::Fixed, oneMax, [](Voxel) { return false; }) == 0);
     assert(world.create(1, {8, 0, 0}, Mode::Fixed, oneMax, [](Voxel) { return false; }) != 0);
     assert(world.active(0) && world.active(1) && !world.active(2));
+
+    // Deleting a Detached cell must normalize the delta record to Deleted only.
+    {
+        auto followCfg = cfg;
+        followCfg.radius = 2.f;
+        followCfg.height = 2.f;
+        followCfg.maxCells = 512;
+        followCfg.fadeTicks = 8;
+        Volume tail;
+        assert(spawn(tail, 40, 0, {.25f, .25f, .25f}, Mode::Follow, followCfg, [](Voxel) { return false; }));
+        std::vector<Cell> moved;
+        assert(moveSource(tail, {8.25f, .25f, .25f}, [](Voxel) { return false; }, 7, &moved));
+        auto detached = std::find_if(tail.cells.begin(), tail.cells.end(), [](Cell const& c) { return c.detached(); });
+        assert(detached != tail.cells.end());
+        Voxel old = detached->voxel;
+        std::array<Voxel, 1> changed{old};
+        std::vector<Cell> removed;
+        assert(updateTerrain(tail, changed, [](Voxel) { return true; }, &removed) == 1);
+        assert(!removed.empty());
+        assert(removed.front().flags == Deleted && removed.front().deleted());
+        assert(validCellRecord(removed.front(), followCfg));
+    }
+
+    // Same-tick patches for one volume fold into one final change with a stable base revision.
+    {
+        auto foldCfg = cfg;
+        foldCfg.radius = 2.f;
+        foldCfg.height = 2.f;
+        foldCfg.maxCells = 512;
+        World fold(foldCfg);
+        auto id = fold.create(0, {0, 0, 0}, Mode::Fixed, foldCfg, [](Voxel) { return false; });
+        assert(id != 0);
+        [[maybe_unused]] auto created = fold.takeChanges();
+        auto first = fold.carveRay(0, 11, 1, {-1, 0, 0}, {1, 0, 0}, .6f, 2, 2);
+        auto second = fold.carveRay(0, 11, 2, {0, -1, 0}, {0, 1, 0}, .6f, 2, 2);
+        assert(first > 0 && second > 0);
+        auto folded = fold.takeChanges();
+        assert(folded.size() == 1);
+        assert(folded.front().baseRevision == 1);
+        assert(folded.front().revision == fold.find(id)->revision);
+        assert(folded.front().revision > 2);
+        std::unordered_set<Voxel, VoxelHash> unique;
+        for (auto const& cell : folded.front().patches) assert(unique.insert(cell.voxel).second);
+    }
+
+    // Recent accepted deltas can be replayed from knownRevision without a full snapshot.
+    {
+        auto historyCfg = cfg;
+        historyCfg.radius = 2.f;
+        historyCfg.height = 2.f;
+        historyCfg.maxCells = 512;
+        World history(historyCfg);
+        auto id = history.create(0, {0, 0, 0}, Mode::Fixed, historyCfg, [](Voxel) { return false; });
+        assert(id != 0);
+        [[maybe_unused]] auto created = history.takeChanges();
+        assert(history.carveRay(0, 21, 1, {-1, 0, 0}, {1, 0, 0}, .6f, 2, 2) > 0);
+        auto first = history.takeChanges();
+        assert(first.size() == 1);
+        history.step(1);
+        assert(history.carveRay(0, 21, 2, {0, -1, 0}, {0, 1, 0}, .6f, 2, 2) > 0);
+        auto second = history.takeChanges();
+        assert(second.size() == 1);
+        std::vector<Change> chain;
+        assert(history.replay(id, 1, chain));
+        assert(chain.size() == 2);
+        assert(chain[0].baseRevision == 1 && chain[0].revision == first[0].revision);
+        assert(chain[1].baseRevision == chain[0].revision && chain[1].revision == second[0].revision);
+        assert(!history.empty());
+        history.clear();
+        assert(history.empty());
+    }
 
     std::puts("PASS: smoke defaults, diffusion, terrain, thickness, overlap, carving, follow and world limits");
 }

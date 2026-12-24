@@ -21,14 +21,19 @@ struct SmokeSnapshot final : ll::network::PacketBase<SmokeSnapshot> {
     static_assert(std::is_trivially_copyable_v<SnapshotHeader>);
     void write(BinaryStream& out) const override {
         out.write(reinterpret_cast<char const*>(&header), sizeof(header));
-        if (header.cellCount && header.cellCount <= cells.size())
-            out.write(reinterpret_cast<char const*>(cells.data()), header.cellCount * sizeof(Cell));
+        if (!header.cellCount || header.cellCount > cells.size()) return;
+        std::array<WireCell, SnapshotChunkCells> wire{};
+        for (std::uint16_t i = 0; i < header.cellCount; ++i) wire[i] = packCell(cells[i]);
+        out.write(reinterpret_cast<char const*>(wire.data()), header.cellCount * sizeof(WireCell));
     }
     Bedrock::Result<void> read(ReadOnlyBinaryStream& in) override {
         if (auto status = in.read(&header, sizeof(header)); !status) return status;
         if (!header.valid()) return packetError(std::errc::bad_message);
         if (header.cellCount > cells.size()) return packetError(std::errc::message_size);
-        return in.read(cells.data(), header.cellCount * sizeof(Cell));
+        std::array<WireCell, SnapshotChunkCells> wire{};
+        if (auto status = in.read(wire.data(), header.cellCount * sizeof(WireCell)); !status) return status;
+        for (std::uint16_t i = 0; i < header.cellCount; ++i) cells[i] = unpackCell(wire[i]);
+        return {};
     }
     bool valid() const {
         if (!header.valid()) return false;
@@ -49,14 +54,19 @@ struct SmokeDelta final : ll::network::PacketBase<SmokeDelta> {
 
     void write(BinaryStream& out) const override {
         out.write(reinterpret_cast<char const*>(&header), sizeof(header));
-        if (header.cellCount && header.cellCount <= cells.size())
-            out.write(reinterpret_cast<char const*>(cells.data()), header.cellCount * sizeof(Cell));
+        if (!header.cellCount || header.cellCount > cells.size()) return;
+        std::array<WireCell, DeltaPatchCells> wire{};
+        for (std::uint16_t i = 0; i < header.cellCount; ++i) wire[i] = packCell(cells[i]);
+        out.write(reinterpret_cast<char const*>(wire.data()), header.cellCount * sizeof(WireCell));
     }
     Bedrock::Result<void> read(ReadOnlyBinaryStream& in) override {
         if (auto status = in.read(&header, sizeof(header)); !status) return status;
         if (!header.valid()) return packetError(std::errc::bad_message);
         if (header.cellCount > cells.size()) return packetError(std::errc::message_size);
-        return in.read(cells.data(), header.cellCount * sizeof(Cell));
+        std::array<WireCell, DeltaPatchCells> wire{};
+        if (auto status = in.read(wire.data(), header.cellCount * sizeof(WireCell)); !status) return status;
+        for (std::uint16_t i = 0; i < header.cellCount; ++i) cells[i] = unpackCell(wire[i]);
+        return {};
     }
     bool valid() const {
         if (!header.valid()) return false;
