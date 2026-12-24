@@ -3,8 +3,10 @@
 #include "config/Rules.h"
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <string_view>
 
 namespace bt::perception {
 using Ticks = std::uint64_t;
@@ -199,6 +201,51 @@ inline Ticks addTicks(Ticks base, Ticks amount) {
 }
 inline Ticks since(Ticks now, Ticks then) { return now >= then ? now - then : 0; }
 
+inline bool interruptibleGoalName(std::string_view name) {
+    static constexpr std::string_view tokens[] = {
+        "ranged_attack", "charge_attack", "charge_held", "melee_box_attack", "melee_attack",
+        "send_event",    "summon_actor",  "sonic_boom",  "wither_random_attack", "spell",
+        "cast",          "throw_potion"};
+    auto contains = [&](std::string_view token) {
+        if (token.empty() || token.size() > name.size()) return false;
+        for (std::size_t i = 0; i + token.size() <= name.size(); ++i) {
+            bool match = true;
+            for (std::size_t j = 0; j < token.size(); ++j) {
+                char c = name[i + j];
+                if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + ('a' - 'A'));
+                if (c != token[j]) {
+                    match = false;
+                    break;
+                }
+            }
+            if (match) return true;
+        }
+        return false;
+    };
+    for (auto token : tokens)
+        if (contains(token)) return true;
+    return false;
+}
+
+// The smoke module reports the exact union thickness of all volumes on the ray plus each
+// individual volume thickness. Overlapping volumes therefore share one geometric cap.
+inline float smokeOverlapFactor(float unionThickness, float individualThickness) {
+    float u = std::isfinite(unionThickness) ? std::max(0.f, unionThickness) : 0.f;
+    float s = std::isfinite(individualThickness) ? std::max(0.f, individualThickness) : 0.f;
+    return s > 0.f ? std::clamp(u / s, 0.f, 1.f) : 0.f;
+}
+
+inline float combinedSmokeThickness(float unionThickness, float individualThickness, float coverThickness) {
+    float u = std::isfinite(unionThickness) ? std::max(0.f, unionThickness) : 0.f;
+    float c = std::isfinite(coverThickness) ? std::max(0.f, coverThickness) : 0.f;
+    return std::clamp(c * smokeOverlapFactor(u, individualThickness), 0.f, u);
+}
+
+inline float combinedSmokeLoad(float unionThickness, float individualThickness, float normalizedSum) {
+    float n = std::isfinite(normalizedSum) ? std::max(0.f, normalizedSum) : 0.f;
+    return std::clamp(n * smokeOverlapFactor(unionThickness, individualThickness), 0.f, 1.f);
+}
+
 inline float visualScale(Traits traits, Policy const& p) {
     float value = std::clamp(p.visionWeight, 0.f, 2.f);
     if (has(traits, Warden)) return value * std::clamp(p.wardenVision, 0.f, 1.f);
@@ -324,6 +371,7 @@ inline Result evaluate(Memory& memory, Input const& raw, Policy const& policy) {
     bool observerImmune = has(input.traits, Player) || has(input.traits, Passive);
     bool bossExempt = has(input.traits, Boss) && result.controlStrength <= 0.f;
     bool wardenExempt = warden && !overload;
+    bool concussInterrupt = std::clamp(sanitize(input.concuss), 0.f, 1.f) > 0.f && !observerImmune && !bossExempt;
 
     if (!input.targetAlive && input.targetId != 0) {
         resetTargetMemory(memory);
@@ -339,11 +387,13 @@ inline Result evaluate(Memory& memory, Input const& raw, Policy const& policy) {
         result.interruptAttack = true;
         result.suppressTarget = true;
         result.clearTarget = !result.lastKnownValid;
-    } else if (input.targetId != 0 && input.targetAlive && !result.targetVisible && !observerImmune && !wardenExempt) {
+    } else if (input.targetId != 0 && input.targetAlive && !result.targetVisible && !observerImmune && !wardenExempt &&
+               !bossExempt) {
         result.suppressTarget = true;
         result.interruptAttack = !bossExempt;
         result.clearTarget = !result.lastKnownValid;
     }
+    if (concussInterrupt && input.targetId != 0 && input.targetAlive) result.interruptAttack = true;
 
     if (has(input.targetTraits, Player) && policy.hidePvpNames && view.smokeOccluded)
         result.flags |= NameTagHidden;

@@ -116,6 +116,7 @@ class Server {
         }
         game::clear();
         trajectory::clear();
+        perception::clear();
         panel::clear();
     }
 
@@ -172,6 +173,10 @@ class Server {
             return false;
         }
         if (!perception::enable()) {
+            auto hooks = perception::hookStatus();
+            ll::mod::NativeMod::current()->getLogger().error(
+                "Perception hooks unavailable: canSee={} setTarget={}", hooks.canSeeAvailable,
+                hooks.setTargetAvailable);
             flash::uninstallMessages();
             effects::uninstallMessages();
             return false;

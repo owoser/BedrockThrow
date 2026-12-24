@@ -171,7 +171,7 @@ int main() {
         boss.traits = BossMelee;
         auto br = evaluate(bossMemory, boss, p);
         assert(!br.sightAllowed && (br.flags & ControlBlocked) != 0);
-        assert(br.suppressTarget && !br.interruptAttack);
+        assert(!br.suppressTarget && !br.interruptAttack && !br.clearTarget);
 
         Policy half = p;
         half.bossControlScale = .5f;
@@ -241,6 +241,61 @@ int main() {
         auto deafOnly = evaluate(deafMemory, in, p);
         assert(deafOnly.sightAllowed && !deafOnly.hearingAllowed);
         assert((deafOnly.flags & HearingDeaf) != 0 && !(deafOnly.flags & VisualBlinded));
+    }
+
+    {
+        Policy p;
+        Memory memory{};
+        Input in{};
+        in.now = 10;
+        in.targetId = 91;
+        in.traits = RangedMob;
+        in.position = {0, 0, 0};
+        in.target = {6, 0, 0};
+        auto calm = evaluate(memory, in, p);
+        assert(calm.sightAllowed && !calm.interruptAttack);
+        in.now = 11;
+        in.concuss = .6f;
+        auto shaken = evaluate(memory, in, p);
+        assert(shaken.sightAllowed && shaken.targetVisible && shaken.interruptAttack);
+        assert(!shaken.suppressTarget && !shaken.clearTarget);
+
+        Policy bossZero = p;
+        Memory bossMemory{};
+        auto boss = in;
+        boss.traits = BossMelee;
+        boss.targetId = 92;
+        auto exempt = evaluate(bossMemory, boss, bossZero);
+        assert(!exempt.suppressTarget && !exempt.interruptAttack && !exempt.clearTarget);
+
+        Memory passiveMemory{};
+        auto passive = in;
+        passive.traits = Passive;
+        passive.targetId = 93;
+        auto passiveResult = evaluate(passiveMemory, passive, p);
+        assert(passiveResult.sightAllowed && !passiveResult.interruptAttack);
+    }
+
+    {
+        assert(std::fabs(smokeOverlapFactor(.5f, 1.f) - .5f) < 1e-6f);
+        assert(std::fabs(combinedSmokeThickness(.5f, 1.f, 1.f) - .5f) < 1e-6f);
+        assert(std::fabs(combinedSmokeLoad(.5f, 1.f, 1.f) - .5f) < 1e-6f);
+        assert(std::fabs(combinedSmokeThickness(1.f, 1.f, 1.f) - 1.f) < 1e-6f);
+        assert(combinedSmokeLoad(1.f, 1.f, 1.f) == 1.f);
+        assert(std::fabs(combinedSmokeThickness(.375f, .5f, .5f) - .375f) < 1e-6f);
+        assert(std::fabs(combinedSmokeThickness(.5f, 1.f, .5f) - .25f) < 1e-6f);
+        assert(combinedSmokeThickness(0.f, 1.f, 1.f) == 0.f);
+        assert(combinedSmokeLoad(1.f, 1.f, std::numeric_limits<float>::quiet_NaN()) == 0.f);
+        Input overlap{};
+        overlap.traits = MonsterMelee;
+        overlap.smokeThickness = .5f;
+        overlap.smokeLoad = .5f;
+        assert(!visibility(overlap, Policy{}).smokeOccluded);
+        Input separated{};
+        separated.traits = MonsterMelee;
+        separated.smokeThickness = 1.f;
+        separated.smokeLoad = 1.f;
+        assert(visibility(separated, Policy{}).smokeOccluded);
     }
 
     {
@@ -431,5 +486,14 @@ int main() {
         next.deaf = 1.f;
         assert(evaluate(memory, next, p).wardenOverload);
     }
-    std::puts("PASS: perception channels, memory expiry, recovery, suppression and special species");
+    {
+        assert(interruptibleGoalName("minecraft:behavior.ranged_attack"));
+        assert(interruptibleGoalName("Minecraft:Behavior.Send_Event"));
+        assert(interruptibleGoalName("minecraft:behavior.charge_held_item"));
+        assert(interruptibleGoalName("minecraft:behavior.sonic_boom"));
+        assert(interruptibleGoalName("minecraft:behavior.evoker_spell"));
+        assert(!interruptibleGoalName("minecraft:behavior.random_stroll"));
+        assert(!interruptibleGoalName(""));
+    }
+    std::puts("PASS: perception overlap, concuss, exemptions, suppression, memory and special species");
 }

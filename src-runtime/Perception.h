@@ -36,11 +36,32 @@ struct LineObservation {
     bool occluded = false;
 };
 
+struct HookStatus {
+    bool enabled = false;
+    bool canSee = false;
+    bool setTarget = false;
+    bool canSeeAvailable = false;
+    bool setTargetAvailable = false;
+};
+
+struct Stats {
+    std::uint64_t ticks = 0;
+    std::uint64_t idleTicks = 0;
+    std::uint64_t effectTicks = 0;
+    std::uint64_t hookFastBypass = 0;
+    std::uint64_t hookEvaluated = 0;
+    std::uint64_t discoveryScans = 0;
+    std::uint64_t discoveryScanned = 0;
+    std::uint64_t actionsInterrupted = 0;
+};
+
 // Game-thread lifecycle. enable() installs Actor::canSee and Mob::$setTarget hooks; disable() removes them.
 bool enable();
 void disable();
 bool enabled();
 Ticks now();
+HookStatus hookStatus();
+Stats stats();
 
 // Stable fixed-signature entry points used by server lifecycle and integration.
 void tick(Level& level, std::uint64_t now);
