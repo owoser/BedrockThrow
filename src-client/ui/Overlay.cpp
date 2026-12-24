@@ -40,6 +40,7 @@
 #include <string>
 #include <vector>
 #include "../core/Audio.h"
+#include "../core/FlashAudio.h"
 #include "../core/LocalPrefs.h"
 #include "../core/SmokeView.h"
 #include "state/FirePrefs.h"
@@ -1223,10 +1224,14 @@ struct Canvas {
             text(resetX, y + 7, 28, "R", over ? accent : muted, .8f, true);
         }
         float note = first + 5 * accessRow + 4;
+        auto const* smokeMode = smoke.fallback || smoke.particlesOnly ? "标准粒子模式" : "体素混合";
         text(contentX + 4, note, contentW - 8,
-             fmt::format("烟雾后端：标准粒子降级 · 活跃烟团 {} · 本机采样 {}", smoke.volumes, smoke.samples),
-             muted, .82f);
-        text(contentX + 4, note + 16, contentW - 8, "画质与无障碍仅保存在本机 controls.txt，不改写世界规则。", muted, .82f);
+             fmt::format("烟雾：{} · 烟团 {} · 采样 {}", smokeMode, smoke.volumes, smoke.samples), muted, .82f);
+        auto const* flashAudio = flashaudio::nativeHooks() ? "内存战斗音已接管 · 其余保持原音量"
+                                                           : "内存战斗音未接管 · 仅本模组音效生效";
+        text(contentX + 4, note + 16, contentW - 8, fmt::format("闪光音频：{}", flashAudio), muted, .82f);
+        text(contentX + 4, note + 32, contentW - 8, "画质与无障碍仅保存在本机 controls.txt，不改写世界规则。",
+             muted, .8f);
     }
     void drawLocal() {
         drawHeaderHint();
