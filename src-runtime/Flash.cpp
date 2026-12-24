@@ -82,6 +82,8 @@ struct Record {
 
 std::mutex stateLock;
 std::unordered_map<ActorUniqueID, Record> states;
+std::vector<ActorUniqueID> activeMobIds;
+std::size_t mobCursor = 0;
 std::atomic<std::uint32_t> revisionCounter{0};
 std::atomic_bool messagesReady{false};
 constexpr std::size_t maxPendingQueries = 64;
@@ -504,6 +506,7 @@ void tick(Level& level, Tick now) {
     }
     std::lock_guard lock(stateLock);
     lastServerTick = now;
+    activeMobIds.clear();
     for (auto it = states.begin(); it != states.end();) {
         auto id = it->first;
         auto& rec = it->second;
@@ -527,6 +530,7 @@ void tick(Level& level, Tick now) {
             it = states.erase(it);
             continue;
         }
+        if (!rec.player) activeMobIds.push_back(id);
         Sample current = bt::flash::sample(rec.state, now);
         updateSlow(*actor, rec, current.channels[Concuss].intensity);
         ++it;
@@ -566,6 +570,8 @@ void clear() {
     {
         std::lock_guard lock(stateLock);
         old.swap(states);
+        activeMobIds.clear();
+        mobCursor = 0;
         now = lastServerTick;
     }
     {
@@ -615,6 +621,19 @@ bool query(ActorUniqueID id, Status& out, Tick now) {
     out.sample = bt::flash::sample(it->second.state, now);
     out.rules = it->second.rules;
     return true;
+}
+
+std::size_t affectedMobs(std::span<ActorUniqueID> out) {
+    std::lock_guard lock(stateLock);
+    if (activeMobIds.empty()) return 0;
+    std::size_t count = std::min(out.size(), activeMobIds.size());
+    std::size_t written = 0;
+    for (std::size_t i = 0; i < count; ++i) {
+        auto id = activeMobIds[(mobCursor + i) % activeMobIds.size()];
+        if (states.contains(id)) out[written++] = id;
+    }
+    mobCursor = (mobCursor + count) % activeMobIds.size();
+    return written;
 }
 
 bool installMessages() {

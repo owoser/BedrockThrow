@@ -3,6 +3,7 @@
 // Only LL objects and the smoke/flash providers are simulated. Exercise actual hooks, tick and SDK inputs.
 #include "../../src-runtime/Flash.h"
 #include "../../src-runtime/Smoke.h"
+#include "../../src-runtime/SmokeWake.h"
 #include <cassert>
 #include <cstdio>
 #include <map>
@@ -93,11 +94,25 @@ public:
 };
 using Mob = Actor;
 using ShapeType = int;
+struct DimensionType { int value; };
+struct AABB { Vec3 min, max; };
+struct Candidate {
+    Actor* actor;
+    Actor* get() const { return actor; }
+};
+class Dimension {
+public:
+    std::vector<Candidate> nearby;
+    Dimension* lock() { return this; }
+    Dimension& getBlockSourceFromMainChunkSource() { return *this; }
+    std::span<Candidate> fetchEntities(Actor*, AABB const&, bool, bool) { return nearby; }
+};
 class Level : public ILevel {
 public:
     std::vector<Actor*> entities;
     bool isClientSide() const { return false; }
-    auto const& getRuntimeActorList() const { return entities; }
+    Dimension region;
+    Dimension& getDimension(DimensionType dim) { assert(dim.value == 7); return region; }
     Actor* fetchEntity(ActorUniqueID id, bool) {
         for (auto actor : entities)
             if (actor->id == id) return actor;
@@ -110,6 +125,8 @@ Level* getLevel() { return live; }
 }
 namespace bt::smoke {
 SegmentInfluence ray;
+std::size_t boundCount = 1;
+std::vector<WakeBounds> wakeBounds() { return std::vector<WakeBounds>(boundCount, WakeBounds{7, {}, {}}); }
 bool anyActive() { return !ray.volumes.empty(); }
 bool active(int dim) { return dim == 7 && anyActive(); }
 SegmentInfluence segmentInfluence(int, Vec3 const&, Vec3 const&) { return ray; }
@@ -118,6 +135,14 @@ float thickness(int, Vec3 const&, Vec3 const&) { return ray.thickness; }
 namespace bt::flash {
 std::unordered_map<std::int64_t, Status> samples;
 std::size_t size() { return samples.size(); }
+std::size_t affectedMobs(std::span<ActorUniqueID> out) {
+    std::size_t n = 0;
+    for (auto const& [id, sample] : samples) {
+        if (n == out.size()) break;
+        out[n++] = {id};
+    }
+    return n;
+}
 bool query(ActorUniqueID id, Status& out, Tick) {
     auto it = samples.find(id.rawID);
     if (it == samples.end()) return false;
@@ -150,6 +175,7 @@ struct World {
     ~World() {
         disable();
         smoke::ray = {};
+        smoke::boundCount = 1;
         flash::samples.clear();
         ll::service::live = nullptr;
     }
@@ -229,10 +255,52 @@ void testObserverCooldown() {
         assert(mob.mTargetId.rawID == -1 && memories.at(10).wardenOverloadUntil == 286);
     }
 }
+void testDiscoveryBudgets() {
+    World w;
+    std::vector<Actor> crowd(805);
+    for (std::size_t i = 0; i < crowd.size(); ++i) {
+        auto& a = crowd[i];
+        a.id = {1000 + static_cast<std::int64_t>(i)};
+        a.mLevel = &w.level;
+        a.setTarget(&w.target);
+        w.level.region.nearby.push_back({&a});
+    }
+    assert(stats().discoveryScans == 0 && stats().trackedProcessed == 0);
+    smoke::ray.volumes.emplace_back().thickness = .25f;
+    smoke::ray.thickness = smoke::ray.coverThickness = .25f;
+    for (Ticks t = 4; t <= 20; t += 4) {
+        auto before = stats();
+        tick(w.level, t);
+        auto after = stats();
+        assert(after.discoveryScanned - before.discoveryScanned == DiscoveryBatch);
+        assert(after.trackedProcessed - before.trackedProcessed <= TrackedBatch);
+        assert(after.discoveryRegions - before.discoveryRegions == 1);
+    }
+    assert(size() == crowd.size());
+    smoke::boundCount = 40;
+    auto before = stats();
+    tick(w.level, 24);
+    assert(stats().discoveryRegions - before.discoveryRegions == RegionBatch);
+    assert(stats().discoveryScanned - before.discoveryScanned <= DiscoveryBatch);
+    smoke::ray = {};
+    before = stats();
+    for (Ticks t = 100; t < 105; ++t) {
+        auto last = stats();
+        tick(w.level, t);
+        assert(stats().trackedProcessed - last.trackedProcessed <= TrackedBatch);
+    }
+    assert(stats().discoveryScans == before.discoveryScans);
+    assert(!size() && tracked.empty() && !maintenancePending.load());
+    before = stats();
+    tick(w.level, 106);
+    assert(stats().idleTicks == before.idleTicks + 1);
+    assert(stats().trackedProcessed == before.trackedProcessed && !anyRecovery());
+}
 } // namespace bt::perception
 
 int main() {
     bt::perception::testProductionSmoke();
     bt::perception::testObserverCooldown();
+    bt::perception::testDiscoveryBudgets();
     std::puts("PASS: Perception.cpp production smoke, target loss and observer cooldown");
 }

@@ -7,6 +7,7 @@
 #include "mc/legacy/ActorUniqueID.h"
 #include <cstddef>
 #include <cstdint>
+#include <span>
 
 class Level;
 class Dimension;
@@ -33,6 +34,8 @@ void tick(Level&, Tick now);
 void clear();
 bool forget(ActorUniqueID);
 bool query(ActorUniqueID, Status&, Tick now);
+// Rotating window over the living non-player IDs already checked by the last authoritative flash tick.
+std::size_t affectedMobs(std::span<ActorUniqueID> out);
 bool installMessages();
 void uninstallMessages();
 std::size_t size();

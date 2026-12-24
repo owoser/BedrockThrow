@@ -2,6 +2,7 @@
 #include "Perception.h"
 #include "Flash.h"
 #include "Smoke.h"
+#include "SmokeWake.h"
 #ifndef BT_PERCEPTION_UNIT_TEST
 #include "ll/api/memory/Hook.h"
 #include "ll/api/service/Bedrock.h"
@@ -24,9 +25,14 @@
 #include "mc/world/actor/ai/navigation/PathNavigation.h"
 #include "mc/world/level/ILevel.h"
 #include "mc/world/level/Level.h"
+#include "mc/world/level/BlockSource.h"
+#include "mc/world/level/dimension/Dimension.h"
+#include "mc/world/phys/AABB.h"
 #include "mc/world/level/pathfinder/Path.h"
 #endif
 #include <algorithm>
+#include <array>
+#include <map>
 #include <atomic>
 #include <cmath>
 #include <cstdint>
@@ -44,6 +50,10 @@ struct NavPlan {
 };
 
 constexpr std::size_t DiscoveryBatch = 256;
+constexpr std::size_t TrackedBatch = 256;
+constexpr std::size_t RegionBatch = 4;
+// Covers ordinary ranged AI. More distant observers still pass through the live visibility/target hooks.
+constexpr float DiscoveryRange = 64.f;
 
 struct Counters {
     std::atomic<std::uint64_t> ticks{0};
@@ -54,12 +64,18 @@ struct Counters {
     std::atomic<std::uint64_t> discoveryScans{0};
     std::atomic<std::uint64_t> discoveryScanned{0};
     std::atomic<std::uint64_t> actionsInterrupted{0};
+    std::atomic<std::uint64_t> trackedProcessed{0};
+    std::atomic<std::uint64_t> discoveryRegions{0};
 };
 
 std::recursive_mutex stateMutex;
 std::unordered_map<std::uint64_t, Memory> memories;
 std::unordered_map<std::uint64_t, Observation> observations;
-std::unordered_map<std::uint64_t, WeakEntityRef> tracked;
+// A key cursor survives inserts/removals and avoids copying or walking the whole tracked set.
+std::map<std::uint64_t, WeakEntityRef> tracked;
+std::uint64_t trackedCursor = 0;
+Ticks idleSince = 0;
+std::vector<std::size_t> regionOffsets;
 std::unordered_map<std::uint64_t, NavPlan> navPlans;
 std::size_t discoveryCursor = 0;
 Policy activePolicy{};
@@ -81,13 +97,6 @@ bool recovering(Memory const& memory) { return memory.blocked || memory.reopenin
 
 // An overload can outlast the flash envelope. Keep hooks live until the observer recovers.
 bool gatesTarget(Memory const& memory) { return recovering(memory) || memory.wardenOverloadUntil != 0; }
-
-void recountRecoveryLocked() {
-    unsigned count = 0;
-    for (auto const& [id, memory] : memories)
-        if (gatesTarget(memory)) ++count;
-    recoveryCount.store(count, std::memory_order_relaxed);
-}
 
 void storeMemoryLocked(std::uint64_t observer, Memory const& memory) {
     auto it = memories.find(observer);
@@ -421,36 +430,68 @@ bool canFollowMemory(Traits traits, Result const& result) {
 
 bool anyRecovery() { return recoveryCount.load(std::memory_order_acquire) != 0; }
 
-void advanceIdleRecovery(Ticks now, Ticks recoveryTicks) {
-    for (auto& [id, memory] : memories) {
-        if (memory.blocked && !memory.reopening) {
-            memory.reopening = true;
-            memory.reopenedAt = now;
-        }
-        if (memory.reopening && since(now, memory.reopenedAt) >= recoveryTicks) {
-            memory.blocked = false;
-            memory.reopening = false;
-            memory.blockedAt = 0;
-            memory.reopenedAt = 0;
-        }
-        memory.deafHigh = false;
-        if (now >= memory.wardenOverloadUntil) memory.wardenOverloadUntil = 0;
+using ObserverRef = std::pair<std::uint64_t, WeakEntityRef>;
+std::vector<ObserverRef> nextBatch() {
+    std::vector<ObserverRef> batch;
+    std::lock_guard lock(stateMutex);
+    auto count = std::min(TrackedBatch, tracked.size());
+    batch.reserve(count);
+    auto it = tracked.upper_bound(trackedCursor);
+    for (std::size_t i = 0; i < count; ++i) {
+        if (it == tracked.end()) it = tracked.begin();
+        batch.emplace_back(it->first, it->second);
+        trackedCursor = it->first;
+        ++it;
     }
-    recountRecoveryLocked();
+    counters.trackedProcessed.fetch_add(count, std::memory_order_relaxed);
+    return batch;
 }
 
-void pruneMemories(Ticks now, Policy const& policy) {
-    for (auto it = memories.begin(); it != memories.end();) {
-        auto const& memory = it->second;
-        bool memoryAlive = memory.lastSeenValid && since(now, memory.lastSeenAt) <= policy.memoryTicks;
-        bool wardenCooling = now < memory.wardenCooldownUntil || now < memory.wardenOverloadUntil;
-        if (!memory.blocked && !memory.reopening && !memoryAlive && !wardenCooling) {
-            observations.erase(it->first);
-            it = memories.erase(it);
-        } else {
-            ++it;
+// Every retained memory or navigation plan has a tracked observer. Drain with the
+// same budget as active processing and measure reopening from the first idle tick.
+void advanceIdleRecovery(Ticks now, Policy const& base) {
+    for (auto const& [id, weak] : nextBatch()) {
+        bool stop = false;
+        bool keep = false;
+        {
+            std::lock_guard lock(stateMutex);
+            auto it = memories.find(id);
+            if (it != memories.end()) {
+                Memory m = it->second;
+                if (m.blocked && !m.reopening) {
+                    m.reopening = true;
+                    m.reopenedAt = idleSince;
+                }
+                if (m.reopening && since(now, m.reopenedAt) >= base.recoveryTicks) {
+                    m.blocked = m.reopening = false;
+                    m.blockedAt = m.reopenedAt = 0;
+                }
+                m.deafHigh = false;
+                if (now >= m.wardenOverloadUntil) m.wardenOverloadUntil = 0;
+                keep = gatesTarget(m) || now < m.wardenCooldownUntil ||
+                       (m.lastSeenValid && since(now, m.lastSeenAt) <= base.memoryTicks);
+                if (keep)
+                    storeMemoryLocked(id, m);
+                else {
+                    eraseMemoryLocked(id);
+                    observations.erase(id);
+                }
+            }
+            stop = navPlans.contains(id) && (!keep || !recovering(memories.at(id)));
+            if (!keep) tracked.erase(id);
+        }
+        if (stop) {
+            auto actor = resolve(weak);
+            if (actor && actorBound(*actor) && actorId(*actor) == id)
+                stopNavigation(*actor, id);
+            else {
+                std::lock_guard lock(stateMutex);
+                navPlans.erase(id);
+            }
         }
     }
+    std::lock_guard lock(stateMutex);
+    maintenancePending.store(!tracked.empty(), std::memory_order_release);
 }
 
 bool anyKnownSmoke() { return bt::smoke::anyActive(); }
@@ -582,65 +623,50 @@ LL_TYPE_INSTANCE_HOOK(PerceptionSetTarget, ll::memory::HookPriority::High, Mob, 
     remember(*this);
 }
 
-void discoverTargets(Level& level, Ticks now) {
-    auto actors = level.getRuntimeActorList();
-    if (actors.empty()) {
-        std::lock_guard lock(stateMutex);
-        discoveryCursor = 0;
-        return;
-    }
-    std::size_t start = 0;
-    std::size_t count = 0;
-    {
-        std::lock_guard lock(stateMutex);
-        if (actors.size() <= DiscoveryBatch) {
-            start = 0;
-            count = actors.size();
-            discoveryCursor = 0;
-        } else {
-            start = discoveryCursor % actors.size();
-            count = DiscoveryBatch;
-            discoveryCursor = (start + count) % actors.size();
-        }
-    }
-    struct Discovered {
-        std::uint64_t id = 0;
-        int dimension = 0;
-        WeakEntityRef weak;
-    };
-    std::vector<Discovered> found;
-    found.reserve(count);
-    bool const smokePresent = bt::smoke::anyActive();
-    bool const flashPresent = bt::flash::size() != 0;
-    bool const recoveryPresent = anyRecovery();
-    bt::flash::Status flashStatus{};
-    for (std::size_t i = 0; i < count; ++i) {
-        Actor* actor = actors[(start + i) % actors.size()];
+void discoverTargets(Level& level) {
+    // No Level::getRuntimeActorList() copy. Flash already visits the affected mobs;
+    // smoke queries borrow BlockSource's short-lived span in active dimensions only.
+    std::size_t scanned = 0;
+    auto consider = [&](Actor* actor, bool flashed, int dimension) {
         if (!actor || !actorBound(*actor) || actor->isClientSide() || actor->isPlayer() ||
-            !actor->hasCategory(ActorCategory::Mob) || !actor->isAlive() || !validId(actor->mTargetId.get()))
-            continue;
-        auto id = actorId(*actor);
-        if (!id) continue;
-        int dimension = static_cast<int>(actor->getDimensionId());
-        bool active = smokePresent && smokeActive(dimension);
-        if (!active && flashPresent) active = bt::flash::query(decodeId(id), flashStatus, now);
-        if (!active && recoveryPresent) {
-            std::lock_guard lock(stateMutex);
-            auto it = memories.find(id);
-            active = it != memories.end() && gatesTarget(it->second);
-        }
-        if (!active) continue;
-        found.push_back({id, dimension, actor->getEntityContext().getWeakRef()});
+            !actor->hasCategory(ActorCategory::Mob) || !actor->isAlive())
+            return;
+        if (!flashed && (int(actor->getDimensionId()) != dimension || !validId(actor->mTargetId.get()))) return;
+        remember(*actor);
+    };
+    if (bt::flash::size()) {
+        std::array<ActorUniqueID, DiscoveryBatch> ids{};
+        std::size_t limit = anyKnownSmoke() ? DiscoveryBatch / 2 : DiscoveryBatch;
+        auto count = bt::flash::affectedMobs(std::span<ActorUniqueID>(ids).first(limit));
+        for (std::size_t i = 0; i < count; ++i) consider(level.fetchEntity(ids[i], false), true, 0);
+        scanned += count;
     }
-    if (!found.empty()) {
-        std::lock_guard lock(stateMutex);
-        for (auto const& entry : found) {
-            tracked.insert_or_assign(entry.id, entry.weak);
+    if (anyKnownSmoke()) {
+        auto bounds = bt::smoke::wakeBounds();
+        auto regions = std::min(RegionBatch, bounds.size());
+        regionOffsets.resize(bounds.size());
+        for (std::size_t i = 0; i < regions; ++i) {
+            auto index = discoveryCursor % bounds.size();
+            discoveryCursor = (index + 1) % bounds.size();
+            auto const& box = bounds[index];
+            auto dim = level.getDimension(DimensionType(box.dimension)).lock();
+            if (!dim) continue;
+            auto& region = dim->getBlockSourceFromMainChunkSource();
+            AABB query{Vec3{box.min.x - DiscoveryRange, box.min.y - DiscoveryRange, box.min.z - DiscoveryRange},
+                       Vec3{box.max.x + DiscoveryRange, box.max.y + DiscoveryRange, box.max.z + DiscoveryRange}};
+            auto candidates = region.fetchEntities(nullptr, query, false, false);
+            counters.discoveryRegions.fetch_add(1, std::memory_order_relaxed);
+            if (candidates.empty()) continue;
+            auto count = std::min<std::size_t>(candidates.size(), (DiscoveryBatch - scanned) / (regions - i));
+            auto& offset = regionOffsets[index];
+            for (std::size_t n = 0; n < count; ++n)
+                consider(candidates[(offset + n) % candidates.size()].get(), false, box.dimension);
+            offset = (offset + count) % candidates.size();
+            scanned += count;
         }
-        maintenancePending.store(true, std::memory_order_relaxed);
     }
     counters.discoveryScans.fetch_add(1, std::memory_order_relaxed);
-    counters.discoveryScanned.fetch_add(count, std::memory_order_relaxed);
+    counters.discoveryScanned.fetch_add(scanned, std::memory_order_relaxed);
 }
 
 } // namespace
@@ -661,7 +687,9 @@ Stats stats() {
         counters.hookEvaluated.load(std::memory_order_relaxed),
         counters.discoveryScans.load(std::memory_order_relaxed),
         counters.discoveryScanned.load(std::memory_order_relaxed),
-        counters.actionsInterrupted.load(std::memory_order_relaxed)};
+        counters.actionsInterrupted.load(std::memory_order_relaxed),
+        counters.trackedProcessed.load(std::memory_order_relaxed),
+        counters.discoveryRegions.load(std::memory_order_relaxed)};
 }
 
 bool enable() {
@@ -684,6 +712,8 @@ bool enable() {
     counters.discoveryScans.store(0, std::memory_order_relaxed);
     counters.discoveryScanned.store(0, std::memory_order_relaxed);
     counters.actionsInterrupted.store(0, std::memory_order_relaxed);
+    counters.trackedProcessed.store(0, std::memory_order_relaxed);
+    counters.discoveryRegions.store(0, std::memory_order_relaxed);
     activeFlag.store(true, std::memory_order_release);
     return true;
 }
@@ -707,7 +737,9 @@ void clear() {
     observations.clear();
     tracked.clear();
     navPlans.clear();
-    discoveryCursor = 0;
+    discoveryCursor = trackedCursor = 0;
+    regionOffsets.clear();
+    idleSince = 0;
     currentTick.store(0, std::memory_order_relaxed);
     activeLevel.store(nullptr, std::memory_order_release);
     recoveryCount.store(0, std::memory_order_relaxed);
@@ -745,56 +777,16 @@ void tick(Level& level, std::uint64_t now) {
 
     bool hasEffect = bt::flash::size() != 0 || anyKnownSmoke();
     if (!hasEffect) {
-        effectCycle.store(false, std::memory_order_relaxed);
+        if (effectCycle.exchange(false, std::memory_order_relaxed)) {
+            idleSince = now;
+            discoveryCursor = 0;
+            regionOffsets.clear();
+        }
         if (!maintenancePending.load(std::memory_order_acquire)) {
             counters.idleTicks.fetch_add(1, std::memory_order_relaxed);
             return;
         }
-        Policy base = basePolicy();
-        std::vector<std::uint64_t> finishedNavigation;
-        {
-            std::lock_guard lock(stateMutex);
-            advanceIdleRecovery(now, base.recoveryTicks);
-            if (!navPlans.empty()) {
-                finishedNavigation.reserve(navPlans.size());
-                for (auto const& [id, plan] : navPlans) {
-                    auto it = memories.find(id);
-                    if (it == memories.end() || !recovering(it->second)) finishedNavigation.push_back(id);
-                }
-            }
-            pruneMemories(now, base);
-            recountRecoveryLocked();
-        }
-        for (auto id : finishedNavigation) {
-            WeakEntityRef weak;
-            bool found = false;
-            {
-                std::lock_guard lock(stateMutex);
-                auto it = tracked.find(id);
-                if (it != tracked.end()) {
-                    weak = it->second;
-                    found = true;
-                }
-            }
-            Actor* actor = found ? resolve(weak) : nullptr;
-            if (actor) {
-                stopNavigation(*actor, id, true);
-            } else {
-                std::lock_guard lock(stateMutex);
-                navPlans.erase(id);
-            }
-        }
-        {
-            std::lock_guard lock(stateMutex);
-            for (auto it = tracked.begin(); it != tracked.end();) {
-                if (!memories.contains(it->first) && !navPlans.contains(it->first))
-                    it = tracked.erase(it);
-                else
-                    ++it;
-            }
-            maintenancePending.store(!(memories.empty() && tracked.empty() && navPlans.empty()),
-                                     std::memory_order_release);
-        }
+        advanceIdleRecovery(now, basePolicy());
         return;
     }
 
@@ -805,20 +797,13 @@ void tick(Level& level, std::uint64_t now) {
 
     // Existing target holders are discovered in bounded rotating batches while effects are
     // active. No actor-list traversal occurs in the idle path above.
-    discoverTargets(level, now);
-
-    std::vector<std::pair<std::uint64_t, WeakEntityRef>> refs;
-    {
-        std::lock_guard lock(stateMutex);
-        refs.reserve(tracked.size());
-        for (auto const& [id, ref] : tracked) refs.emplace_back(id, ref);
-    }
+    discoverTargets(level);
+    auto refs = nextBatch();
     std::vector<std::uint64_t> expired;
     for (auto const& [observer, weak] : refs) {
         Actor* actor = resolve(weak);
-        if (!actor || !actor->isAlive() || actor->isClientSide() || actor->isPlayer() ||
-            !actor->hasCategory(ActorCategory::Mob)) {
-            if (actor) stopNavigation(*actor, observer, true);
+        if (!actor || !actorBound(*actor) || actorId(*actor) != observer || !actor->isAlive() ||
+            actor->isClientSide() || actor->isPlayer() || !actor->hasCategory(ActorCategory::Mob)) {
             {
                 std::lock_guard lock(stateMutex);
                 navPlans.erase(observer);
@@ -880,7 +865,11 @@ void tick(Level& level, std::uint64_t now) {
                 followMemory(*actor, observer, current.lastSeen, now, 1.f);
             else if (!recovering(current))
                 stopNavigation(*actor, observer, false);
-            if (!recovering(current) && !warden) expired.push_back(observer);
+            if (!recovering(current) && !warden) {
+                std::lock_guard lock(stateMutex);
+                releaseTargetLocked(observer, current, now);
+                expired.push_back(observer);
+            }
             continue;
         }
 
@@ -930,7 +919,6 @@ void tick(Level& level, std::uint64_t now) {
     {
         std::lock_guard lock(stateMutex);
         for (auto id : expired) tracked.erase(id);
-        if (!expired.empty()) recountRecoveryLocked();
         maintenancePending.store(!(memories.empty() && tracked.empty() && navPlans.empty()),
                                  std::memory_order_release);
     }

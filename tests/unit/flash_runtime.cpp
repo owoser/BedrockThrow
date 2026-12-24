@@ -899,6 +899,13 @@ void testPerEntityRulesStayBound() {
     assert(trigger(world.level, world.dimension, {100.f, 1.f, 0.f}, ActorUniqueID{998}, b,
                    optionsFromRules(b, Flash), 100));
 
+    tick(world.level, 100);
+    std::array<ActorUniqueID, 1> window{};
+    assert(affectedMobs(window) == 1);
+    auto initial = window[0];
+    assert(affectedMobs(window) == 1 && window[0] != initial);
+    assert((window[0] == first.id || window[0] == second.id) && (initial == first.id || initial == second.id));
+
     Status firstStatus{};
     Status secondStatus{};
     assert(query(first.id, firstStatus, 100) && query(second.id, secondStatus, 100));

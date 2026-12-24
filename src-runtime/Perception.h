@@ -53,6 +53,8 @@ struct Stats {
     std::uint64_t discoveryScans = 0;
     std::uint64_t discoveryScanned = 0;
     std::uint64_t actionsInterrupted = 0;
+    std::uint64_t trackedProcessed = 0;
+    std::uint64_t discoveryRegions = 0;
 };
 
 // Game-thread lifecycle. enable() installs Actor::canSee and Mob::$setTarget hooks; disable() removes them.
