@@ -149,6 +149,71 @@ int main() {
         }
     }
 
+    // A pack-authored blue smoke particle owns the visual layer. Its snapshot
+    // carries CustomParticle (even with tint=0), so no generic white cloud may
+    // be sampled over it; the replica still keeps voxels and occlusion, while
+    // a neighboring built-in smoke still renders normally.
+    smoke::Replica mixed;
+    mixed.reset(7, 0);
+    auto header = [&](std::uint32_t id, std::uint8_t flags, float x) {
+        smoke::SnapshotHeader h{};
+        h.session = 7;
+        h.volumeId = id;
+        h.revision = 1;
+        h.dimension = 0;
+        h.age = 0;
+        h.durationTicks = 400;
+        h.spreadTicks = 0;
+        h.fadeTicks = 60;
+        h.maxCells = 512;
+        h.chunkIndex = 0;
+        h.chunkCount = 1;
+        h.cellCount = 1;
+        h.totalCells = 1;
+        h.sourceX = x;
+        h.sourceY = 0;
+        h.sourceZ = 0;
+        h.cellSize = .5f;
+        h.radius = .5f;
+        h.height = .5f;
+        h.mode = 0;
+        h.flags = flags;
+        return h;
+    };
+    smoke::Cell blueCell{};
+    blueCell.voxel = {0, 0, 0};
+    blueCell.density = 255;
+    auto blueHeader = header(30, smoke::CustomParticle, 0.f);
+    assert(blueHeader.valid());
+    assert(mixed.applySnapshot(blueHeader, std::span<smoke::Cell const>(&blueCell, 1)) ==
+           smoke::ApplyResult::Applied);
+    smoke::Cell redCell{};
+    redCell.voxel = {6, 0, 0};
+    redCell.density = 255;
+    auto redHeader = header(31, std::uint8_t(1u << smoke::TintShift), 3.f);
+    assert(redHeader.valid());
+    assert(mixed.applySnapshot(redHeader, std::span<smoke::Cell const>(&redCell, 1)) ==
+           smoke::ApplyResult::Applied);
+    bool sawCustom = false, sawBuiltIn = false;
+    for (auto const& v : mixed.volumes()) {
+        if (v.id == 30) sawCustom = v.customParticle;
+        if (v.id == 31) sawBuiltIn = !v.customParticle;
+    }
+    assert(sawCustom && sawBuiltIn);
+    assert(mixed.thickness({-.1f, .25f, .25f}, {.6f, .25f, .25f}) > .4f);
+    auto blended = smokeview::sample(mixed.volumes(), 0, {3.f, 2.f, 3.f}, {2, 3, 128, 16.f});
+    assert(!blended.empty());
+    for (auto const& s : blended) {
+        assert(s.volumeId == 31 && s.tint == 1);
+    }
+    // The custom blue smoke alone produces no generic particle samples even
+    // though its tint would otherwise select the built-in white family.
+    smoke::Replica onlyBlue;
+    onlyBlue.reset(7, 0);
+    assert(onlyBlue.applySnapshot(blueHeader, std::span<smoke::Cell const>(&blueCell, 1)) ==
+           smoke::ApplyResult::Applied);
+    assert(smokeview::sample(onlyBlue.volumes(), 0, {3.f, 2.f, 3.f}, {2, 3, 128, 16.f}).empty());
+    assert(onlyBlue.occluded({-.1f, .25f, .25f}, {.6f, .25f, .25f}, .25f));
     // Incomplete chunk assemblies must expire in step() and ask the client to
     // resynchronise; SmokeView consumes takeResync() on the same tick.
     smoke::Replica timeout;
@@ -186,6 +251,7 @@ int main() {
 
     std::puts("PASS: smokeview shared DDA units, effective carve holes, layers, tint flags, timeout resync, quality and budgets");
 }
+
 
 
 

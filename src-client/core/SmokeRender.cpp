@@ -56,7 +56,11 @@ std::vector<Sample> sample(std::span<bt::smoke::Volume const> volumes, std::int3
     std::vector<Candidates> all;
     all.reserve(volumes.size());
     for (auto const& volume : volumes) {
-        if (volume.dimension != dimension || !volume.active() || !bt::smoke::finite(eye) || !inRange(eye, volume, view2))
+        // Custom pack particles own the visual layer. Keep their authoritative
+        // voxels in Replica for thickness/occlusion, but never add a generic
+        // white/colored cloud on top (or duplicate a nozzle stream).
+        if (volume.dimension != dimension || !volume.active() || volume.customParticle ||
+            !bt::smoke::finite(eye) || !inRange(eye, volume, view2))
             continue;
         Candidates list;
         list.id = volume.id;
@@ -177,4 +181,6 @@ std::vector<Sample> sample(std::span<bt::smoke::Volume const> volumes, std::int3
     return out;
 }
 } // namespace bt::smokeview
+
+
 
