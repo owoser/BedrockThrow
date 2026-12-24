@@ -170,6 +170,19 @@ int main() {
     tracker.prune(200);
     assert(tracker.size() == 0);
 
+    // TR-2: finish must not synthesize a segment from an expired last point.
+    tracker.clear();
+    assert(tracker.observe(15, 0, {0, 0, 0}, {1, 0, 0}, 0).size() == 1);
+    auto staleFinish = tracker.finish(15, 0, {2, 0, 0}, SegmentTracker::maxAge + 1);
+    assert(staleFinish.empty() && tracker.size() == 0);
+    tracker.clear();
+    assert(tracker.observe(16, 0, {0, 0, 0}, {1, 0, 0}, 0).size() == 1);
+    auto boundaryFinish = tracker.finish(16, 0, {2, 0, 0}, SegmentTracker::maxAge);
+    assert(boundaryFinish.size() == 1 && boundaryFinish[0].from.x == 1.f && boundaryFinish[0].to.x == 2.f);
+    tracker.clear();
+    assert(tracker.observe(17, 0, {0, 0, 0}, {1, 0, 0}, 10).size() == 1);
+    assert(tracker.finish(17, 0, {2, 0, 0}, 9).empty() && tracker.size() == 0);
+
     for (std::uint64_t i = 1; i <= SegmentTracker::maxSources + 20; ++i)
         tracker.observe(i, 0, {0, 0, 0}, {1, 0, 0}, 300);
     assert(tracker.size() <= SegmentTracker::maxSources);

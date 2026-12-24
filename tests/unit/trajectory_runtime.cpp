@@ -14,6 +14,7 @@
 #include <memory>
 #include <string>
 #include <type_traits>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -24,6 +25,22 @@ struct Vec3 {
 };
 
 struct Vec2 {};
+
+struct AABB {
+    Vec3 min{};
+    Vec3 max{};
+};
+
+enum class ActorType { TypeMask };
+
+namespace bt::smoke {
+struct WakeBounds {
+    int dimension = 0;
+    Vec3 min{};
+    Vec3 max{};
+    float walkRadius = 0.f;
+};
+} // namespace bt::smoke
 
 struct ActorUniqueID {
     std::int64_t rawID = 0;
@@ -81,11 +98,13 @@ class BlockSource {
     std::vector<Actor*> entities;
     using Predicate = bool (*)(BlockSource const&, Block const&, bool);
     mutable int clipCalls = 0;
+    mutable int getEntitiesCalls = 0;
     HitResult clipResult{};
     HitResult clip(Vec3 const&, Vec3 const&, bool, ShapeType, int, bool, bool, void*, Predicate, bool) const {
         ++clipCalls;
         return clipResult;
     }
+    std::vector<Actor*> getEntities(AABB const& query, float, ActorType, bool) const;
 };
 
 struct Dimension {
@@ -116,14 +135,35 @@ class Player : public Actor {
     bool isPlayer() const override { return true; }
 };
 
+inline std::vector<Actor*> BlockSource::getEntities(AABB const& query, float, ActorType, bool) const {
+    ++getEntitiesCalls;
+    std::vector<Actor*> out;
+    for (Actor* actor : entities) {
+        if (!actor) continue;
+        auto const& p = actor->position;
+        if (p.x >= query.min.x && p.x <= query.max.x && p.y >= query.min.y && p.y <= query.max.y &&
+            p.z >= query.min.z && p.z <= query.max.z)
+            out.push_back(actor);
+    }
+    return out;
+}
+
 class Level : public ILevel {
   public:
     bool clientSide = false;
     std::vector<std::unique_ptr<Player>> players;
     std::vector<std::unique_ptr<Actor>> actors;
     std::shared_ptr<Dimension> dimension = std::make_shared<Dimension>();
+    std::unordered_map<int, std::shared_ptr<Dimension>> dimensions;
     int forEachPlayerCalls = 0;
     int actorListCalls = 0;
+
+    Level() { dimensions.emplace(0, dimension); }
+    std::shared_ptr<Dimension> dimensionFor(int id) {
+        auto it = dimensions.find(id);
+        if (it == dimensions.end()) it = dimensions.emplace(id, std::make_shared<Dimension>()).first;
+        return it->second;
+    }
 
     bool isClientSide() const { return clientSide; }
     template <class F>
@@ -140,8 +180,13 @@ class Level : public ILevel {
         for (auto& actor : actors) out.push_back(actor.get());
         return out;
     }
-    std::weak_ptr<Dimension> getDimension(DimensionType) const { return dimension; }
+    std::weak_ptr<Dimension> getDimension(DimensionType type) const {
+        auto it = dimensions.find(type.value);
+        if (it == dimensions.end()) return {};
+        return it->second;
+    }
     Actor& addActor(std::uint64_t id, Vec3 position, std::string type, int dim = 0) {
+        auto dimensionPtr = dimensionFor(dim);
         auto actor = std::make_unique<Actor>();
         actor->uniqueId = ActorUniqueID{static_cast<std::int64_t>(id)};
         actor->mLevel = this;
@@ -149,15 +194,18 @@ class Level : public ILevel {
         actor->typeName = std::move(type);
         actor->dimension = dim;
         auto* raw = actor.get();
+        dimensionPtr->region.entities.push_back(raw);
         actors.push_back(std::move(actor));
         return *raw;
     }
     Player& addPlayer(std::uint64_t id, int dim = 0) {
+        auto dimensionPtr = dimensionFor(dim);
         auto player = std::make_unique<Player>();
         player->uniqueId = ActorUniqueID{static_cast<std::int64_t>(id)};
         player->mLevel = this;
         player->dimension = dim;
         auto* raw = player.get();
+        dimensionPtr->region.entities.push_back(raw);
         players.push_back(std::move(player));
         return *raw;
     }
@@ -173,6 +221,7 @@ struct CarvedCall {
 
 namespace test_state {
 inline std::vector<int> smokeDimensions;
+inline std::vector<bt::smoke::WakeBounds> smokeBounds;
 inline std::vector<CarvedCall> carves;
 inline std::vector<std::string> infoLogs;
 inline std::vector<std::string> debugLogs;
@@ -181,6 +230,7 @@ inline bool followOnlySmoke = false;
 inline int anyActiveCalls = 0;
 inline int sizeCalls = 0;
 inline int activeCalls = 0;
+inline int wakeBoundsCalls = 0;
 inline int probeCalls = 0;
 inline int hookCalls = 0;
 inline int unhookCalls = 0;
@@ -191,6 +241,7 @@ inline bt::compat::tacz::Probe probe{};
 
 inline void reset() {
     smokeDimensions.clear();
+    smokeBounds.clear();
     carves.clear();
     infoLogs.clear();
     debugLogs.clear();
@@ -199,6 +250,7 @@ inline void reset() {
     anyActiveCalls = 0;
     sizeCalls = 0;
     activeCalls = 0;
+    wakeBoundsCalls = 0;
     probeCalls = 0;
     hookCalls = 0;
     unhookCalls = 0;
@@ -220,12 +272,23 @@ inline std::size_t size() {
 }
 inline bool anyActive() {
     ++test_state::anyActiveCalls;
-    return !test_state::smokeDimensions.empty();
+    return !test_state::smokeDimensions.empty() || !test_state::smokeBounds.empty();
 }
 inline bool active(int dimension) {
     ++test_state::activeCalls;
-    return std::find(test_state::smokeDimensions.begin(), test_state::smokeDimensions.end(), dimension) !=
-           test_state::smokeDimensions.end();
+    if (std::find(test_state::smokeDimensions.begin(), test_state::smokeDimensions.end(), dimension) !=
+        test_state::smokeDimensions.end())
+        return true;
+    return std::any_of(test_state::smokeBounds.begin(), test_state::smokeBounds.end(),
+                       [&](auto const& bound) { return bound.dimension == dimension; });
+}
+inline std::vector<WakeBounds> wakeBounds() {
+    ++test_state::wakeBoundsCalls;
+    if (!test_state::smokeBounds.empty()) return test_state::smokeBounds;
+    std::vector<WakeBounds> out;
+    for (int dimension : test_state::smokeDimensions)
+        out.push_back(WakeBounds{dimension, Vec3{-100.f, -100.f, -100.f}, Vec3{100.f, 100.f, 100.f}, 0.f});
+    return out;
 }
 inline void carve(int dimension, Vec3 const& from, Vec3 const& to, std::uint64_t source,
                   std::uint64_t segment) {
@@ -341,6 +404,7 @@ void testNoSmokeFastPathAndProbe() {
     int anyBefore = test_state::anyActiveCalls;
     int sizeBefore = test_state::sizeCalls;
     int activeBefore = test_state::activeCalls;
+    int wakeBoundsBefore = test_state::wakeBoundsCalls;
     fireMotion(arrow, {1.f, 0.f, 0.f});
     assert(test_state::anyActiveCalls == anyBefore + 1);
     assert(test_state::sizeCalls == sizeBefore);
@@ -350,6 +414,7 @@ void testNoSmokeFastPathAndProbe() {
     tick(level, 1);
     assert(level.forEachPlayerCalls == 0);
     assert(level.actorListCalls == 0);
+    assert(test_state::wakeBoundsCalls == wakeBoundsBefore);
     assert(tracked() == 0);
     assert(capabilities().enabled && capabilities().taczBeta3);
 
@@ -386,8 +451,10 @@ void testPreExistingProjectileBeforeSmoke() {
 
     test_state::smokeDimensions = {0};
     tick(level, 20);
-    assert(level.forEachPlayerCalls == 1);
-    assert(level.actorListCalls == 1);
+    assert(level.forEachPlayerCalls == 0);
+    assert(level.actorListCalls == 0);
+    assert(level.dimension->region.getEntitiesCalls == 1);
+    assert(test_state::wakeBoundsCalls > 0);
     assert(tracked() == 1);
     assert(test_state::carves.empty());
 
@@ -398,15 +465,16 @@ void testPreExistingProjectileBeforeSmoke() {
     auto const& first = test_state::carves.front();
     assert(first.dimension == 0 && first.source == 7 && first.segment == 1);
     assert(first.from.x == 5.f && first.to.x == 6.f);
-    assert(level.forEachPlayerCalls == 2);
-    assert(level.actorListCalls == 2);
+    assert(level.forEachPlayerCalls == 0);
+    assert(level.actorListCalls == 0);
+    assert(level.dimension->region.getEntitiesCalls == 2);
 
     // Smoke ending returns to the no-traversal fast path and drops stale state.
     test_state::smokeDimensions.clear();
     tick(level, 24);
     assert(tracked() == 0);
-    assert(level.forEachPlayerCalls == 2);
-    assert(level.actorListCalls == 2);
+    assert(level.forEachPlayerCalls == 0);
+    assert(level.actorListCalls == 0);
     stopTest();
 }
 
@@ -477,16 +545,19 @@ void testLifecycle() {
 void testFollowOnlyCustomDimensionSmoke() {
     startTest();
     Level level;
-    level.addPlayer(1, 7);
     auto& arrow = level.addActor(77, {5.f, 0.f, 0.f}, "minecraft:arrow", 7);
     test_state::smokeDimensions = {7};
+    test_state::smokeBounds = {bt::smoke::WakeBounds{7, Vec3{0.f, 0.f, 0.f}, Vec3{10.f, 2.f, 2.f}, 0.f}};
     test_state::followOnlySmoke = true;
 
+    // Pure polling without any player or prior custom-dimension observation.
     tick(level, 20);
     assert(test_state::anyActiveCalls > 0);
     assert(test_state::sizeCalls == 0);
-    assert(level.forEachPlayerCalls == 1);
-    assert(level.actorListCalls == 1);
+    assert(test_state::wakeBoundsCalls > 0);
+    assert(level.forEachPlayerCalls == 0);
+    assert(level.actorListCalls == 0);
+    assert(level.dimensionFor(7)->region.getEntitiesCalls == 1);
     assert(tracked() == 1);
     assert(test_state::carves.empty());
 
@@ -495,9 +566,82 @@ void testFollowOnlyCustomDimensionSmoke() {
     assert(test_state::carves.size() == 1);
     auto const& carved = test_state::carves.back();
     assert(carved.dimension == 7 && carved.from.x == 5.f && carved.to.x == 6.f);
-    assert(level.forEachPlayerCalls == 2);
-    assert(level.actorListCalls == 2);
+    assert(level.forEachPlayerCalls == 0);
+    assert(level.actorListCalls == 0);
+    assert(level.dimensionFor(7)->region.getEntitiesCalls == 2);
     stopTest();
+}
+
+void testLocalQueryLongSweepAndClipFilter() {
+    startTest();
+    Level level;
+    auto& arrow = level.addActor(201, {60.f, 1.f, 1.f}, "minecraft:arrow", 7);
+    level.addActor(202, {200.f, 1.f, 1.f}, "minecraft:arrow", 7);
+    test_state::smokeDimensions = {7};
+    test_state::smokeBounds = {bt::smoke::WakeBounds{7, Vec3{0.f, 0.f, 0.f}, Vec3{2.f, 2.f, 2.f}, 0.f}};
+
+    tick(level, 10);
+    assert(level.forEachPlayerCalls == 0 && level.actorListCalls == 0);
+    assert(level.dimensionFor(7)->region.getEntitiesCalls == 1);
+    assert(tracked() == 1);
+    assert(capabilities().scannedEntities == 1);
+    assert(level.dimensionFor(7)->region.clipCalls == 0 && test_state::carves.empty());
+
+    // A segment outside every active bound still advances the tracker, but
+    // must not pay for block clipping or smoke carving.
+    arrow.position = {61.f, 1.f, 1.f};
+    tick(level, 12);
+    assert(tracked() == 1);
+    assert(level.dimensionFor(7)->region.clipCalls == 0 && test_state::carves.empty());
+
+    // A 60-block sweep is still within SegmentTracker::maxSegment and must be
+    // found by the local query margin and carved after intersecting the bound.
+    arrow.position = {1.f, 1.f, 1.f};
+    tick(level, 14);
+    assert(test_state::carves.size() == 1);
+    assert(level.dimensionFor(7)->region.clipCalls == 1);
+    auto const& carved = test_state::carves.back();
+    assert(carved.dimension == 7 && carved.source == 201 && carved.segment == 2);
+    assert(carved.from.x == 61.f && carved.to.x == 1.f);
+
+    // The hook path applies the same bound filter before clipping.
+    auto& hookArrow = level.addActor(203, {60.f, 1.f, 1.f}, "minecraft:arrow", 7);
+    tick(level, 16);
+    fireMotion(hookArrow, {61.f, 1.f, 1.f});
+    assert(test_state::carves.size() == 1 && level.dimensionFor(7)->region.clipCalls == 1);
+    hookArrow.position = {61.f, 1.f, 1.f};
+    fireMotion(hookArrow, {1.f, 1.f, 1.f});
+    assert(test_state::carves.size() == 2 && level.dimensionFor(7)->region.clipCalls == 2);
+    stopTest();
+}
+
+void testCandidateDedupeAndCap() {
+    {
+        startTest();
+        Level level;
+        test_state::smokeDimensions = {0};
+        test_state::smokeBounds = {
+            bt::smoke::WakeBounds{0, Vec3{0.f, 0.f, 0.f}, Vec3{10.f, 10.f, 10.f}, 0.f},
+            bt::smoke::WakeBounds{0, Vec3{5.f, 0.f, 0.f}, Vec3{15.f, 10.f, 10.f}, 0.f}};
+        level.addActor(301, {7.f, 1.f, 1.f}, "minecraft:arrow", 0);
+        tick(level, 10);
+        auto caps = capabilities();
+        assert(level.dimension->region.getEntitiesCalls == 2);
+        assert(caps.scanPasses == 1 && caps.scannedEntities == 1 && tracked() == 1);
+        stopTest();
+    }
+    {
+        startTest();
+        Level level;
+        test_state::smokeDimensions = {0};
+        test_state::smokeBounds = {bt::smoke::WakeBounds{0, Vec3{0.f, 0.f, 0.f}, Vec3{10.f, 10.f, 10.f}, 0.f}};
+        for (int i = 0; i < 9000; ++i) level.addActor(10000 + i, {1.f, 1.f, 1.f}, "minecraft:arrow", 0);
+        for (int pass = 0; pass < 5; ++pass) tick(level, 10 + pass * 2);
+        auto caps = capabilities();
+        assert(caps.scanPasses == 5 && caps.scannedEntities == 10240);
+        assert(level.actorListCalls == 0 && level.forEachPlayerCalls == 0);
+        stopTest();
+    }
 }
 
 void testClipAndScanBudget() {
@@ -534,6 +678,7 @@ void testClipAndScanBudget() {
         tick(level, 12);
         caps = capabilities();
         assert(caps.scanPasses == 2 && caps.scannedEntities == 4096);
+        assert(level.actorListCalls == 0 && level.dimension->region.getEntitiesCalls == 2);
         stopTest();
     }
 }
@@ -574,8 +719,11 @@ int main() {
     bt::trajectory::testSameTickDuplicateCarvesOnce();
     bt::trajectory::testLifecycle();
     bt::trajectory::testFollowOnlyCustomDimensionSmoke();
+    bt::trajectory::testLocalQueryLongSweepAndClipFilter();
+    bt::trajectory::testCandidateDedupeAndCap();
     bt::trajectory::testClipAndScanBudget();
     bt::trajectory::testHookFailureDiagnostics();
-    std::puts("PASS: trajectory fast path, custom follow smoke, rebaseline, multi-gap dedup, clip budget, diagnostics and lifecycle");
+    std::puts("PASS: trajectory fast path, custom poll-only smoke, local query bounds, candidate cap, long sweep, "
+              "rebaseline, clip budget, diagnostics and lifecycle");
     return 0;
 }

@@ -4,6 +4,7 @@
 #include "compat/TaczProbe.h"
 #ifndef BT_TRAJECTORY_UNIT_TEST
 #include "Smoke.h"
+#include "SmokeWake.h"
 #include "ll/api/memory/Hook.h"
 #include "ll/api/mod/NativeMod.h"
 #include "mc/deps/core/math/Vec2.h"
@@ -11,6 +12,7 @@
 #include "mc/deps/ecs/gamerefs_entity/GameRefsEntity.h"
 #include "mc/entity/components_json_legacy/ProjectileComponent.h"
 #include "mc/world/actor/Actor.h"
+#include "mc/world/actor/ActorType.h"
 #include "mc/world/actor/player/Player.h"
 #include "mc/world/level/BlockSource.h"
 #include "mc/world/level/ILevel.h"
@@ -18,6 +20,7 @@
 #include "mc/world/level/ShapeType.h"
 #include "mc/world/level/block/Block.h"
 #include "mc/world/level/dimension/Dimension.h"
+#include "mc/world/phys/AABB.h"
 #include "mc/world/phys/HitResult.h"
 #include "mc/world/phys/HitResultType.h"
 #else
@@ -30,6 +33,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <string_view>
@@ -41,7 +45,12 @@ namespace {
 constexpr std::uint64_t probeIntervalTicks = 200;
 constexpr std::uint64_t scanIntervalTicks = 2;
 constexpr std::size_t maxActorsPerScan = 2048;
+constexpr std::size_t maxCandidateActors = 8192;
+constexpr float scanQueryMargin = SegmentTracker::maxSegment + 1.f;
 constexpr std::uint64_t statsLogInterval = 200;
+
+using SmokeBounds = std::vector<bt::smoke::WakeBounds>;
+using SmokeBoundsPtr = std::shared_ptr<const SmokeBounds>;
 
 struct Runtime {
     std::mutex lifecycle;
@@ -63,14 +72,12 @@ struct Runtime {
     Level* currentLevel = nullptr;
     SegmentTracker tracker;
     compat::tacz::Probe tacz;
-    std::unordered_set<int> knownDimensions{0, 1, 2};
+    SmokeBoundsPtr smokeBounds;
     std::atomic<std::uint64_t> segments{0};
     std::atomic<std::uint64_t> carved{0};
     std::atomic_bool trackingDirty{false};
 };
 Runtime runtime;
-
-void rememberDimensionLocked(int dimension) { runtime.knownDimensions.insert(dimension); }
 
 Vec3f toModel(Vec3 const& v) { return {v.x, v.y, v.z}; }
 Vec3 toNative(Vec3f const& v) { return {v.x, v.y, v.z}; }
@@ -85,6 +92,76 @@ bool taczReadyLocked() {
 // Fast path intentionally touches no Actor state. Hooks fire during actor
 // construction and teardown, where virtual calls or getLevel() may be unsafe.
 bool anySmokeFast() { return bt::smoke::anyActive(); }
+
+bool validBound(bt::smoke::WakeBounds const& bound) {
+    auto finite3 = [](auto const& value) {
+        return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
+    };
+    return finite3(bound.min) && finite3(bound.max) && bound.min.x <= bound.max.x &&
+           bound.min.y <= bound.max.y && bound.min.z <= bound.max.z;
+}
+
+bool hasActiveDimension(SmokeBounds const& bounds, int dimension) {
+    return std::any_of(bounds.begin(), bounds.end(), [&](auto const& bound) {
+        return bound.dimension == dimension && validBound(bound);
+    });
+}
+
+bool segmentIntersectsBox(bt::smoke::WakeBounds const& bound, Vec3f from, Vec3f to) {
+    if (!finite(from) || !finite(to) || !validBound(bound)) return false;
+    float const low[3] = {static_cast<float>(bound.min.x), static_cast<float>(bound.min.y),
+                          static_cast<float>(bound.min.z)};
+    float const high[3] = {static_cast<float>(bound.max.x), static_cast<float>(bound.max.y),
+                           static_cast<float>(bound.max.z)};
+    float const origin[3] = {from.x, from.y, from.z};
+    float const delta[3] = {to.x - from.x, to.y - from.y, to.z - from.z};
+    float tMin = 0.f, tMax = 1.f;
+    constexpr float epsilon = 1e-4f;
+    for (int axis = 0; axis < 3; ++axis) {
+        if (std::abs(delta[axis]) <= 1e-8f) {
+            if (origin[axis] < low[axis] - epsilon || origin[axis] > high[axis] + epsilon) return false;
+            continue;
+        }
+        float t0 = (low[axis] - epsilon - origin[axis]) / delta[axis];
+        float t1 = (high[axis] + epsilon - origin[axis]) / delta[axis];
+        if (t0 > t1) std::swap(t0, t1);
+        tMin = std::max(tMin, t0);
+        tMax = std::min(tMax, t1);
+        if (tMin > tMax) return false;
+    }
+    return true;
+}
+
+bool segmentIntersectsBounds(SmokeBounds const& bounds, Segment const& segment) {
+    for (auto const& bound : bounds) {
+        if (bound.dimension == segment.dimension &&
+            segmentIntersectsBox(bound, segment.from, segment.to))
+            return true;
+    }
+    return false;
+}
+
+SmokeBoundsPtr smokeBoundsSnapshotFor(int dimension) {
+    {
+        std::lock_guard lock(runtime.guard);
+        if (!runtime.enabled) return {};
+        if (runtime.smokeBounds && hasActiveDimension(*runtime.smokeBounds, dimension)) return runtime.smokeBounds;
+    }
+    if (!bt::smoke::active(dimension)) return {};
+    auto fresh = std::make_shared<const SmokeBounds>(bt::smoke::wakeBounds());
+    if (fresh->empty()) return {};
+    std::lock_guard lock(runtime.guard);
+    if (!runtime.enabled) return {};
+    if (!runtime.smokeBounds || !hasActiveDimension(*runtime.smokeBounds, dimension)) runtime.smokeBounds = fresh;
+    return runtime.smokeBounds;
+}
+
+void clearTrackingLocked() {
+    runtime.tracker.clear();
+    runtime.scanCursor = 0;
+    runtime.lastScanTick = 0;
+    runtime.trackingDirty.store(false, std::memory_order_relaxed);
+}
 
 // Only raw lifecycle fields are inspected here. Do not call getLevel(),
 // isClientSide(), isAlive() or any virtual Actor function before this gate.
@@ -176,8 +253,9 @@ float distanceSquared(Vec3 const& a, Vec3 const& b) {
     return x * x + y * y + z * z;
 }
 
-void carveSegment(Level& level, Segment const& segment) {
-    if (!segment.source || !bt::smoke::active(segment.dimension)) return;
+void carveSegment(Level& level, Segment const& segment, SmokeBounds const& bounds) {
+    if (!segment.source || !segmentIntersectsBounds(bounds, segment)) return;
+    if (!bt::smoke::active(segment.dimension)) return;
     auto dimension = level.getDimension(DimensionType(segment.dimension)).lock();
     if (!dimension) return;
     Vec3 from = toNative(segment.from);
@@ -200,14 +278,17 @@ void carveSegment(Level& level, Segment const& segment) {
     runtime.carved.fetch_add(1, std::memory_order_relaxed);
 }
 
-void writeSegment(Level& level, Segment const& segment) { carveSegment(level, segment); }
+void writeSegment(Level& level, Segment const& segment, SmokeBounds const& bounds) {
+    carveSegment(level, segment, bounds);
+}
 
 void observeMotion(Actor& actor, Vec3 const& destination) {
     if (!anySmokeFast()) return;
     Level* level = safeActor(actor);
     if (!level) return;
     int dimension = int(actor.getDimensionId());
-    if (!bt::smoke::active(dimension)) return;
+    auto bounds = smokeBoundsSnapshotFor(dimension);
+    if (!bounds || !hasActiveDimension(*bounds, dimension)) return;
     auto from = actor.getPosition();
     std::uint64_t source = sourceOf(actor);
     if (!source || !std::isfinite(from.x) || !std::isfinite(from.y) || !std::isfinite(from.z) ||
@@ -222,10 +303,10 @@ void observeMotion(Actor& actor, Vec3 const& destination) {
         if (kind == ProjectileKind::None) return;
         if (kind == ProjectileKind::TaczBullet) runtime.taczEntityBulletSeen = true;
         runtime.trackingDirty.store(true, std::memory_order_relaxed);
-        rememberDimensionLocked(dimension);
-        segments = runtime.tracker.observe(source, dimension, toModel(from), toModel(destination), runtime.lastTick);
+        segments =
+            runtime.tracker.observe(source, dimension, toModel(from), toModel(destination), runtime.lastTick);
     }
-    for (auto const& segment : segments) writeSegment(*level, segment);
+    for (auto const& segment : segments) writeSegment(*level, segment, *bounds);
 }
 
 void finishActor(Actor& actor) {
@@ -237,14 +318,16 @@ void finishActor(Actor& actor) {
     if (!source) return;
     std::string type = actor.getTypeName();
     auto current = actor.getPosition();
-    bool smokeActive = bt::smoke::active(dimension);
+    auto bounds = smokeBoundsSnapshotFor(dimension);
+    if (!bounds || !hasActiveDimension(*bounds, dimension)) {
+        std::lock_guard lock(runtime.guard);
+        if (runtime.enabled) runtime.tracker.erase(source);
+        return;
+    }
     std::vector<Segment> segments;
     {
         std::lock_guard lock(runtime.guard);
-        if (!runtime.enabled || !smokeActive) {
-            runtime.tracker.erase(source);
-            return;
-        }
+        if (!runtime.enabled) return;
         runtime.trackingDirty.store(true, std::memory_order_relaxed);
         auto kind = classifyProjectile(type, taczReadyLocked());
         if (kind == ProjectileKind::None) {
@@ -254,7 +337,7 @@ void finishActor(Actor& actor) {
         if (kind == ProjectileKind::TaczBullet) runtime.taczEntityBulletSeen = true;
         segments = runtime.tracker.finish(source, dimension, toModel(current), runtime.lastTick);
     }
-    for (auto const& segment : segments) writeSegment(*level, segment);
+    for (auto const& segment : segments) writeSegment(*level, segment, *bounds);
 }
 
 void observeCollision(Actor& actor, HitResult const& hit) {
@@ -262,7 +345,8 @@ void observeCollision(Actor& actor, HitResult const& hit) {
     Level* level = safeActor(actor);
     if (!level) return;
     int dimension = int(actor.getDimensionId());
-    if (!bt::smoke::active(dimension)) return;
+    auto bounds = smokeBoundsSnapshotFor(dimension);
+    if (!bounds || !hasActiveDimension(*bounds, dimension)) return;
     std::uint64_t source = sourceOf(actor);
     if (!source) return;
     auto start = hit.mStartPos;
@@ -279,47 +363,84 @@ void observeCollision(Actor& actor, HitResult const& hit) {
         if (kind == ProjectileKind::None) return;
         if (kind == ProjectileKind::TaczBullet) runtime.taczEntityBulletSeen = true;
         runtime.trackingDirty.store(true, std::memory_order_relaxed);
-        rememberDimensionLocked(dimension);
         segments = runtime.tracker.observe(source, dimension, toModel(start), toModel(end), runtime.lastTick);
     }
-    for (auto const& segment : segments) writeSegment(*level, segment);
+    for (auto const& segment : segments) writeSegment(*level, segment, *bounds);
 }
 
-bool scanActiveDimensions(Level& level, std::uint64_t now, std::vector<int> const& playerDimensions) {
-    std::unordered_set<int> candidates{0, 1, 2};
-    {
+bool scanActiveDimensions(Level& level, std::uint64_t now, SmokeBounds const& bounds) {
+    bool anyValidBound =
+        std::any_of(bounds.begin(), bounds.end(), [](auto const& bound) { return validBound(bound); });
+    if (!anyValidBound) {
         std::lock_guard lock(runtime.guard);
-        candidates.insert(runtime.knownDimensions.begin(), runtime.knownDimensions.end());
-    }
-    candidates.insert(playerDimensions.begin(), playerDimensions.end());
-    std::erase_if(candidates, [](int dimension) { return !bt::smoke::active(dimension); });
-    if (candidates.empty()) {
-        std::lock_guard lock(runtime.guard);
-        runtime.tracker.clear();
-        runtime.scanCursor = 0;
-        runtime.lastScanTick = 0;
-        runtime.trackingDirty.store(false, std::memory_order_relaxed);
+        if (runtime.enabled) {
+            runtime.smokeBounds.reset();
+            clearTrackingLocked();
+        }
         return false;
     }
     bool due = false;
     bool ready = false;
     {
         std::lock_guard lock(runtime.guard);
+        if (!runtime.enabled) return false;
         due = scanDue(now, runtime.lastScanTick, scanIntervalTicks);
         if (due) {
             runtime.lastScanTick = now;
             runtime.trackingDirty.store(true, std::memory_order_relaxed);
         }
-        for (int dimension : candidates) rememberDimensionLocked(dimension);
         ready = taczReadyLocked();
     }
     if (!due) return true;
+
+    struct ScanCandidate {
+        Actor* actor = nullptr;
+        std::uint64_t source = 0;
+        int dimension = 0;
+        ProjectileKind kind = ProjectileKind::None;
+    };
     auto started = std::chrono::steady_clock::now();
-    auto actors = level.getRuntimeActorList();
-    const std::size_t total = actors.size();
+    std::vector<ScanCandidate> candidates;
+    std::unordered_set<std::uint64_t> seen;
+    seen.reserve(512);
+    bool capped = false;
+    for (auto const& bound : bounds) {
+        if (capped) break;
+        if (!validBound(bound)) continue;
+        auto dimension = level.getDimension(DimensionType(bound.dimension)).lock();
+        if (!dimension) continue;
+        float minX = static_cast<float>(bound.min.x) - scanQueryMargin;
+        float minY = static_cast<float>(bound.min.y) - scanQueryMargin;
+        float minZ = static_cast<float>(bound.min.z) - scanQueryMargin;
+        float maxX = static_cast<float>(bound.max.x) + scanQueryMargin;
+        float maxY = static_cast<float>(bound.max.y) + scanQueryMargin;
+        float maxZ = static_cast<float>(bound.max.z) + scanQueryMargin;
+        AABB query{Vec3{minX, minY, minZ}, Vec3{maxX, maxY, maxZ}};
+        auto actors =
+            dimension->getBlockSourceFromMainChunkSource().getEntities(query, 0.f, ActorType::TypeMask, false);
+        for (Actor* actor : actors) {
+            if (!actor || !actor->mInitialized || actor->mRemoved || !actor->mLevel) continue;
+            if (actor->mLevel != static_cast<ILevel*>(&level)) continue;
+            if (actor->isPlayer()) continue;
+            int dimensionId = int(actor->getDimensionId());
+            if (dimensionId != bound.dimension) continue;
+            auto kind = classifyProjectile(actor->getTypeName(), ready);
+            if (kind == ProjectileKind::None) continue;
+            std::uint64_t source = sourceOf(*actor);
+            if (!source) continue;
+            if (!seen.insert(source).second) continue;
+            candidates.push_back(ScanCandidate{actor, source, dimensionId, kind});
+            if (seen.size() >= maxCandidateActors) {
+                capped = true;
+                break;
+            }
+        }
+    }
+    const std::size_t total = candidates.size();
     std::size_t start = 0, count = 0;
     {
         std::lock_guard lock(runtime.guard);
+        if (!runtime.enabled) return false;
         auto window = planScan(runtime.scanCursor, total, maxActorsPerScan);
         start = window.start;
         count = window.count;
@@ -328,26 +449,21 @@ bool scanActiveDimensions(Level& level, std::uint64_t now, std::vector<int> cons
         runtime.scannedEntities += count;
     }
     for (std::size_t i = 0; i < count; ++i) {
-        Actor* actor = actors[(start + i) % total];
+        auto const& candidate = candidates[(start + i) % total];
+        Actor* actor = candidate.actor;
         if (!actor || !actor->mInitialized || actor->mRemoved || !actor->mLevel) continue;
         if (actor->mLevel != static_cast<ILevel*>(&level)) continue;
-        if (actor->isPlayer()) continue;
-        int dimension = int(actor->getDimensionId());
-        if (!candidates.contains(dimension)) continue;
-        std::string type = actor->getTypeName();
-        auto kind = classifyProjectile(type, ready);
-        if (kind == ProjectileKind::None) continue;
         Vec3 position = actor->getPosition();
-        std::uint64_t source = sourceOf(*actor);
         std::vector<Segment> segments;
         {
             std::lock_guard lock(runtime.guard);
             if (!runtime.enabled) continue;
-            if (kind == ProjectileKind::TaczBullet) runtime.taczEntityBulletSeen = true;
+            if (candidate.kind == ProjectileKind::TaczBullet) runtime.taczEntityBulletSeen = true;
             runtime.trackingDirty.store(true, std::memory_order_relaxed);
-            segments = runtime.tracker.scan(source, dimension, toModel(position), runtime.lastTick);
+            segments =
+                runtime.tracker.scan(candidate.source, candidate.dimension, toModel(position), runtime.lastTick);
         }
-        for (auto const& segment : segments) writeSegment(level, segment);
+        for (auto const& segment : segments) writeSegment(level, segment, bounds);
     }
     auto elapsed =
         std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - started).count();
@@ -405,35 +521,39 @@ void tick(Level& level, std::uint64_t now) {
         runtime.lastTick = now;
     }
     if (!anySmokeFast()) {
-        if (runtime.trackingDirty.load(std::memory_order_relaxed)) {
+        {
             std::lock_guard lock(runtime.guard);
             if (!runtime.enabled) return;
-            runtime.tracker.clear();
-            runtime.scanCursor = 0;
-            runtime.lastScanTick = 0;
-            runtime.trackingDirty.store(false, std::memory_order_relaxed);
+            runtime.smokeBounds.reset();
+            if (runtime.trackingDirty.load(std::memory_order_relaxed)) clearTrackingLocked();
         }
         refreshProbe(now, false);
         return;
     }
-    std::vector<int> playerDimensions;
-    level.forEachPlayer([&](Player& player) {
-        playerDimensions.push_back(int(player.getDimensionId()));
-        return true;
-    });
-    if (!playerDimensions.empty()) {
+    auto bounds = std::make_shared<const SmokeBounds>(bt::smoke::wakeBounds());
+    if (bounds->empty()) {
+        {
+            std::lock_guard lock(runtime.guard);
+            if (!runtime.enabled) return;
+            runtime.smokeBounds.reset();
+            clearTrackingLocked();
+        }
+        refreshProbe(now, false);
+        return;
+    }
+    {
         std::lock_guard lock(runtime.guard);
         if (!runtime.enabled) return;
-        for (int dimension : playerDimensions) rememberDimensionLocked(dimension);
+        runtime.smokeBounds = bounds;
     }
     refreshProbe(now, false);
-    (void)scanActiveDimensions(level, now, playerDimensions);
+    (void)scanActiveDimensions(level, now, *bounds);
 }
 
 void clear() {
     std::lock_guard lock(runtime.guard);
     runtime.tracker.clear();
-    runtime.knownDimensions = {0, 1, 2};
+    runtime.smokeBounds.reset();
     runtime.taczEntityBulletSeen = false;
     runtime.lastTick = 0;
     runtime.lastScanTick = 0;
@@ -457,7 +577,7 @@ bool enable() {
         std::lock_guard lock(runtime.guard);
         if (runtime.enabled) return true;
         runtime.tracker.clear();
-        runtime.knownDimensions = {0, 1, 2};
+        runtime.smokeBounds.reset();
         runtime.taczEntityBulletSeen = false;
         runtime.lastTick = 0;
         runtime.lastScanTick = 0;
@@ -466,7 +586,7 @@ bool enable() {
         runtime.scannedEntities = 0;
         runtime.lastScanMicros = 0;
         runtime.trackingDirty.store(false, std::memory_order_relaxed);
-            runtime.segments.store(0, std::memory_order_relaxed);
+        runtime.segments.store(0, std::memory_order_relaxed);
         runtime.carved.store(0, std::memory_order_relaxed);
     }
     bool motion = TrajectoryMoveHook::hook() == 0;
@@ -504,6 +624,7 @@ void disable() {
         collision = runtime.collisionHook;
         runtime.motionHook = runtime.removeHook = runtime.collisionHook = false;
         runtime.tracker.clear();
+        runtime.smokeBounds.reset();
         runtime.scanCursor = 0;
         runtime.lastScanTick = 0;
         runtime.lastTick = 0;

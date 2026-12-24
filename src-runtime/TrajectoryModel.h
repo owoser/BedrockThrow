@@ -257,8 +257,11 @@ class SegmentTracker {
     std::vector<Segment> finish(std::uint64_t source, int dimension, Vec3f current, std::uint64_t tick) {
         std::vector<Segment> result;
         auto it = tracks.find(source);
-        if (it != tracks.end() && it->second.dimension == dimension && it->second.hasLast)
-            result = observe(source, dimension, it->second.last, current, tick);
+        if (it != tracks.end() && it->second.dimension == dimension && it->second.hasLast) {
+            bool expired = tick < it->second.lastTick ||
+                           (tick > it->second.lastTick && tick - it->second.lastTick > maxAge);
+            if (!expired) result = observe(source, dimension, it->second.last, current, tick);
+        }
         tracks.erase(source);
         return result;
     }
