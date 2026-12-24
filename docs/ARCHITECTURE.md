@@ -2,7 +2,7 @@
 
 [项目首页](../README.md) · [网络协议](PROTOCOL.md) · [进度与决策](PROGRESS.md)
 
-本文对应 **0.3.1 开发版**。单客户端独立服、静态检查与待验场景分别见[测试记录](TESTING.md)。
+本文对应 **0.4.0 开发版**，以当前源码为准。规则、Throw Pack、权威烟雾、M84 三通道、生物感知和只读查询接口已进入仓库。客户端 `SmokeView`/`FlashView` 已通过 `Client.cpp` 与 Alt+B “画质与无障碍”页接线。首轮隔离暂存包在进入本地世界时触发 `SmokeView` tick 空关卡崩溃，当前等待修复和同源双端复测，实机状态以[进度记录](PROGRESS.md)和[测试记录](TESTING.md)为准。
 
 ## 1. 模块依赖
 
@@ -17,26 +17,33 @@ packs/<id>/ ──tools/btpack──► behavior_pack + resource_pack + registry
                    │                                     │
           pack::authority()                     Settings + pack::receive()
                    │                                     │
-       Game / Effects / Panel                 Client / Audio / FireView / UI
+ Game / Effects / Panel / Smoke / Flash      Client / Audio / FireView / UI
+          / Perception / Trajectory                / SmokeView / FlashView
                    │                                     ▲
-                   └──── BottlePose / SoundEvent / FireArea / Settings ─────┘
+   BottlePose / SoundEvent / FireArea / Smoke* / Flash* / Settings
 ```
 
 当前源码职责：
 
 | 路径 | 职责 |
 | --- | --- |
-| `src-common/config/Rules.h` | 89 个扁平规则字段、类型页、范围/步长、默认物理与效果计算基础 |
-| `src-common/pack/Registry.h/.cpp` | `Catalog`、`Item`、`Info`、权威/视图快照、二进制目录编解码、`Settings` 回写 |
-| `src-common/protocol/` | 当前网络包：`Hello`、`Input`、`Settings/Change`、`BottlePose`、`SoundEvent`、`FireArea` |
+| `src-common/config/Rules.h` | 138 个扁平规则字段、8 个页面、范围/步长与跨字段约束。旧 89 项顺序不变，新增 M18/M67/M84 和共享 `Perception` 字段 |
+| `src-common/pack/Registry.h/.cpp` | `Catalog`、`Item`、`Info`、权威/视图快照、`BTR1` 二进制目录编解码、`Settings` 回写与 256 KiB 上限 |
+| `src-common/protocol/` | `Hello`、`Input`、`Settings/Change`、`BottlePose`、`SoundEvent`、`FireArea`、`SmokeSnapshot/Delta/Event/Remove/Request`、`FlashSnapshot/Query` |
+| `src-common/state/Smoke.h`、`SmokeReplica.h` | 0.4.0 体素烟雾算法、实际厚度 DDA、挖洞回填、权威容器与客户端修订副本 |
+| `src-common/state/Flash.h`、`FlashRules.h`、`Perception.h` | M84 三通道公式、规则到配置映射、生物感知纯状态机 |
 | `src-runtime/pack/Host.cpp` | 读取本地 `packs/`，调用 Python 编译器，维护隔离缓存、部署目标与资源回退 |
 | `src-runtime/pack/Commands.cpp` | `/bt` 管理命令、权限检查、验证/重载/发放入口 |
 | `src-runtime/Game.cpp` | 权威动作、持有状态、库存提交、飞行物理、触发与清场 |
-| `src-runtime/Effects.cpp` | 逐物品规则结算、组合效果、伤害、烟区、闪光、耳鸣、火区、状态效果与事件 |
+| `src-runtime/Effects.cpp` | 逐物品规则结算、组合效果、伤害、火区与事件，并驱动 `smoke::tick`、`flash::tick`、`perception::tick/clear` |
+| `src-runtime/Smoke.cpp`、`Flash.cpp`、`Perception.cpp` | 权威烟雾世界采样与同步、M84 状态/同步/查询、AI 感知 Hook 与过滤 |
+| `src-runtime/Trajectory.cpp`、`compat/TaczProbe.*` | 仅扫描活跃烟雾维度的真实实体轨迹段，运行时探测 TaCZ `1.2.0-beta.3` 并降级 |
+| `src-runtime/PerceptionApi.cpp`、`sdk/include/bedrock_throw_server_api.h` | 0.4.0 只读服务端查询函数表：烟雾线段、闪光状态、感知结果 |
 | `src-runtime/Foley.cpp` | 权威端空间音效路由、距离衰减、每物品声音事件覆盖 |
-| `src-runtime/Panel.cpp` | schema 6 规则保存、全局与每物品编辑、预设导入导出、权威目录发布与同步 |
-| `src-client/core/Client.cpp` | 输入采集、动作预测、视角/姿态插值、注册表视图消费、光束与移动光照 |
-| `src-client/core/Audio.cpp` | 本机短音播放、分组音量、事件名覆盖和音效队列 |
+| `src-runtime/Panel.cpp` | schema 7 规则保存、schema 1–6 备份迁移、全局与每物品编辑、预设导入导出、权威目录发布与同步 |
+| `src-client/core/Client.cpp` | 输入采集、动作预测、视角/姿态插值、注册表视图消费、光束与移动光照，并接入 `SmokeView`、`FlashView`、`LocalPrefs` 的加载、每刻更新、停用和退出清理 |
+| `src-client/core/Audio.cpp`、`FlashAudio.*`、`SmokeView.*`、`SmokeRender.*`、`FlashView.*` | 本机短音与按事件音频压制、烟雾副本与粒子采样/名牌遮挡、闪光帧层与耳鸣协调 |
+| `src-client/core/LocalPrefs.h` | `controls.txt` 的本机画质、烟雾粒子回退、深色闪光、关闭摇晃和关闭耳鸣位 |
 | `src-client/ui/` | Alt+B 原生绘制面板、动态菜单字段、图标解析与包状态展示 |
 | `tools/btpack/` | 标准库 Python 编译器：发现、继承、补丁、规范化、资源生成、ZIP 与校验 |
 
@@ -48,7 +55,7 @@ packs/<id>/ ──tools/btpack──► behavior_pack + resource_pack + registry
 
 - 官方四件保留历史飞行 ID：`bedrock_throw:m67_flight`、`bedrock_throw:m18_flight`、`bedrock_throw:m84_flight`、`bedrock_throw:molotov_flight`。
 - 自定义物品默认生成 `<namespace>:<key>_flight`，并拒绝与父物品复用同一飞行 ID。
-- 全局与 Debug 规则不能被包定义或补丁改写；每件物品只允许设置其 `kind` 对应的规则页字段。
+- 全局与 Debug 规则不能被包定义或补丁改写；每件物品允许设置其 `kind` 对应页与共享 `Perception` 页，不得填写其他物品页。
 - 菜单字段路径在编译时规范为规则 Key，运行时以有效 `Rules` 为准；粒子颜色、独立粒子 ID、声音事件和状态效果等不属于规则页的参数保留在效果配置中。
 
 `host::prepare()` 在客户端或独立服启动时确保编译结果并部署到目标目录；`host::validate()` 只编译到隔离的 `cache/preview`，不替换 `cache/compiled`，不改活动世界。`host::sameResources()` 比较预览与当前编译结果的 BP/RP 树，用来判定是否能够进行规则热重载。
@@ -64,7 +71,7 @@ packs/<id>/ ──tools/btpack──► behavior_pack + resource_pack + registry
 
 ### 规则编辑与热更新
 
-`Panel` 把全局字段和每物品字段合并为有效规则，落盘后发布新的权威目录并广播 `Settings`。每件物品使用自身 `defaults` 与规则页覆盖，通用和 Debug 字段来自全局规则。配置保存使用 schema 6，可迁移旧 schema 1–5 并在写入前备份旧文件。
+`Panel` 把全局字段和每物品字段合并为有效规则，落盘后发布新的权威目录并广播 `Settings`。每件物品使用自身 `defaults` 与规则页覆盖，通用和 Debug 字段来自全局规则。配置保存使用 schema 7，可迁移旧 schema 1–6 并在写入前备份旧文件。旧 `back` 保存值保留，旧 `blind`/`ringing` 在缺少新曲线字段时按旧总时长迁移；旧小 `flashRadius` 先协调新半径默认值再校验，schema 7 的显式冲突值直接拒绝。
 
 `/bt packs reload` 的安全顺序固定为：
 
@@ -95,7 +102,7 @@ host::validate()
 
 物理步进由 `FlightPhysics.h` 和 `Game.cpp` 执行。每刻最多处理五段碰撞，沿路径比较首个水格与实体方块碰撞的先后。入水限速，水下碰底改用 `waterBounce`。材质影响可调，每次有效反弹后降低后续回弹，法向速度上限为每刻 6 格。静止时复查支撑。燃烧瓶保持碰撞破碎和遇水熄灭。
 
-跟随模式由 Flight 继续推进唯一载体，`Effects.cpp` 每刻按实体 ID 接收烟源坐标。视线查询保留最近 34 刻发射的旧烟团，旧团原地衰减。丢失载体后在最后位置完成烟期。活动上限对同一跟随烟源只计一次。
+M18 烟雾由 `bt::smoke::World` 以 0.5 格默认边长维护，单团默认预算 4096 体素、每维最多 8 个烟源。固定模式在触发点扩散，跟随模式只更新唯一载体烟源，释放后的主体烟体留在释放位置并按寿命消散。地形密封、局部方块变化、线性有效浓度、实际厚度 DDA、射线/球体/盒体挖洞回填和重叠上限都在共享状态层完成。权威端按会话和维度发送分块快照、增量、交互、移除和请求重同步。M67 通过 `smoke::disperse` 驱散烟体。`aiCover` 仍控制该物品是否参与公共视线遮挡。
 
 ### 触发与组合效果
 
@@ -106,8 +113,8 @@ host::validate()
 - `damage`：M67 规则页的距离衰减、掩体、护甲和必杀；燃烧瓶默认走独立的 1.6 格 `impact` 撞击路径，不继承 M67 必杀/衰减。
 - `explosion`：仅在规则允许且权威规则打开破坏时才调用原版爆炸组件负责方块。
 - `knockback`：M67 使用 `push` 冲量；燃烧瓶 `bottlePush` 保留原有原生撞击击退路径。
-- `smoke`：按有效规则生成有限烟区，优先使用编译器生成的 `smoke_particle`，保留场景遮挡查询。
-- `flash`/`tinnitus`：按半径、距离、朝向、墙体和有效规则结算致盲与耳鸣，耳鸣停止事件跟随自定义声音映射。
+- `smoke`：调用 `bt::smoke::trigger` 建立权威体素烟体，支持固定/跟随载体、喷口/残留表现与真实厚度遮挡查询。
+- `flash`/`tinnitus`/`concuss`：由 `bt::flash` 按 M84 字段独立结算视觉、听觉、震荡三通道，沿玻璃与烟雾遮挡系数计算；服务端维护有上限的状态并通过 `FlashSnapshot` 同步。
 - `fire_area`：使用 `Fire.h` 的有限火格模型，包规则不能越过全局火焰/方块权限。
 - `status_effect`：解析规范化效果 ID、持续时间、倍率与可见性，在目标上应用原版 `MobEffectInstance`。
 - `particle`/`sound`/`light`：支持触发粒子/声音、状态粒子轨迹、事件覆盖与光照覆盖；独立粒子/声音名称不参与 Alt+B 规则覆盖。
@@ -119,13 +126,18 @@ host::validate()
 
 客户端 `Client.cpp` 以本地动作时钟做表现插值，提交输入后等待权威结果。`SampleFlights` 追踪已注册飞行实体 ID，只为已知物品的飞行模型补间；`Audio.cpp` 从 `SoundEvent` 读取可选事件名，无法使用时回退到默认 `bedrock_throw.*` 音色。服务端 `Foley.cpp` 在声音映射查找时同时处理近距离爆炸与远距离音色。
 
-`FireView.cpp` 消费 `FireArea` 快照并生成客户端火焰/光照，保持每 Tick 粒子和光照预算；`InGame` 服务端不清空客户端自己的视觉队列，退出世界与切换维度会清理。
+`FireView.cpp` 消费 `FireArea` 快照并生成客户端火焰/光照，保持每 Tick 粒子和光照预算。`SmokeView.cpp`/`SmokeRender.cpp` 消费 `Smoke*` 副本，标准烟团按画质输出表面、内层和边缘粒子，`CustomParticle` 烟团交给包自定义粒子层，通用采样主动跳过它，避免重复叠加白烟。名牌遮挡按每团 `PvpHideName` 与 `occlusionMilli` 判断，M18 感知规则提供全局开关和默认阈值。当前只交付标准粒子和自定义粒子资源路径，不注入世界体素着色器或接管深度缓冲。`FlashView.cpp` 消费 `FlashSnapshot`，处理本机白屏或深色闪光、暗角、耳鸣与环境衰减。权威端在 `Server.cpp` 启用 `flash::installMessages`、`perception::enable` 和 `trajectory::enable`，并在世界步进后调用 `trajectory::tick`，退出与停服按逆序清理。
+
+### 生物感知与只读查询
+
+`bt::perception` 使用共享状态机维护视觉、听觉、近战接触、最后目击、恢复等待和特殊生物乘数，经 `Actor::canSee` Hook 接入原版可见性。`Effects.cpp` 的每刻调用将 `perception::configure(panel::current())`、`tick` 和 `clear` 纳入统一生命周期。`GetBedrockThrowServerApi` 提供版本化只读烟雾线段、闪光状态与感知查询，不开放写入型注册或管理能力。
 
 ## 5. 限制与安全边界
 
 | 边界 | 当前值/规则 |
 | --- | --- |
 | 物品数量 | 64 |
+| 规则字段 | 138 项；固定规则数组在 64 物品时占 70,656 字节，完整目录仍受 256 KiB 总上限约束 |
 | 包/目录数量 | 包 64，运行时编码目录最大 256 KiB |
 | 每物品菜单字段 | 256 |
 | 每物品声音映射 | 128 |
@@ -140,7 +152,7 @@ host::validate()
 
 ## 6. 构建与文档站
 
-- 根构建入口：`scripts/build.ps1`（xmake、clang-cl、双端目标与归档校验）。当前 0.3.1 的构建版本以 `version.lua` 和主构建记录为准。
+- 根构建入口：`scripts/build.ps1`（xmake、clang-cl、双端目标与归档校验）。0.4.0 开发版以 `version.lua` 和主构建记录为准。
 - Throw Pack 编译器：`python -B -m tools.btpack <compile|build|validate|inspect|create>`，仅依赖 Python 标准库。
 - 文档站：`website/` 下的 VitePress 工程，命令为 `npm ci`、`npm run dev`、`npm run build`、`npm run check`。站点构建只验证文档与数据页，不等同于游戏模组构建。
 - 机器可读参考由 `website/scripts/generate-data.mjs` 从 `src-common/config/Rules.h` 和版本文件生成；不要手改生成文件来掩盖源码差异。
