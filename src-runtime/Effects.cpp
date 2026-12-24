@@ -201,7 +201,7 @@ LL_TYPE_INSTANCE_HOOK(DeathMessage, ll::memory::HookPriority::Normal, ActorDamag
     auto cause = mCause;
     if (!label && cause != Cause::FireTick) return origin(name, dead);
     auto* victim = dead ? dead : (label ? label->target : nullptr);
-    if (!victim || !victim->isPlayer() || victim->getLevel().isClientSide()) return origin(name, dead);
+    if (!victim || !victim->isPlayer() || !victim->mLevel || victim->isClientSide()) return origin(name, dead);
     auto id = victim->getOrCreateUniqueID();
     Payload const* item = nullptr;
     if (label && label->target == victim && label->cause == cause)
