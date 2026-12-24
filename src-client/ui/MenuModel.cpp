@@ -29,6 +29,7 @@ EditorField makeField(pack::Item const& item, rule::Key key, pack::MenuField con
     auto spec = rule::fields[size_t(key)];
     EditorField f;
     f.key = key;
+    f.group = spec.page;
     f.label = spec.title;
     f.lo = spec.lo;
     f.hi = spec.hi;
@@ -129,7 +130,9 @@ std::vector<EditorField> editorFields(pack::Item const& item) {
         if (seen[size_t(key)]) return;
         auto const& spec = rule::fields[size_t(key)];
         if (spec.page == rule::General || spec.page == rule::Debug || legacyHidden(key)) return;
-        if (int(spec.page) != page && !(showPhysics && spec.page == rule::Physics)) return;
+        if (int(spec.page) != page && spec.page != rule::Perception &&
+            !(showPhysics && spec.page == rule::Physics))
+            return;
         seen[size_t(key)] = true;
         result.push_back(makeField(item, key, meta[size_t(key)]));
     };
@@ -137,9 +140,14 @@ std::vector<EditorField> editorFields(pack::Item const& item) {
         rule::Key key;
         if (keyFromName(mf.key, key)) add(key);
     }
-    if (page >= 0)
+    if (page >= 0) {
         for (auto const& f : rule::fields)
             if (int(f.page) == page) add(f.key);
+        // Perception is the shared item rule page: modules stay together,
+        // then their common AI/nameplate policy, then physics.
+        for (auto const& f : rule::fields)
+            if (f.page == rule::Perception) add(f.key);
+    }
     if (showPhysics)
         for (auto const& f : rule::fields)
             if (f.page == rule::Physics) add(f.key);
@@ -348,3 +356,4 @@ std::vector<PackState> packStates(pack::Catalog const& catalog, PackConfig const
     return result;
 }
 } // namespace bt::ui
+

@@ -66,6 +66,7 @@ std::atomic_bool enabledFlag{false};
 std::atomic_int qualityPref{2};
 std::atomic_bool particlesOnlyPref{false};
 std::atomic_bool hideNamesPref{true};
+std::atomic<float> nameThresholdPref{1.f};
 
 bool push(Incoming&& packet) {
     std::lock_guard lock(guard);
@@ -230,6 +231,8 @@ void filterNameTags(ViewRenderObject const& constObj) {
     auto& renderObj = const_cast<ViewRenderObject&>(constObj);
     auto& tags = renderObj.mNameTagState.get().mNameTags.get();
     if (tags.empty()) return;
+    auto fallbackThreshold = std::clamp(nameThresholdPref.load(std::memory_order_relaxed), .25f, 8.f);
+    bool fallbackHide = hideNamesPref.load(std::memory_order_relaxed);
     std::lock_guard lock(guard);
     if (!replica.active() || targets.empty()) return;
     for (auto& tag : tags) {
@@ -243,7 +246,21 @@ void filterNameTags(ViewRenderObject const& constObj) {
                            bt::smoke::dot(relative, relative) <= 2.25f;
             if (!located) continue;
             if (!text.empty() && !target.name.empty() && text.find(target.name) == std::string::npos) continue;
-            if (!replica.occluded(camera, target.pos, 1.f)) continue;
+            bool blocked = false;
+            if (fallbackHide) {
+                for (auto const& volume : replica.volumes()) {
+                    if (!volume.active() || volume.dimension != activeDimension || !volume.hideNames) continue;
+                    float threshold = volume.occlusionMilli >= 250 && volume.occlusionMilli <= 8000
+                                          ? float(volume.occlusionMilli) * .001f
+                                          : fallbackThreshold;
+                    std::array<bt::smoke::Volume const*, 1> one{&volume};
+                    if (bt::smoke::occluded(one, camera, target.pos, threshold)) {
+                        blocked = true;
+                        break;
+                    }
+                }
+            }
+            if (!blocked) continue;
             // NameTagRenderObject has no available move assignment in this
             // MCNAPI revision and its LinearAllocator cannot be reconstructed.
             // This collection belongs to the current frame, so suppress the
@@ -302,7 +319,11 @@ void prefs(int quality, bool particlesOnly) {
     particlesOnlyPref.store(particlesOnly, std::memory_order_relaxed);
 }
 
-void names(bool enabled) { hideNamesPref.store(enabled, std::memory_order_relaxed); }
+void rules(bool hideNames, float nameplateThickness) {
+    hideNamesPref.store(hideNames, std::memory_order_relaxed);
+    if (!std::isfinite(nameplateThickness)) nameplateThickness = 1.f;
+    nameThresholdPref.store(std::clamp(nameplateThickness, .25f, 8.f), std::memory_order_relaxed);
+}
 
 void tick(Player& player, std::uint32_t session) {
     if (!enabledFlag.load(std::memory_order_relaxed)) return;
@@ -318,6 +339,7 @@ void tick(Player& player, std::uint32_t session) {
     bool active = false;
     {
         std::lock_guard lock(guard);
+        bool fresh = false;
         if (activeSession != session || activeDimension != dimension) {
             replica.reset(session, dimension);
             targets.clear();
@@ -327,10 +349,16 @@ void tick(Player& player, std::uint32_t session) {
             tickCounter = 0;
             nextFullResync = 0;
             overflowed = false;
+            fresh = true;
         }
         auto now = ++tickCounter;
         applyInbox(session, dimension, now, requests);
         replica.step(1);
+        if (replica.takeResync()) queueResync(requests, session, dimension, 0, 0, bt::smoke::RequestAll, now);
+        // No-delta static volumes would otherwise be invisible after the
+        // first connect. Ask once for the full dimension state even when the
+        // early snapshot queue was empty or incomplete.
+        if (fresh) queueResync(requests, session, dimension, 0, 0, bt::smoke::RequestAll, now);
         active = replica.active();
         if (active) {
             auto eye = player.getEyePos();
@@ -374,6 +402,7 @@ Status status() {
     result.quality = qualityPref.load(std::memory_order_relaxed);
     result.particlesOnly = particlesOnlyPref.load(std::memory_order_relaxed);
     result.hideNames = hideNamesPref.load(std::memory_order_relaxed);
+    result.nameplateThickness = nameThresholdPref.load(std::memory_order_relaxed);
     std::lock_guard lock(guard);
     result.active = replica.active();
     result.session = activeSession;
@@ -385,5 +414,8 @@ Status status() {
     return result;
 }
 } // namespace bt::smokeview
+
+
+
 
 

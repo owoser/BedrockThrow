@@ -12,6 +12,7 @@ struct Status {
     bool fallback = true;
     bool particlesOnly = false;
     bool hideNames = true;
+    float nameplateThickness = 1.f;
     int quality = 2;
     std::uint32_t session = 0;
     std::int32_t dimension = -1;
@@ -27,6 +28,7 @@ void disable();
 void clear();
 void tick(Player& player, std::uint32_t session);
 void prefs(int quality, bool particlesOnly);
-void names(bool enabled);
+void rules(bool hideNames, float nameplateThickness);
 Status status();
 } // namespace bt::smokeview
+

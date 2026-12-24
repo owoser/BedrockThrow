@@ -12,6 +12,10 @@
 #include "state/RingSwing.h"
 #include "Audio.h"
 #include "FireView.h"
+#include "FlashView.h"
+#include "SmokeView.h"
+#include "SmokePolicy.h"
+#include "LocalPrefs.h"
 #include "../ui/Overlay.h"
 #include "Foley.h"
 #include "ll/api/event/EventBus.h"
@@ -190,6 +194,20 @@ class Client {
     Kind kind = Unknown;
     bool bDown = false;
     std::atomic<unsigned> preferences{'B' + 256 + 512 + visual::defaults};
+    unsigned appliedPreferences = 0;
+    bool hasAppliedPreferences = false;
+    void applyLocalPreferences(bool force = false) {
+        unsigned value = preferences.load();
+        if (!force && hasAppliedPreferences && value == appliedPreferences) return;
+        appliedPreferences = value;
+        hasAppliedPreferences = true;
+        smokeview::prefs(local::quality(value), local::particlesOnly(value));
+        flashview::prefs(local::darkFlash(value), local::noShake(value), local::noRing(value));
+    }
+    void applySmokeRules() {
+        auto policy = smokeview::nameplateRule(pack::view());
+        smokeview::rules(policy.hide, policy.thickness);
+    }
     Rules snapshot() {
         std::lock_guard guard(lock);
         return rules;
@@ -606,6 +624,7 @@ class Client {
             creativeEditor = (data.permissions & Creative) != 0;
         }
         pack::receive(data);
+        applySmokeRules();
         overlay::receive(data);
     }
     bool load() {
@@ -614,6 +633,8 @@ class Client {
             return false;
         }
         overlay::load(preferences);
+        applyLocalPreferences(true);
+        applySmokeRules();
         ll::mod::NativeMod::current()->getLogger().info("BedrockThrow client " BT_VERSION " loaded");
         return true;
     }
@@ -645,11 +666,16 @@ class Client {
         focused = true;
         tick = bus.emplaceListener<ll::event::ClientLevelTickEvent>([this](auto& e) {
             lamps.clear();
+            applyLocalPreferences();
             animate(true, 0);
             auto ci = ll::service::getClientInstance();
-            if (auto* local = ci ? ci->getLocalPlayer() : nullptr)
+            if (auto* local = ci ? ci->getLocalPlayer() : nullptr) {
+                auto id = session.load();
+                smokeview::tick(*local, id);
+                flashview::tick(*local, id);
                 sampleFlights(e.level(), int(local->getDimensionId()));
-            if (session.load()) fireview::tick(e.level(), session.load(), preferences.load(), lamps);
+                if (id) fireview::tick(e.level(), id, preferences.load(), lamps);
+            }
         });
         mouse =
             bus.emplaceListener<ll::event::MouseInputEvent>([this](ll::event::MouseInputEvent& e) { click(e); });
@@ -707,7 +733,10 @@ class Client {
                 cancelAt = 0;
             }
             pack::clearView();
+            applySmokeRules();
             fireview::clear();
+            smokeview::clear();
+            flashview::clear();
             overlay::leave();
             clearFlights();
             audio::clear();
@@ -721,7 +750,15 @@ class Client {
             press = armAt = releaseAt = 0;
             holding = rDown = false;
         });
-        if (mouse && key && exit && tick && overlay::enable() && startIntegrated()) return true;
+        if (mouse && key && exit && tick && overlay::enable()) {
+            if (!smokeview::enable())
+                ll::mod::NativeMod::current()->getLogger().warn("BedrockThrow smoke view hook unavailable");
+            if (!flashview::enable())
+                ll::mod::NativeMod::current()->getLogger().warn("BedrockThrow flash view unavailable");
+            applyLocalPreferences(true);
+            applySmokeRules();
+            if (startIntegrated()) return true;
+        }
         disable();
         return false;
     }
@@ -734,7 +771,10 @@ class Client {
         FocusGained::unhook();
         clearFlights();
         pack::clearView();
+        applySmokeRules();
         fireview::clear();
+        smokeview::disable();
+        flashview::disable();
         overlay::disable();
         stopIntegrated();
         for (auto* p : {&mouse, &key, &exit, &tick}) {
@@ -779,3 +819,5 @@ struct Greeting final : ll::network::PacketHandlerBase<Greeting, Hello, ll::netw
 };
 } // namespace bt
 LL_REGISTER_MOD(bt::Client, bt::client)
+
+

@@ -40,13 +40,15 @@
 #include <string>
 #include <vector>
 #include "../core/Audio.h"
+#include "../core/LocalPrefs.h"
+#include "../core/SmokeView.h"
 #include "state/FirePrefs.h"
 
 namespace bt::overlay {
 namespace {
 using namespace rule;
 using Color = mce::Color;
-enum class Page { General, Debug, Local, Presets, Fire, Audio, Packs, Item, Extra };
+enum class Page { General, Debug, Local, Presets, Access, Fire, Audio, Packs, Item, Extra };
 constexpr float W = 720, H = 460, sideW = 216, contentX = 230, contentW = 474;
 constexpr float navFirst = 74, navRow = 23, navRows = 15;
 constexpr float first = 108, row = 24, rows = 12, sliderX = 476, sliderW = 106;
@@ -58,8 +60,10 @@ constexpr std::array channels{"总音量",     "取出与收回", "拔销、握�
                               "碰撞与滚动", "爆炸与耳鸣", "烟雾释放",           "燃烧与熄灭",
                               "液体与拉环", "近身掠过声", "区分碰撞材质"};
 static_assert(channels.size() == audio::Count);
-constexpr std::array options{"原版光照",     "玻璃碎片",       "火星",     "淡烟",    "燃液滴落特效",
-                             "环境燃烧音效", "按距离降低特效", "光照亮度", "特效质量"};
+constexpr std::array options{"原版光照",     "玻璃碎片",       "火星",     "淡烟",
+                             "燃液滴落特效", "环境燃烧音效", "按距离降低特效", "光照亮度"};
+constexpr std::array accessOptions{"特效画质", "烟雾粒子回退", "深色闪光", "关闭镜头摇晃", "关闭耳鸣"};
+constexpr float accessRow = 26;
 constexpr std::array qualities{"低", "中", "高"};
 constexpr std::array presets{"默认平衡", "战术竞技", "硬核模式", "娱乐模式", "导出当前设置到 preset.json",
                              "从 preset.json 导入并应用", "保存为新存档默认模板"};
@@ -149,6 +153,7 @@ void appendAscii(std::string& target, char c, size_t cap = 12) {
 ui::EditorField globalField(Field const& spec) {
     ui::EditorField f;
     f.key = spec.key;
+    f.group = spec.page;
     f.label = spec.title;
     f.lo = spec.lo;
     f.hi = spec.hi;
@@ -188,7 +193,9 @@ struct Window {
     bool hit(float a, float b, float w, float h) const { return x >= a && x < a + w && y >= b && y < b + h; }
     bool writable() const { return state.permissions & CanWrite; }
     bool debug() const { return state.permissions & Creative; }
-    bool localPage() const { return page == Page::Local || page == Page::Fire || page == Page::Audio; }
+    bool localPage() const {
+        return page == Page::Local || page == Page::Access || page == Page::Fire || page == Page::Audio;
+    }
     bool rulePage() const {
         return page == Page::General || page == Page::Debug || page == Page::Item || page == Page::Presets;
     }
@@ -258,6 +265,7 @@ struct Window {
         nav.insert(nav.end(), built.begin(), built.end());
         addPage(Page::Local, "表现与按键", "local");
         if (writable()) addPage(Page::Presets, "配置预设", "presets");
+        addPage(Page::Access, "画质与无障碍", "access");
         addPage(Page::Fire, "火焰与爆炸", "fire");
         addPage(Page::Audio, "音效设置", "audio");
         addPage(Page::Packs, "包管理", "packs");
@@ -350,8 +358,12 @@ struct Window {
             prefs = (prefs & ~1023u) | ('B' + 768);
         } else if (page == Page::Audio) {
             levels = audio::defaults;
+        } else if (page == Page::Access) {
+            unsigned defaults = visual::defaults;
+            prefs = (prefs & ~local::accessMask) | (defaults & local::accessMask);
         } else if (page == Page::Fire) {
-            prefs = (prefs & 1023u) | visual::defaults;
+            constexpr unsigned fireMask = (0x7fu << 10) | (15u << 17);
+            prefs = (prefs & ~fireMask) | (visual::defaults & fireMask);
         }
         editing = dragField = confirm = -1;
     }
@@ -673,7 +685,7 @@ void click(bool right) {
         return;
     }
     if (win.page == Page::Fire) {
-        for (int i = 0; i < 9; ++i) {
+        for (int i = 0; i < 8; ++i) {
             float y = first + i * row;
             if (!win.hit(contentX, y, contentW, row - 1)) continue;
             win.status.clear();
@@ -683,14 +695,33 @@ void click(bool right) {
                     win.prefs = (win.prefs & ~(1u << bit)) | (visual::defaults & (1u << bit));
                 else
                     win.prefs ^= 1u << bit;
-            } else if (i == 7) {
+            } else {
                 unsigned cur = unsigned(visual::brightness(win.prefs));
                 unsigned next = right ? 15u : 1u + (cur + 1u) % 15u;
                 win.prefs = (win.prefs & ~(15u << 17)) | (next << 17);
-            } else {
+            }
+            return;
+        }
+        return;
+    }
+    if (win.page == Page::Access) {
+        for (int i = 0; i < 5; ++i) {
+            float y = first + i * accessRow;
+            if (!win.hit(contentX, y, contentW, accessRow - 1)) continue;
+            win.status.clear();
+            if (i == 0) {
                 unsigned cur = unsigned(visual::quality(win.prefs));
                 unsigned next = right ? 2u : (cur + 1u) % 3u;
                 win.prefs = (win.prefs & ~(3u << 21)) | (next << 21);
+            } else {
+                unsigned bit = i == 1   ? local::smokeParticlesOnly
+                               : i == 2 ? local::flashDark
+                               : i == 3 ? local::flashNoShake
+                                        : local::flashNoRing;
+                if (right)
+                    win.prefs &= ~bit;
+                else
+                    win.prefs ^= bit;
             }
             return;
         }
@@ -820,6 +851,7 @@ std::string pageTitle() {
     case Page::Debug: return "创造测试";
     case Page::Local: return "表现与按键";
     case Page::Presets: return "配置预设";
+    case Page::Access: return "画质与无障碍";
     case Page::Fire: return "火焰与爆炸";
     case Page::Audio: return "音效设置";
     case Page::Packs: return "Throw Pack 包管理";
@@ -842,6 +874,7 @@ std::string pageHint() {
         return win.writable() ? "仅对当前有权限的创造玩家生效" : "只读视图 · 当前连接不能修改测试选项";
     case Page::Local: return "仅保存在本机，不改变世界规则";
     case Page::Presets: return "载入预设后继续调整，保存后生效";
+    case Page::Access: return "仅本机生效 · 画质、粒子回退与闪光无障碍";
     case Page::Fire: return "仅本机生效 · 点击调整，右键恢复默认";
     case Page::Audio: return "仅本机生效 · 拖动调音量，右键恢复默认";
     case Page::Packs: return "管理本机包目录、启用状态与重新扫描";
@@ -857,6 +890,7 @@ std::string pageGlyph(Page p) {
     case Page::Debug: return "++";
     case Page::Local: return "KB";
     case Page::Presets: return "PS";
+    case Page::Access: return "A11Y";
     case Page::Fire: return "FX";
     case Page::Audio: return "S";
     case Page::Packs: return "PK";
@@ -1083,6 +1117,9 @@ struct Canvas {
             if (customColor)
                 valueText = colorStatus.custom ? fmt::format("自定义色 {}", colorStatus.value) : "粒子定义色";
             float y = first + i * row;
+            int absolute = i + win.scroll;
+            if (absolute > 0 && list[size_t(absolute - 1)].group != f.group)
+                box(contentX, y - 1, contentW, 1, edge);
             bool over = interactive && win.hit(contentX, y, contentW, row - 1);
             box(contentX, y, contentW, row - 1, over ? hover : i % 2 ? 0x192531 : 0x1c2a37);
             float labelRight = f.toggle() ? 588.f : sliderX;
@@ -1148,7 +1185,7 @@ struct Canvas {
     }
     void drawFire() {
         drawHeaderHint();
-        for (int i = 0; i < 9; ++i) {
+        for (int i = 0; i < 8; ++i) {
             float y = first + i * row;
             bool over = win.hit(contentX, y, contentW, row - 1);
             box(contentX, y, contentW, row - 1, over ? hover : i % 2 ? 0x192531 : 0x1c2a37);
@@ -1157,14 +1194,39 @@ struct Canvas {
                 bool on = win.prefs & (1u << (10 + i));
                 text(580, y + 6, 44, on ? "开" : "关", on ? accent : muted, .86f, true);
                 toggle(630, y + 4, on);
-            } else if (i == 7) {
-                text(sliderX, y + 6, 184, fmt::format("<   {}   >", visual::brightness(win.prefs)), accent, .9f, true);
             } else {
-                text(sliderX, y + 6, 184, fmt::format("<   {}   >", qualities[size_t(visual::quality(win.prefs))]),
-                     accent, .9f, true);
+                text(sliderX, y + 6, 184, fmt::format("<   {}   >", visual::brightness(win.prefs)), accent, .9f, true);
             }
             text(resetX, y + 6, 28, "R", over ? accent : muted, .8f, true);
         }
+    }
+    void drawAccess() {
+        drawHeaderHint();
+        auto smoke = smokeview::status();
+        for (int i = 0; i < 5; ++i) {
+            float y = first + i * accessRow;
+            bool over = win.hit(contentX, y, contentW, accessRow - 1);
+            box(contentX, y, contentW, accessRow - 1, over ? hover : i % 2 ? 0x192531 : 0x1c2a37);
+            text(contentX + 8, y + 7, 280, accessOptions[i], ink, .9f);
+            if (i == 0) {
+                int q = std::clamp(visual::quality(win.prefs), 0, 2);
+                text(sliderX, y + 7, 184, fmt::format("<   {}   >", qualities[size_t(q)]), accent, .9f, true);
+            } else {
+                bool on = false;
+                if (i == 1) on = local::particlesOnly(win.prefs);
+                else if (i == 2) on = local::darkFlash(win.prefs);
+                else if (i == 3) on = local::noShake(win.prefs);
+                else on = local::noRing(win.prefs);
+                text(580, y + 7, 44, on ? "开" : "关", on ? accent : muted, .86f, true);
+                toggle(630, y + 5, on);
+            }
+            text(resetX, y + 7, 28, "R", over ? accent : muted, .8f, true);
+        }
+        float note = first + 5 * accessRow + 4;
+        text(contentX + 4, note, contentW - 8,
+             fmt::format("烟雾后端：标准粒子降级 · 活跃烟团 {} · 本机采样 {}", smoke.volumes, smoke.samples),
+             muted, .82f);
+        text(contentX + 4, note + 16, contentW - 8, "画质与无障碍仅保存在本机 controls.txt，不改写世界规则。", muted, .82f);
     }
     void drawLocal() {
         drawHeaderHint();
@@ -1306,6 +1368,7 @@ struct Canvas {
         case Page::Item: drawFields(); break;
         case Page::Local: drawLocal(); break;
         case Page::Presets: drawPresets(); break;
+        case Page::Access: drawAccess(); break;
         case Page::Fire: drawFire(); break;
         case Page::Audio: drawAudio(); break;
         case Page::Packs: drawPacks(); break;
@@ -1401,9 +1464,9 @@ void load(std::atomic<unsigned>& prefs) {
     controls = &prefs;
     unsigned n;
     std::ifstream config(keyPath());
-    if ((config >> n) && n < (1u << 23) && (n & 255) >= 'A' && (n & 255) <= 'Z') {
+    if ((config >> n) && (n & 255) >= 'A' && (n & 255) <= 'Z') {
         if (n < 1024) n |= visual::defaults;
-        if (visual::brightness(n) && visual::quality(n) <= 2) prefs = n;
+        if (local::valid(n)) prefs = n;
         audio::Mix levels{};
         for (int i = 0; i < audio::Count; ++i)
             if (!(config >> levels[i]) || levels[i] < 0 || levels[i] > (i >= audio::FlyBy ? 1 : 100)) return;
@@ -1647,3 +1710,6 @@ bool key(ll::event::KeyInputEvent& e) {
     return true;
 }
 } // namespace bt::overlay
+
+
+

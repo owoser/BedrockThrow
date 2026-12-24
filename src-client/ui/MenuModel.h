@@ -12,6 +12,7 @@ namespace bt::ui {
 enum class Control { Toggle, Slider, Number, Choice };
 struct EditorField {
     rule::Key key = rule::enabled;
+    rule::Page group = rule::General;
     std::string label;
     std::string control;
     float lo = 0, hi = 1, step = 1, initial = 0;

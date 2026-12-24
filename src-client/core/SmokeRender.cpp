@@ -32,6 +32,7 @@ struct Candidate {
 struct Candidates {
     std::vector<Candidate> surface, edge, interior;
     std::uint32_t id = 0;
+    std::uint8_t tint = 0;
 };
 
 bool inRange(bt::smoke::Vec3f eye, bt::smoke::Volume const& v, float view2) {
@@ -59,6 +60,7 @@ std::vector<Sample> sample(std::span<bt::smoke::Volume const> volumes, std::int3
             continue;
         Candidates list;
         list.id = volume.id;
+        list.tint = volume.tint & 3u;
         int densityStride = quality == 1 ? 5 : 3;
         for (auto const& cell : volume.cells) {
             if (cell.deleted()) continue;
@@ -147,7 +149,7 @@ std::vector<Sample> sample(std::span<bt::smoke::Volume const> volumes, std::int3
             auto start = std::size_t(salt % candidates.size());
             for (std::uint32_t j = 0; j < count && used < allowance; ++j) {
                 auto const& c = candidates[(start + j) % candidates.size()];
-                out.push_back({c.at, c.density, 0, layer, all[i].id});
+                out.push_back({c.at, c.density, all[i].tint, layer, all[i].id});
                 ++used;
             }
         }
@@ -175,3 +177,4 @@ std::vector<Sample> sample(std::span<bt::smoke::Volume const> volumes, std::int3
     return out;
 }
 } // namespace bt::smokeview
+

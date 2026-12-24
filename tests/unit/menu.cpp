@@ -9,6 +9,8 @@
 
 #include "pack/Registry.h"
 #include "MenuModel.h"
+#include "../../src-client/core/LocalPrefs.h"
+#include "../../src-client/core/SmokePolicy.h"
 #include <algorithm>
 #include <cassert>
 #include <cmath>
@@ -44,6 +46,9 @@ int main() {
     rule::Key key = rule::enabled;
     assert(keyFromName("smokeRadius", key) && key == rule::smokeRadius);
     assert(keyFromName("rules.curve", key) && key == rule::curve);
+    assert(keyFromName("pvpHideName", key) && key == rule::pvpHideName);
+    assert(keyFromName("smokeVoxels", key) && key == rule::smokeVoxels);
+    assert(keyFromName("dispelRadius", key) && key == rule::dispelRadius);
     assert(keyFromName("tab title", key) == false);
     assert(!keyFromName("not_a_field", key));
 
@@ -65,9 +70,18 @@ int main() {
         fragmentsHaveGeneral |= rule::fields[size_t(field.key)].page == rule::General;
     }
     assert(!fragmentsHaveSmoke && !fragmentsHaveGeneral);
-    assert(fragFields.size() == moduleFieldCount(rule::M67) + moduleFieldCount(rule::Physics));
+    assert(fragFields.size() == moduleFieldCount(rule::M67) + moduleFieldCount(rule::Perception) +
+                                 moduleFieldCount(rule::Physics));
+    assert(fragFields[0].group == rule::M67);
+    bool fragPerception = false;
+    for (auto const& field : fragFields) fragPerception |= field.key == rule::pvpHideName;
+    assert(fragPerception);
     frag.trigger = "impact";
-    assert(editorFields(frag).size() == moduleFieldCount(rule::M67));
+    auto fragImpact = editorFields(frag);
+    assert(fragImpact.size() == moduleFieldCount(rule::M67) + moduleFieldCount(rule::Perception));
+    bool fragPhysics = false;
+    for (auto const& field : fragImpact) fragPhysics |= field.group == rule::Physics;
+    assert(!fragPhysics && rule::fields[size_t(rule::dispelRadius)].initial == 3.5f);
 
     auto smoke = item("test:blue_smoke", "蓝色烟雾弹", "test", Smoke, 5);
     smoke.fields.push_back({"smokeRadius", "半径", "slider", 1, 12, .5});
@@ -76,16 +90,43 @@ int main() {
     assert(smokeFields[0].key == rule::smokeRadius && smokeFields[0].label == "半径");
     assert(smokeFields[0].lo == 1 && smokeFields[0].hi == 12 && smokeFields[0].step == .5);
     assert(smokeFields[0].kind == Control::Slider);
-    assert(smokeFields.size() == moduleFieldCount(rule::M18) + moduleFieldCount(rule::Physics) - 2);
-    bool hasSmokeLife = false;
-    for (auto const& field : smokeFields) {
+    assert(smokeFields.size() == moduleFieldCount(rule::M18) + moduleFieldCount(rule::Perception) +
+                                  moduleFieldCount(rule::Physics) - 2);
+    bool hasSmokeLife = false, hasSmokePerception = false, hasSmokeVoxels = false, hasSmokeVoxelSize = false;
+    bool hasSmokeActive = false, hasPvpHide = false;
+    int lastM18 = -1, firstPerception = -1, lastPerception = -1, firstPhysics = -1;
+    for (int i = 0; i < int(smokeFields.size()); ++i) {
+        auto const& field = smokeFields[size_t(i)];
         assert(field.key != rule::selfSmoke && field.key != rule::creativeSmoke);
         auto page = rule::fields[size_t(field.key)].page;
-        assert(page == rule::M18 || page == rule::Physics);
+        assert(page == rule::M18 || page == rule::Perception || page == rule::Physics);
+        assert(field.group == page);
+        if (page == rule::M18) lastM18 = i;
+        if (page == rule::Perception) {
+            if (firstPerception < 0) firstPerception = i;
+            lastPerception = i;
+        }
+        if (page == rule::Physics && firstPhysics < 0) firstPhysics = i;
         if (field.key == rule::smokeFollow) assert(field.choice());
+        if (field.key == rule::smokeVoxelSize) {
+            hasSmokeVoxelSize = true;
+            assert(field.choice() && field.lo == .25f && field.hi == 1.f && field.step == .25f);
+        }
         hasSmokeLife |= field.key == rule::smokeLife;
+        hasSmokeVoxels |= field.key == rule::smokeVoxels;
+        hasSmokeActive |= field.key == rule::smokeActive;
+        if (field.key == rule::pvpHideName) {
+            hasPvpHide = true;
+            assert(field.toggle() && field.initial == 1.f);
+        }
+        hasSmokePerception |= page == rule::Perception;
     }
-    assert(hasSmokeLife);
+    assert(hasSmokeLife && hasSmokeVoxels && hasSmokeVoxelSize && hasSmokeActive && hasSmokePerception && hasPvpHide);
+    assert(lastM18 >= 0 && firstPerception > lastM18 && lastPerception > firstPerception && firstPhysics > lastPerception);
+    assert(rule::fields[size_t(rule::smokeVoxelSize)].initial == .5f);
+    assert(rule::fields[size_t(rule::smokeVoxels)].initial == 4096.f);
+    assert(rule::fields[size_t(rule::smokeActive)].initial == 8.f);
+    assert(rule::fields[size_t(rule::smokeHeight)].initial == 3.5f);
     assert(defaultValue(smoke, smokeFields[0]) == 6);
 
     // A generated smoke particle owns the real color. The tint rule remains
@@ -104,6 +145,50 @@ int main() {
     colorStatus = smokeColorStatus(fixedParticle);
     assert(colorStatus.particle && !colorStatus.custom && colorStatus.value.empty());
     assert(lockedField(fixedParticle, rule::tint));
+    auto flash = item("bedrock_throw:m84_flash", "M84 闪光震撼弹", "default", Flash);
+    auto flashFields = editorFields(flash);
+    assert(flashFields.size() == moduleFieldCount(rule::M84) + moduleFieldCount(rule::Perception) +
+                                 moduleFieldCount(rule::Physics));
+    bool flashFull = false, blindHold = false, flashBack = false;
+    for (auto const& f : flashFields) {
+        flashFull |= f.key == rule::flashFullRadius;
+        blindHold |= f.key == rule::blindHold;
+        if (f.key == rule::back) {
+            flashBack = true;
+            assert(f.step == 1.f && f.initial == 12.f);
+        }
+        assert(f.key != rule::selfSmoke && f.key != rule::creativeSmoke);
+    }
+    assert(flashFull && blindHold && flashBack);
+
+    unsigned localPrefs = (unsigned('B') + 256u + 512u) | visual::defaults;
+    assert(local::valid(localPrefs) && local::quality(localPrefs) == 2);
+    assert(!local::particlesOnly(localPrefs) && !local::darkFlash(localPrefs) &&
+           !local::noShake(localPrefs) && !local::noRing(localPrefs));
+    unsigned access = localPrefs | local::smokeParticlesOnly | local::flashDark | local::flashNoShake | local::flashNoRing;
+    assert(local::valid(access) && local::particlesOnly(access) && local::darkFlash(access) &&
+           local::noShake(access) && local::noRing(access));
+    assert(local::valid(access & ~(3u << 21)) && local::quality(access & ~(3u << 21)) == 0);
+    assert(!local::valid(access | (1u << 27)));
+    assert(local::valid((access & ~255u) | 0x41u));
+
+    pack::Catalog policyCatalog;
+    auto policy = smokeview::nameplateRule(policyCatalog);
+    assert(policy.hide && policy.thickness == 1.f);
+    auto m18 = item("bedrock_throw:m18_smoke", "M18 烟雾弹", "default", Smoke);
+    m18.rules[rule::pvpHideName] = 0;
+    m18.rules[rule::perceptionThickness] = 2.75f;
+    policyCatalog.items.push_back(m18);
+    policy = smokeview::nameplateRule(policyCatalog);
+    assert(!policy.hide && std::abs(policy.thickness - 2.75f) < .001f);
+    policyCatalog.items[0].rules[rule::pvpHideName] = 1;
+    policyCatalog.items[0].rules[rule::perceptionThickness] = 4.25f;
+    policy = smokeview::nameplateRule(policyCatalog);
+    assert(policy.hide && std::abs(policy.thickness - 4.25f) < .001f);
+    assert(smokeview::nameplateRule(std::shared_ptr<pack::Catalog const>{}).hide);
+    policyCatalog.items[0].rules[rule::perceptionThickness] = 99.f;
+    assert(smokeview::nameplateRule(policyCatalog).thickness == 8.f);
+
     auto noParticle = smoke;
     noParticle.smokeParticle.clear();
     colorStatus = smokeColorStatus(noParticle);
@@ -206,3 +291,5 @@ int main() {
 
     std::puts("PASS: MenuModel production-header navigation, grouping, search, editors, controls, smoke lock, readonly actions, parsing and pack state");
 }
+
+
