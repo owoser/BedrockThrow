@@ -4,6 +4,16 @@
 
 下表为验收目标，已测范围单列。离线单测、编辑器预览、双端实机和对外发布分别记录。一个阶段的通过不代替另一个阶段的结果。
 
+## 0.4.0 阶段构建与离线回归（进行中）
+
+2026-12-24，统一构建节点在 Windows x64、LeviLamina `26.60.14`、clang-cl 与 xmake 环境下完成阶段性离线验证。本节只记录构建与离线测试，实机联调由后续隔离测试记录补齐。
+
+- 客户端完整编译与链接通过（r7/r8，日志 `build/bt04-client-build-r7.log`、`r8`）；服务端通过（r3，日志 `build/bt04-server-build-r3.log`）。客户端已接入 `FlashView` 的 Tick、清理、初始化与 Alt+B 无障碍偏好，`ProjectileComponent::onHit` 链接无缺符号。
+- `python -B -m unittest discover -s tests -p "test_*.py"` 通过 `86` 项；`tests/unit/flashview.cpp`、`tests/unit/rules.cpp`、`tests/unit/flash_rules.cpp` 通过。新增测试覆盖闪光/耳鸣包络、警报上限与独立通道、环境声与耳鸣增益、白屏/深色帧、暗角、摇晃门控、场景 revision 接受规则、事件倍率与战斗音源白名单。
+- 音频边界：BedrockThrow 自有事件和可链接的 `SoundEngine::playFromMemory` 战斗白名单为事件级缩放；`SoundEngine::$play` 两个重载因 `ServerSoundHandle` 拷贝构造未导出，`SoundSystemFMOD::$play*` 因 5 个不可用导入符号，均不挂接。原版/第三方普通环境声、UI/聊天/语音/音乐和正在播放的已有声音保持原音量；不修改系统设置或已有声音句柄。
+- 首套同版本暂存包位于 `build/bt04-lab/artifacts/`，清单与提交说明见 `build/bt04-lab/READY.txt`；该暂存仅用于 Popper 隔离联调，不代表正式发布。首轮服务端/客户端均已关闭，未启动游戏或服务器。
+- 独立审查发现的规则迁移/编译器问题及构建缺口语义记录在 `build/review-rules.md`、`build/review-flash.md`、`build/bt04-blockers.md`；修正后需重新执行同源双端构建、暂存包校验和隔离服务端/客户端验收。
+
 ## 0.3.1 连片火焰复验
 
 2026-12-24 使用一个创造客户端连接隔离独立服，双端均为 0.3.1。参见[同场实拍](fire-ribbon.png)与[制图工作流](MODELING.md)。
