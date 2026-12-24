@@ -5,6 +5,10 @@
     "rules.smokeLife": 14,
     "rules.smokeFuse": 1.25,
     "effects.smoke.radius": 4,
-    "effects.smoke.duration": 14
+    "effects.smoke.duration": 14,
+    "rules.smokeHeight": 3.0,
+    "rules.smokeVoxels": 2048,
+    "rules.smokeCarveHold": 0.8,
+    "rules.perceptionThickness": 1.25
   }
 }

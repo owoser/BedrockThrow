@@ -15,7 +15,7 @@ inline Kind identify(std::string_view id) { return Kind(std::find(ids.begin(), i
 namespace rule {
 // The editor, disk format and network snapshot use this single field table.
 // Seconds use 0.05 s units at the simulation boundary.
-enum Page { General, M67, M18, M84, Molotov, Debug, Physics };
+enum Page { General, M67, M18, M84, Molotov, Debug, Physics, Perception };
 // clang-format off
 #define BT_FIELDS(X) \
  X(enabled,General,"启用投掷物",1,0,1,1) \
@@ -63,7 +63,7 @@ enum Page { General, M67, M18, M84, Molotov, Debug, Physics };
  X(flashRadius,M84,"生效半径（格）",16,1,40,.5) \
  X(blind,M84,"致盲（秒）",4,0,10,.1) \
  X(ringing,M84,"耳鸣（秒）",6,0,10,.1) \
- X(back,M84,"背对强度（%）",25,0,100,5) \
+ X(back,M84,"背对强度（%）",12,0,100,1) \
  X(distance,M84,"距离衰减",1,0,1,1) \
  X(facing,M84,"朝向判定",1,0,1,1) \
  X(walls,M84,"墙体遮挡",1,0,1,1) \
@@ -106,7 +106,56 @@ enum Page { General, M67, M18, M84, Molotov, Debug, Physics };
  X(ceilingFire,Molotov,"方块底面燃烧",1,0,1,1) \
  X(ceilingRadius,Molotov,"底面扩散半径（格）",2,0,4,1) \
  X(ceilingLife,Molotov,"底面燃烧时间（秒）",4,0.5,45,0.5) \
- X(ceilingLight,Molotov,"底面火光",1,0,1,1)
+ X(ceilingLight,Molotov,"底面火光",1,0,1,1) \
+ X(smokeVoxelSize,M18,"体素边长（格）",0.5,0.25,1,0.25) \
+ X(smokeHeight,M18,"烟雾有效高度（格）",3.5,0.5,12,0.5) \
+ X(smokeVoxels,M18,"单烟团体素预算",4096,256,4096,256) \
+ X(smokeActive,M18,"每维活跃烟团上限",8,1,32,1) \
+ X(smokeCarveRadius,M18,"射线挖洞半径（格）",0.5,0.25,2,0.05) \
+ X(smokeCarveHold,M18,"射线挖洞保持（秒）",0.6,0,5,0.1) \
+ X(smokeCarveRefill,M18,"射线挖洞回填（秒）",0.4,0,5,0.1) \
+ X(smokeWalkRadius,M18,"穿行扰动半径（格）",0.75,0.25,2,0.05) \
+ X(smokeWalkStrength,M18,"穿行降浓（%）",35,0,100,5) \
+ X(smokeWalkRefill,M18,"穿行回填（秒）",0.5,0,5,0.1) \
+ X(dispelRadius,M67,"烟雾驱散半径（格）",3.5,0,12,0.5) \
+ X(dispelStrength,M67,"烟雾驱散强度（%）",100,0,100,5) \
+ X(dispelHold,M67,"烟雾驱散保持（秒）",2.5,0,10,0.5) \
+ X(dispelRefill,M67,"烟雾驱散回填（秒）",0.8,0,10,0.1) \
+ X(flashFullRadius,M84,"满效半径（格）",4,0,40,0.5) \
+ X(flashConcussRadius,M84,"震荡半径（格）",6.5,0,40,0.5) \
+ X(blindHold,M84,"视觉满压保持（秒）",1.8,0,10,0.1) \
+ X(blindFade,M84,"视觉渐退（秒）",2,0,10,0.1) \
+ X(blindCap,M84,"视觉连续上限（秒）",4.5,0,15,0.1) \
+ X(deafHold,M84,"听觉满压保持（秒）",2,0,10,0.1) \
+ X(deafRecover,M84,"听觉恢复（秒）",3.5,0,10,0.1) \
+ X(deafCap,M84,"听觉连续上限（秒）",6.5,0,15,0.1) \
+ X(concussHold,M84,"震荡保持（秒）",1,0,10,0.1) \
+ X(concussRecover,M84,"震荡恢复（秒）",2,0,10,0.1) \
+ X(concussSlow,M84,"震荡最大减速（%）",40,0,100,5) \
+ X(glassVision,M84,"玻璃视觉透射（%）",85,0,100,5) \
+ X(glassHearing,M84,"玻璃听觉透射（%）",95,0,100,5) \
+ X(glassConcuss,M84,"玻璃震荡透射（%）",90,0,100,5) \
+ X(smokeFlashScale,M84,"烟雾视觉透射（%）",35,0,100,5) \
+ X(playerControlScale,M84,"玩家控制强度（%）",100,0,100,5) \
+ X(allyControlScale,M84,"友军控制强度（%）",100,0,100,5) \
+ X(perceptionThickness,Perception,"遮挡参考厚度（格）",1,0.25,8,0.05) \
+ X(perceptionVision,Perception,"视觉权重（%）",100,0,200,5) \
+ X(perceptionHearing,Perception,"听觉权重（%）",100,0,200,5) \
+ X(perceptionContact,Perception,"近战接触反制半径（格）",1.5,0,8,0.1) \
+ X(perceptionMemory,Perception,"最后目击记忆（秒）",3,0,10,0.1) \
+ X(perceptionRecovery,Perception,"重新发现延迟（秒）",0.35,0,5,0.05) \
+ X(perceptionScan,Perception,"AI 扫描间隔（刻）",4,1,20,1) \
+ X(undeadSense,Perception,"亡灵类感知缩放（%）",100,0,200,5) \
+ X(rangedSense,Perception,"远程类感知缩放（%）",100,0,200,5) \
+ X(casterSense,Perception,"施法类感知缩放（%）",100,0,200,5) \
+ X(spiderSense,Perception,"蜘蛛感知缩放（%）",100,0,200,5) \
+ X(creeperSense,Perception,"苦力怕感知缩放（%）",100,0,200,5) \
+ X(endermanSense,Perception,"末影人感知缩放（%）",100,0,200,5) \
+ X(wardenVision,Perception,"监守者烟雾视觉（%）",0,0,100,5) \
+ X(wardenCooldown,Perception,"监守者声波冷却（秒）",12,0,60,1) \
+ X(bossStunScale,Perception,"Boss 控制缩放（%）",0,0,100,5) \
+ X(passiveSense,Perception,"被动生物烟雾视觉（%）",0,0,100,5) \
+ X(pvpHideName,Perception,"遮挡烟外 PvP 名牌",1,0,1,1)
 
 // clang-format on
 #define BT_ENUM(key, ...) key,
@@ -128,6 +177,11 @@ inline constexpr bool introducedInV2(Key k) {
     return k == affectCreative || k == selfFrag || k == creativeFrag || k == selfSmoke || k == creativeSmoke ||
            k == creativeFlash || k == selfBottle || k == creativeBottle || k == testShield;
 }
+inline constexpr bool introducedInV4(Key k) { return k >= smokeVoxelSize; }
+inline float legacyBlindHold(float total) { return std::round(std::max(0.f, total) * .45f * 10.f) / 10.f; }
+inline float legacyBlindFade(float total) { return std::max(0.f, total - legacyBlindHold(total)); }
+inline float legacyDeafHold(float total) { return std::round(std::max(0.f, total) * (2.f / 5.5f) * 10.f) / 10.f; }
+inline float legacyDeafRecover(float total) { return std::max(0.f, total - legacyDeafHold(total)); }
 struct Rules {
     std::array<float, count> value{};
     Rules() {
@@ -137,6 +191,12 @@ struct Rules {
     float& operator[](Key k) { return value[k]; }
     float operator[](Key k) const { return value[k]; }
     unsigned ticks(Key k) const { return unsigned(std::lround(value[k] * 20)); }
+    void deriveLegacyCurves() {
+        value[blindHold] = legacyBlindHold(value[blind]);
+        value[blindFade] = legacyBlindFade(value[blind]);
+        value[deafHold] = legacyDeafHold(value[ringing]);
+        value[deafRecover] = legacyDeafRecover(value[ringing]);
+    }
     unsigned fuseFor(Kind k) const {
         return k == Bottle ? 100 : ticks(k == Smoke ? smokeFuse : k == Flash ? flashFuse : fuse);
     }
@@ -160,6 +220,8 @@ struct Rules {
         if (value[minDamage] > value[maxDamage]) return "边缘伤害不能高于最大伤害";
         if (value[kill] && value[killRadius] > value[radius]) return "必杀半径不能大于爆炸半径";
         if (value[grow] + value[fade] > value[smokeLife]) return "扩散和消散时间之和超过烟雾总时长";
+        if (value[flashFullRadius] > value[flashRadius]) return "满效半径不能大于闪光生效半径";
+        if (value[flashConcussRadius] > value[flashRadius]) return "震荡半径不能大于闪光生效半径";
         return nullptr;
     }
     float damage(float d) const {

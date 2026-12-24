@@ -22,7 +22,11 @@
     "breakBlocks": 0.0,
     "breakRadius": 3.0,
     "selfFrag": 1.0,
-    "creativeFrag": 1.0
+    "creativeFrag": 1.0,
+    "dispelRadius": 3.5,
+    "dispelStrength": 100,
+    "dispelHold": 2.5,
+    "dispelRefill": 0.8
   },
   "physics": {
     "gravity": 0.045,

@@ -201,8 +201,8 @@ def _blue_smoke_files(pack_id: str, pack_name: str, version: str, authors: list[
         "authors": authors,
         "description": "自定义投掷包示例",
         "type": "content",
-        "requires": {"bedrock_throw": ">=0.3.0 <0.4.0"},
-        "dependencies": {"default": "^1.0.0"},
+        "requires": {"bedrock_throw": ">=0.4.0 <0.5.0"},
+        "dependencies": {"default": "^1.1.0"},
     }
     if source_item == "bedrock_throw:m18_smoke":
         definition = {
@@ -211,7 +211,10 @@ def _blue_smoke_files(pack_id: str, pack_name: str, version: str, authors: list[
             "name": "蓝色烟雾弹",
             "kind": "smoke",
             "item": {"max_stack_size": 8, "creative_group": "equipment"},
-            "rules": {"smokeRadius": 6, "smokeLife": 18},
+            "rules": {
+                "smokeRadius": 6, "smokeLife": 18, "smokeVoxelSize": 0.5,
+                "smokeHeight": 3.5, "smokeVoxels": 4096, "smokeActive": 8,
+            },
             "trigger": "impact",
             "effects": {"smoke": {"radius": 6, "duration": 18, "color": "#438AFF"}},
             "display": item_id,

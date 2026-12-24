@@ -51,15 +51,20 @@ class RulesSourceTests(unittest.TestCase):
             if match:
                 key, page, title, initial, lo, hi, step = match.groups()
                 parsed.append((key, page, title, float(initial), float(lo), float(hi), float(step)))
-        self.assertEqual(len(parsed), 89)
+        self.assertEqual(len(parsed), 138)
         self.assertEqual(parsed, list(fields.RULES))
         self.assertEqual(len(fields.RULE_KEYS), len(set(fields.RULE_KEYS)))
+        self.assertEqual(fields.RULE_KEYS.index("bounce"), 75)
+        self.assertEqual(fields.RULE_KEYS.index("ceilingLight"), 88)
+        self.assertEqual(fields.RULE_KEYS.index("smokeVoxelSize"), 89)
+        self.assertEqual(fields.RULES_BY_KEY["back"][3:], (12.0, 0.0, 100.0, 1.0))
         self.assertEqual(fields.RULES_SOURCE, "src-common/config/Rules.h")
 
     def test_rules_schema_is_public_standalone_table(self) -> None:
         rules_doc = json.loads((REPO / "schemas/rules.json").read_text(encoding="utf-8"))
         self.assertEqual(rules_doc["source"], fields.RULES_SOURCE)
-        self.assertEqual(len(rules_doc["rules"]), 89)
+        self.assertEqual(len(rules_doc["rules"]), 138)
+        self.assertIn("Perception", rules_doc["pages"])
         by_key = {row["key"]: row for row in rules_doc["rules"]}
         for key, page, title, initial, lo, hi, step in fields.RULES:
             row = by_key[key]
@@ -77,10 +82,14 @@ class RuleValidationTests(unittest.TestCase):
             "min": 1, "max": 12, "step": .5,
         }]}
         fields.normalize(item)
-        self.assertEqual(len(item["rules"]), 89)
+        self.assertEqual(len(item["rules"]), 138)
         self.assertEqual(set(item["rules"]), set(fields.RULE_KEYS))
         self.assertEqual(item["rules"]["smokeRadius"], 6)
         self.assertEqual(item["rules"]["smokeLife"], 18)
+        self.assertEqual(item["rules"]["smokeVoxelSize"], 0.5)
+        self.assertEqual(item["rules"]["smokeHeight"], 3.5)
+        self.assertEqual(item["rules"]["smokeVoxels"], 4096)
+        self.assertEqual(item["rules"]["smokeActive"], 8)
         self.assertEqual(item["physics"], {
             "gravity": .045, "drag": 0, "bounce": .12, "friction": .48, "speed": 1,
             "waterDrag": .35, "waterBounce": 0, "materialResponse": 1, "bounceDecay": .65,
@@ -149,6 +158,56 @@ class RuleValidationTests(unittest.TestCase):
         self.assertEqual(item["rules"]["smokeCook"], 0)
         self.assertEqual(item["rules"]["early"], 1)
 
+    def test_flash_back_accepts_twelve_and_preserves_explicit_old_values(self) -> None:
+        for value in (12, 13, 25, 100):
+            with self.subTest(value=value):
+                item = base_item("flash", "test:flash")
+                item["rules"] = {"back": value}
+                fields.normalize(item)
+                self.assertEqual(item["rules"]["back"], value)
+        bad = base_item("flash", "test:flash")
+        bad["rules"] = {"back": 12.5}
+        with self.assertRaisesRegex(ValueError, "step"):
+            fields.normalize(bad)
+
+    def test_legacy_flash_and_ringing_durations_map_to_040_curves(self) -> None:
+        item = base_item("flash", "test:flash")
+        item["rules"] = {"blind": 4, "ringing": 6}
+        fields.normalize(item)
+        rules = item["rules"]
+        self.assertEqual((rules["blind"], rules["blindHold"], rules["blindFade"]), (4, 1.8, 2.2))
+        self.assertEqual((rules["ringing"], rules["deafHold"], rules["deafRecover"]), (6, 2.2, 3.8))
+        explicit = base_item("flash", "test:flash")
+        explicit["rules"] = {"blind": 9, "blindHold": 1.2, "ringing": 9, "deafHold": 1.4}
+        fields.normalize(explicit)
+        self.assertEqual(explicit["rules"]["blindHold"], 1.2)
+        self.assertEqual(explicit["rules"]["blindFade"], 2.0)
+        self.assertEqual(explicit["rules"]["deafHold"], 1.4)
+        self.assertEqual(explicit["rules"]["deafRecover"], 3.5)
+
+    def test_flash_radius_relations_and_legacy_clamp(self) -> None:
+        legacy = base_item("flash", "test:flash")
+        legacy["rules"] = {"flashRadius": 1}
+        fields.normalize(legacy)
+        self.assertEqual(legacy["rules"]["flashFullRadius"], 1)
+        self.assertEqual(legacy["rules"]["flashConcussRadius"], 1)
+        bad = base_item("flash", "test:flash")
+        bad["rules"] = {"flashRadius": 4, "flashFullRadius": 5}
+        with self.assertRaisesRegex(ValueError, "flashFullRadius"):
+            fields.normalize(bad)
+        bad = base_item("flash", "test:flash")
+        bad["rules"] = {"flashRadius": 4, "flashConcussRadius": 5}
+        with self.assertRaisesRegex(ValueError, "flashConcussRadius"):
+            fields.normalize(bad)
+
+    def test_legacy_migration_warnings_are_specific(self) -> None:
+        item = base_item("flash", "test:flash")
+        item["rules"] = {"blind": 4, "ringing": 6}
+        notices = fields.legacy_migration_warnings(item)
+        self.assertEqual(len(notices), 2)
+        item["rules"].update({"blindHold": 1.8, "deafHold": 2.0})
+        self.assertEqual(fields.legacy_migration_warnings(item), [])
+
 
 class MenuTests(unittest.TestCase):
     def test_effect_paths_map_to_canonical_rule_keys(self) -> None:
@@ -157,7 +216,17 @@ class MenuTests(unittest.TestCase):
             ("smoke", "rules.smokeLife", "smokeLife"),
             ("smoke", "rulemaybe.smoke.grow", "grow"),
             ("flash", "effects.flash.duration", "blind"),
+            ("flash", "effects.flash.fullRadius", "flashFullRadius"),
+            ("flash", "effects.flash.concussRadius", "flashConcussRadius"),
+            ("flash", "effects.flash.hold", "blindHold"),
+            ("flash", "effects.flash.glassVision", "glassVision"),
             ("flash", "effects.tinnitus.radius", "flashRadius"),
+            ("flash", "effects.tinnitus.hold", "deafHold"),
+            ("smoke", "effects.smoke.height", "smokeHeight"),
+            ("smoke", "effects.smoke.voxels", "smokeVoxels"),
+            ("smoke", "effects.smoke.carveRadius", "smokeCarveRadius"),
+            ("smoke", "effects.smoke.walkStrength", "smokeWalkStrength"),
+            ("frag", "effects.explosion.dispelRadius", "dispelRadius"),
             ("bottle", "effects.fire_area.radius", "burnRadius"),
             ("bottle", "effects.fire_area.up", "splashUp"),
             ("bottle", "effects.damage.damage", "impact"),
@@ -189,6 +258,10 @@ class MenuTests(unittest.TestCase):
         self.assertEqual(first["label"], fields.RULES_BY_KEY["killRadius"][2])
         self.assertEqual(second["control"], "toggle")
         self.assertEqual(second["label"], fields.RULES_BY_KEY["cook"][2])
+        perception = base_item("smoke")
+        perception["menu"]["fields"] = [{"key": "perceptionThickness"}, {"key": "pvpHideName"}]
+        fields.normalize(perception)
+        self.assertEqual([f["key"] for f in perception["menu"]["fields"]], ["perceptionThickness", "pvpHideName"])
 
         bad = base_item("smoke")
         bad["menu"]["fields"] = [{"key": "noSuchRule"}]
@@ -430,7 +503,9 @@ class ItemAndSchemaTests(unittest.TestCase):
             loaded[name] = value
         item_schema = loaded["item.schema.json"]
         self.assertEqual(set(item_schema["properties"]["rules"]["properties"]), set(fields.RULE_KEYS))
-        self.assertEqual(len(item_schema["properties"]["rules"]["required"]), 89)
+        self.assertEqual(len(item_schema["properties"]["rules"]["required"]), 138)
+        self.assertEqual(item_schema["properties"]["rules"]["properties"]["back"]["multipleOf"], 1.0)
+        self.assertIn("Perception", json.loads((REPO / "schemas/rules.json").read_text(encoding="utf-8"))["pages"])
         self.assertEqual(set(item_schema["properties"]["effects"]["properties"]), set(fields.EFFECT_ORDER))
         self.assertEqual(set(item_schema["properties"]["physics"]["properties"]), set(fields.PHYSICS_LIMITS))
         self.assertEqual(item_schema["properties"]["rules"]["properties"]["enabled"], {"const": 1})

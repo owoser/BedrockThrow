@@ -35,8 +35,7 @@ struct ItemState {
 struct State {
     Rules global;
     std::map<std::string, ItemState> items;
-    bool legacy = false;
-    bool schema5 = false;
+    int schema = 7;
 };
 
 State live;
@@ -160,13 +159,12 @@ bool readState(fs::path const& src, State& output) {
     if (obj.is_discarded() || !obj.is_object() || !obj.contains("schema") || !obj["schema"].is_number_integer())
         return false;
     auto schemaValue = obj["schema"].get<int64_t>();
-    if (schemaValue < 1 || schemaValue > 6) return false;
+    if (schemaValue < 1 || schemaValue > 7) return false;
     int schema = static_cast<int>(schemaValue);
     State result;
-    result.schema5 = schema == 5;
+    result.schema = schema;
     if (schema < 5) {
         if (!readLegacyGlobal(obj, result.global)) return false;
-        result.legacy = true;
     } else {
         auto global = obj.find("rules");
         if (global == obj.end() || !readGlobalPage(*global, result.global)) return false;
@@ -193,7 +191,7 @@ bool readState(fs::path const& src, State& output) {
 
 bool saveState(fs::path const& dst, State const& state) {
     if (dst.empty() || state.global.error()) return false;
-    nlohmann::json obj = {{"schema", 6}, {"rules", nlohmann::json::object()}, {"items", nlohmann::json::object()}};
+    nlohmann::json obj = {{"schema", 7}, {"rules", nlohmann::json::object()}, {"items", nlohmann::json::object()}};
     for (auto const& field : fields) {
         if (!isGlobal(field) || field.key == testShield) continue;
         roundRule(obj["rules"], field, state.global[field.key]);
@@ -308,25 +306,26 @@ bool validateReloadCatalog(pack::Catalog const& catalog, std::string* reason = n
 
 bool migrateAndPrune(State& state, pack::Catalog const& catalog) {
     if (catalog.items.empty()) return false;
-    bool changed = state.schema5;
-    if (state.legacy) {
+    int sourceSchema = state.schema;
+    if (sourceSchema < 1 || sourceSchema > 7) return false;
+    bool changed = sourceSchema != 7;
+    if (sourceSchema < 5) {
         std::map<std::string, ItemState> migrated;
-        Rules defaults;
+        Rules base;
         for (auto const& item : catalog.items) {
             Rules rules = item.defaults;
             for (auto const& field : fields) {
-                if (isGlobal(field)) continue;
+                if (isGlobal(field) || field.key >= bounce) continue;
                 // Only legacy user changes become per-item overrides; new pack
                 // defaults remain authoritative for untouched fields.
-                if (!same(state.global[field.key], defaults[field.key])) rules[field.key] = state.global[field.key];
+                if (!same(state.global[field.key], base[field.key])) rules[field.key] = state.global[field.key];
             }
             if (!sameItemRules(rules, item.defaults)) migrated[item.id] = {item.kind, rules};
         }
         for (auto const& field : fields)
-            if (!isGlobal(field)) state.global[field.key] = defaults[field.key];
+            if (!isGlobal(field)) state.global[field.key] = base[field.key];
         state.items = std::move(migrated);
         state.global[testShield] = 0;
-        state.legacy = false;
         changed = true;
     }
     for (auto it = state.items.begin(); it != state.items.end();) {
@@ -337,9 +336,17 @@ bool migrateAndPrune(State& state, pack::Catalog const& catalog) {
             continue;
         }
         Rules normalized = item->defaults;
-        for (auto const& field : fields)
-            if (!isGlobal(field) && !(state.schema5 && field.key >= bounce))
-                normalized[field.key] = it->second.rules[field.key];
+        for (auto const& field : fields) {
+            if (isGlobal(field)) continue;
+            if (sourceSchema < 6 && field.key >= bounce) continue;
+            if (sourceSchema < 7 && introducedInV4(field.key)) continue;
+            normalized[field.key] = it->second.rules[field.key];
+        }
+        if (sourceSchema < 7) {
+            normalized.deriveLegacyCurves();
+            normalized[flashFullRadius] = std::min(normalized[flashFullRadius], normalized[flashRadius]);
+            normalized[flashConcussRadius] = std::min(normalized[flashConcussRadius], normalized[flashRadius]);
+        }
         if (normalized.error() || sameItemRules(normalized, item->defaults)) {
             it = state.items.erase(it);
             changed = true;
@@ -351,7 +358,7 @@ bool migrateAndPrune(State& state, pack::Catalog const& catalog) {
         }
         ++it;
     }
-    state.schema5 = false;
+    state.schema = 7;
     return changed;
 }
 
@@ -385,7 +392,7 @@ void publishEffective() {
         for (auto const& field : fields) {
             if (isGlobal(field)) {
                 rules[field.key] = live.global[field.key];
-            } else if (live.legacy) {
+            } else if (live.schema < 5) {
                 rules[field.key] = live.global[field.key];
             } else if (auto it = live.items.find(item.id);
                        it != live.items.end() && it->second.kind == item.kind) {
@@ -406,7 +413,7 @@ Rules effective(std::string_view id) {
             for (auto const& field : fields) {
                 if (isGlobal(field)) {
                     rules[field.key] = live.global[field.key];
-                } else if (live.legacy) {
+                } else if (live.schema < 5) {
                     rules[field.key] = live.global[field.key];
                 } else if (auto it = live.items.find(std::string(id));
                            it != live.items.end() && it->second.kind == item->kind) {
@@ -590,14 +597,14 @@ void update(Player& p, Change::Data const& req) {
     if (req.op == EditOp::Export) {
         State exported = live;
         if (auto catalog = pack::authority(); !catalog->items.empty()) migrateAndPrune(exported, *catalog);
-        if (exported.legacy) return answer(Reply::Failed);
+        if (exported.schema < 5) return answer(Reply::Failed);
         return answer(saveState(preset, exported) ? Reply::Exported : Reply::Failed);
     }
 #ifdef BT_CLIENT
     if (req.op == EditOp::Template) {
         State exported = live;
         if (auto catalog = pack::authority(); !catalog->items.empty()) migrateAndPrune(exported, *catalog);
-        if (exported.legacy) return answer(Reply::Failed);
+        if (exported.schema < 5) return answer(Reply::Failed);
         return answer(saveState(root() / "default.json", exported) ? Reply::TemplateSaved : Reply::Failed);
     }
 #endif
@@ -612,17 +619,17 @@ void update(Player& p, Change::Data const& req) {
         if (!readState(preset, next)) return answer(Reply::Invalid);
         auto catalog = pack::authority();
         if (catalog->items.empty()) {
-            if (!next.items.empty() || next.legacy) return answer(Reply::Failed);
+            if (!next.items.empty() || next.schema < 5) return answer(Reply::Failed);
         } else {
             migrateAndPrune(next, *catalog);
         }
         if (debugChanged(p, next.global, live.global)) return answer(Reply::Denied);
     } else {
         next = live;
-        if (next.legacy) {
+        if (next.schema < 5) {
             auto catalog = pack::authority();
             if (!catalog->items.empty()) migrateAndPrune(next, *catalog);
-            if (next.legacy) return answer(Reply::Failed);
+            if (next.schema < 5) return answer(Reply::Failed);
         }
         if (req.rules.error()) return answer(Reply::Invalid);
         if (itemId.empty()) {

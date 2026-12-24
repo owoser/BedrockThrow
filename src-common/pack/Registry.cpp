@@ -143,7 +143,8 @@ bool parseKind(std::string_view name, Kind& output) {
 }
 
 bool isItemPage(rule::Page page) {
-    return (page >= rule::M67 && page <= rule::Molotov) || page == rule::Physics;
+    return (page >= rule::M67 && page <= rule::Molotov) || page == rule::Physics ||
+           page == rule::Perception;
 }
 
 bool parseMenuField(nlohmann::json const& object, MenuField& output, std::string* error) {

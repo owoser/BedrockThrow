@@ -22,8 +22,8 @@ import uuid
 import zipfile
 
 FORMAT_VERSION = 1
-COMPILER_CACHE_TAG = "btpack-compiler-v4"
-DEFAULT_CONTENT_VERSION = "0.3.1"
+COMPILER_CACHE_TAG = "btpack-compiler-v5"
+DEFAULT_CONTENT_VERSION = "0.4.0"
 
 # Limits mirrored from src-common/pack/Registry.cpp and protocol/Settings.h.
 MAX_REGISTRY_ITEMS = 64
@@ -1575,6 +1575,10 @@ def prepare_project(root: str | os.PathLike[str], *, base: str | os.PathLike[str
         if item.get("kind") not in KINDS:
             bag.error("E_KIND", "compiled item must have kind frag, smoke, flash, or bottle", path=owner.location, pack=owner.spec.id, field="kind")
         try:
+            from .fields import legacy_migration_warnings
+            for notice in legacy_migration_warnings(item):
+                bag.warning("W_LEGACY_RULE_MIGRATION", notice, path=owner.location,
+                            pack=owner.spec.id, field="rules")
             normalize(item)
             if not isinstance(item, dict):
                 raise ValueError("normalize must mutate the supplied item object")

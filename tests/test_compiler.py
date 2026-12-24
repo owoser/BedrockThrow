@@ -107,9 +107,9 @@ def make_project(root: Path) -> tuple[Path, Path]:
     packs = root / "packs"
     default = packs / "default"
     write_json(default / "pack.json", {
-        "format_version": 1, "id": "default", "name": "官方默认包", "version": "1.0.0",
+        "format_version": 1, "id": "default", "name": "官方默认包", "version": "1.1.0",
         "authors": ["BedrockThrow"], "description": "default", "type": "content",
-        "requires": {"bedrock_throw": ">=0.3.0 <0.4.0"}, "dependencies": {},
+        "requires": {"bedrock_throw": ">=0.4.0 <0.5.0"}, "dependencies": {},
     })
     default_item = {
         "id": "bedrock_throw:m18_smoke", "name": "M18 烟雾弹", "kind": "smoke",
@@ -132,7 +132,7 @@ def make_project(root: Path) -> tuple[Path, Path]:
     write_json(test / "pack.json", {
         "format_version": 1, "id": "test", "name": "测试包", "version": "1.2.0",
         "authors": ["Tester"], "description": "examples", "type": "content",
-        "requires": {"bedrock_throw": ">=0.3.0 <0.4.0"}, "dependencies": {"default": "^1.0.0"},
+        "requires": {"bedrock_throw": ">=0.4.0 <0.5.0"}, "dependencies": {"default": "^1.1.0"},
     })
     write_json(test / "data" / "test" / "throwables" / "blue_smoke.json", {
         "id": "test:blue_smoke", "extends": "bedrock_throw:m18_smoke", "name": "蓝色烟雾弹", "kind": "smoke",
@@ -266,7 +266,7 @@ class CompileTests(unittest.TestCase):
         self.output = self.sandbox.path / "dist"
 
     def compile(self, *, output: Path | None = None, generate=stub_generate, cache: Path | None = None,
-                host_version: str | None = "0.3.0"):
+                host_version: str | None = "0.4.0"):
         return compile_project(
             self.root, output or self.output, base=self.base,
             host_version=host_version, cache_dir=cache,
@@ -293,17 +293,17 @@ class CompileTests(unittest.TestCase):
 
         bp = json.loads((self.output / "behavior_pack" / "manifest.json").read_text(encoding="utf-8"))
         rp = json.loads((self.output / "resource_pack" / "manifest.json").read_text(encoding="utf-8"))
-        self.assertEqual(bp["header"]["version"], [0, 3, 1])
-        self.assertEqual(rp["header"]["version"], [0, 3, 1])
-        self.assertEqual(bp["modules"][0]["version"], [0, 3, 1])
-        self.assertEqual(rp["dependencies"][0]["version"], [0, 3, 1])
+        self.assertEqual(bp["header"]["version"], [0, 4, 0])
+        self.assertEqual(rp["header"]["version"], [0, 4, 0])
+        self.assertEqual(bp["modules"][0]["version"], [0, 4, 0])
+        self.assertEqual(rp["dependencies"][0]["version"], [0, 4, 0])
 
     def test_resource_content_change_updates_and_syncs_both_manifests(self) -> None:
         result = self.compile(generate=changed_generate)
         self.assertTrue(result.success, [d.format() for d in result.diagnostics])
         bp = json.loads((self.output / "behavior_pack" / "manifest.json").read_text(encoding="utf-8"))
         rp = json.loads((self.output / "resource_pack" / "manifest.json").read_text(encoding="utf-8"))
-        self.assertNotEqual(bp["header"]["version"], [0, 3, 1])
+        self.assertNotEqual(bp["header"]["version"], [0, 4, 0])
         digest = _payload_digest_pair(self.output / "behavior_pack", self.output / "resource_pack")
         fingerprint = int(digest[:8], 16)
         expected = [0, 4 + (((fingerprint >> 16) & 0xFFFF) % 65531), fingerprint & 0xFFFF]
@@ -334,7 +334,7 @@ class CompileTests(unittest.TestCase):
         result = self.compile()
         self.assertTrue(result.success, [d.format() for d in result.diagnostics])
         bp = json.loads((self.output / "behavior_pack" / "manifest.json").read_text(encoding="utf-8"))
-        self.assertEqual(bp["header"]["version"], [0, 3, 1])
+        self.assertEqual(bp["header"]["version"], [0, 4, 0])
 
     def test_content_digest_ignores_json_formatting_and_locale_order(self) -> None:
         behavior = self.sandbox.path / "b"
@@ -485,6 +485,34 @@ class CompileTests(unittest.TestCase):
         self.assertEqual([pack.id for pack in result.packs], ["solo"])
         self.assertEqual([item["id"] for item in result.items], ["solo:pellet"])
 
+    def test_legacy_range_is_not_silently_promoted_to_040(self) -> None:
+        path = self.packs / "default" / "pack.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data["requires"] = {"bedrock_throw": ">=0.3.0 <0.4.0"}
+        write_json(path, data)
+        result = self.compile()
+        self.assertFalse(result.success)
+        self.assertTrue(any(d.code == "E_RUNTIME_VERSION" for d in result.diagnostics))
+
+    def test_legacy_curves_migrate_with_warning_and_old_back_is_kept(self) -> None:
+        path = self.packs / "default" / "data" / "bedrock_throw" / "throwables" / "m18_smoke.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data["rules"] = {"flashRadius": 8, "blind": 4, "ringing": 6, "back": 25}
+        write_json(path, data)
+        result = compile_project(self.root, self.output, base=self.base, host_version="0.4.0",
+                                 generate_fn=stub_generate)
+        self.assertTrue(result.success, [d.format() for d in result.diagnostics])
+        warnings = [d for d in result.diagnostics if d.code == "W_LEGACY_RULE_MIGRATION"]
+        self.assertEqual(len({d.message for d in warnings}), 2)
+        self.assertTrue(all(d.severity == "warning" for d in warnings))
+        item = next(item for item in result.items if item["id"] == "bedrock_throw:m18_smoke")
+        rules = item["rules"]
+        self.assertEqual((rules["blind"], rules["blindHold"], rules["blindFade"]), (4, 1.8, 2.2))
+        self.assertEqual((rules["ringing"], rules["deafHold"], rules["deafRecover"]), (6, 2.2, 3.8))
+        self.assertEqual(rules["back"], 25)
+        self.assertEqual(rules["flashFullRadius"], 4)
+        self.assertEqual(rules["flashConcussRadius"], 6.5)
+
     def test_65th_item_is_rejected_during_compile(self) -> None:
         extra = self.packs / "test" / "data" / "test" / "throwables"
         for index in range(62):
@@ -603,7 +631,7 @@ class CompileTests(unittest.TestCase):
             data = json.loads(file.read_text(encoding="utf-8"))
             data["effects"]["smoke"]["releaseMode"] = "follow_projectile"
             write_json(file, data)
-            result = compile_project(self.root, self.output, base=self.base, host_version="0.3.1",
+            result = compile_project(self.root, self.output, base=self.base, host_version="0.4.0",
                                      generate_fn=stub_generate)
             self.assertTrue(result.success, [d.format() for d in result.diagnostics])
             reg = json.loads((self.output / "registry.json").read_text(encoding="utf-8"))
@@ -614,11 +642,11 @@ class CompileTests(unittest.TestCase):
     def test_cache_reuse_produces_same_tree(self) -> None:
         cache = self.sandbox.path / "cache"
         first = compile_project(
-            self.root, self.sandbox.path / "out1", base=self.base, host_version="0.3.0", cache_dir=cache,
+            self.root, self.sandbox.path / "out1", base=self.base, host_version="0.4.0", cache_dir=cache,
             normalize_fn=stub_normalize, generate_fn=stub_generate,
         )
         second = compile_project(
-            self.root, self.sandbox.path / "out2", base=self.base, host_version="0.3.0", cache_dir=cache,
+            self.root, self.sandbox.path / "out2", base=self.base, host_version="0.4.0", cache_dir=cache,
             normalize_fn=stub_normalize, generate_fn=stub_generate,
         )
         self.assertTrue(first.success and second.success, [d.format() for r in (first, second) for d in r.diagnostics])
@@ -685,7 +713,7 @@ class CompileTests(unittest.TestCase):
             raise ValueError("missing texture test:entity/nope")
 
         result = validate_project(
-            self.root, base=self.base, host_version="0.3.0",
+            self.root, base=self.base, host_version="0.4.0",
             normalize_fn=stub_normalize, generate_fn=reject_missing_texture,
         )
         self.assertEqual(called, [True])
@@ -706,7 +734,7 @@ class CliAndCreateTests(unittest.TestCase):
         with patch("tools.btpack.compiler._load_normalize", return_value=stub_normalize), \
              patch("tools.btpack.compiler._load_generate", return_value=stub_generate), \
              redirect_stdout(out), redirect_stderr(err):
-            code = cli.main(["validate", "--root", str(self.root), "--base", str(self.root / "base"), "--host-version", "0.3.0", "--json"])
+            code = cli.main(["validate", "--root", str(self.root), "--base", str(self.root / "base"), "--host-version", "0.4.0", "--json"])
         self.assertEqual(code, 0, err.getvalue())
         payload = json.loads(out.getvalue())
         self.assertTrue(payload["ok"])
@@ -716,7 +744,7 @@ class CliAndCreateTests(unittest.TestCase):
         with patch("tools.btpack.compiler._load_normalize", return_value=stub_normalize), \
              patch("tools.btpack.compiler._load_generate", return_value=stub_generate), \
              redirect_stdout(out), redirect_stderr(err):
-            code = cli.main(["build", "--root", str(self.root), "--base", str(self.root / "base"), "--host-version", "0.3.0", "--output", str(self.sandbox.path / "out"), "--quiet"])
+            code = cli.main(["build", "--root", str(self.root), "--base", str(self.root / "base"), "--host-version", "0.4.0", "--output", str(self.sandbox.path / "out"), "--quiet"])
         self.assertEqual(code, 0, err.getvalue())
         self.assertTrue((self.sandbox.path / "out" / "registry.json").is_file())
 
@@ -731,7 +759,9 @@ class CliAndCreateTests(unittest.TestCase):
         display = json.loads((target / "assets" / "sample" / "display" / "blue_smoke.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["id"], "sample")
         self.assertEqual(manifest["authors"], ["Alice"])
+        self.assertEqual(manifest["requires"], {"bedrock_throw": ">=0.4.0 <0.5.0"})
         self.assertEqual(item["id"], "sample:blue_smoke")
+        self.assertEqual(item["rules"]["smokeVoxels"], 4096)
         self.assertEqual(item["effects"]["smoke"]["color"], "#438AFF")
         self.assertEqual(display["extends"], "bedrock_throw:m18_smoke")
         again = cli.main(["create", str(target), "--id", "sample"])

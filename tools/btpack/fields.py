@@ -65,7 +65,7 @@ RULES: tuple[tuple[str, str, str, float, float, float, float], ...] = (
     ('flashRadius', 'M84', '生效半径（格）', 16.0, 1.0, 40.0, 0.5),
     ('blind', 'M84', '致盲（秒）', 4.0, 0.0, 10.0, 0.1),
     ('ringing', 'M84', '耳鸣（秒）', 6.0, 0.0, 10.0, 0.1),
-    ('back', 'M84', '背对强度（%）', 25.0, 0.0, 100.0, 5.0),
+    ('back', 'M84', '背对强度（%）', 12.0, 0.0, 100.0, 1.0),
     ('distance', 'M84', '距离衰减', 1.0, 0.0, 1.0, 1.0),
     ('facing', 'M84', '朝向判定', 1.0, 0.0, 1.0, 1.0),
     ('walls', 'M84', '墙体遮挡', 1.0, 0.0, 1.0, 1.0),
@@ -109,6 +109,55 @@ RULES: tuple[tuple[str, str, str, float, float, float, float], ...] = (
     ('ceilingRadius', 'Molotov', '底面扩散半径（格）', 2.0, 0.0, 4.0, 1.0),
     ('ceilingLife', 'Molotov', '底面燃烧时间（秒）', 4.0, 0.5, 45.0, 0.5),
     ('ceilingLight', 'Molotov', '底面火光', 1.0, 0.0, 1.0, 1.0),
+    ('smokeVoxelSize', 'M18', '体素边长（格）', 0.5, 0.25, 1.0, 0.25),
+    ('smokeHeight', 'M18', '烟雾有效高度（格）', 3.5, 0.5, 12.0, 0.5),
+    ('smokeVoxels', 'M18', '单烟团体素预算', 4096.0, 256.0, 4096.0, 256.0),
+    ('smokeActive', 'M18', '每维活跃烟团上限', 8.0, 1.0, 32.0, 1.0),
+    ('smokeCarveRadius', 'M18', '射线挖洞半径（格）', 0.5, 0.25, 2.0, 0.05),
+    ('smokeCarveHold', 'M18', '射线挖洞保持（秒）', 0.6, 0.0, 5.0, 0.1),
+    ('smokeCarveRefill', 'M18', '射线挖洞回填（秒）', 0.4, 0.0, 5.0, 0.1),
+    ('smokeWalkRadius', 'M18', '穿行扰动半径（格）', 0.75, 0.25, 2.0, 0.05),
+    ('smokeWalkStrength', 'M18', '穿行降浓（%）', 35.0, 0.0, 100.0, 5.0),
+    ('smokeWalkRefill', 'M18', '穿行回填（秒）', 0.5, 0.0, 5.0, 0.1),
+    ('dispelRadius', 'M67', '烟雾驱散半径（格）', 3.5, 0.0, 12.0, 0.5),
+    ('dispelStrength', 'M67', '烟雾驱散强度（%）', 100.0, 0.0, 100.0, 5.0),
+    ('dispelHold', 'M67', '烟雾驱散保持（秒）', 2.5, 0.0, 10.0, 0.5),
+    ('dispelRefill', 'M67', '烟雾驱散回填（秒）', 0.8, 0.0, 10.0, 0.1),
+    ('flashFullRadius', 'M84', '满效半径（格）', 4.0, 0.0, 40.0, 0.5),
+    ('flashConcussRadius', 'M84', '震荡半径（格）', 6.5, 0.0, 40.0, 0.5),
+    ('blindHold', 'M84', '视觉满压保持（秒）', 1.8, 0.0, 10.0, 0.1),
+    ('blindFade', 'M84', '视觉渐退（秒）', 2.0, 0.0, 10.0, 0.1),
+    ('blindCap', 'M84', '视觉连续上限（秒）', 4.5, 0.0, 15.0, 0.1),
+    ('deafHold', 'M84', '听觉满压保持（秒）', 2.0, 0.0, 10.0, 0.1),
+    ('deafRecover', 'M84', '听觉恢复（秒）', 3.5, 0.0, 10.0, 0.1),
+    ('deafCap', 'M84', '听觉连续上限（秒）', 6.5, 0.0, 15.0, 0.1),
+    ('concussHold', 'M84', '震荡保持（秒）', 1.0, 0.0, 10.0, 0.1),
+    ('concussRecover', 'M84', '震荡恢复（秒）', 2.0, 0.0, 10.0, 0.1),
+    ('concussSlow', 'M84', '震荡最大减速（%）', 40.0, 0.0, 100.0, 5.0),
+    ('glassVision', 'M84', '玻璃视觉透射（%）', 85.0, 0.0, 100.0, 5.0),
+    ('glassHearing', 'M84', '玻璃听觉透射（%）', 95.0, 0.0, 100.0, 5.0),
+    ('glassConcuss', 'M84', '玻璃震荡透射（%）', 90.0, 0.0, 100.0, 5.0),
+    ('smokeFlashScale', 'M84', '烟雾视觉透射（%）', 35.0, 0.0, 100.0, 5.0),
+    ('playerControlScale', 'M84', '玩家控制强度（%）', 100.0, 0.0, 100.0, 5.0),
+    ('allyControlScale', 'M84', '友军控制强度（%）', 100.0, 0.0, 100.0, 5.0),
+    ('perceptionThickness', 'Perception', '遮挡参考厚度（格）', 1.0, 0.25, 8.0, 0.05),
+    ('perceptionVision', 'Perception', '视觉权重（%）', 100.0, 0.0, 200.0, 5.0),
+    ('perceptionHearing', 'Perception', '听觉权重（%）', 100.0, 0.0, 200.0, 5.0),
+    ('perceptionContact', 'Perception', '近战接触反制半径（格）', 1.5, 0.0, 8.0, 0.1),
+    ('perceptionMemory', 'Perception', '最后目击记忆（秒）', 3.0, 0.0, 10.0, 0.1),
+    ('perceptionRecovery', 'Perception', '重新发现延迟（秒）', 0.35, 0.0, 5.0, 0.05),
+    ('perceptionScan', 'Perception', 'AI 扫描间隔（刻）', 4.0, 1.0, 20.0, 1.0),
+    ('undeadSense', 'Perception', '亡灵类感知缩放（%）', 100.0, 0.0, 200.0, 5.0),
+    ('rangedSense', 'Perception', '远程类感知缩放（%）', 100.0, 0.0, 200.0, 5.0),
+    ('casterSense', 'Perception', '施法类感知缩放（%）', 100.0, 0.0, 200.0, 5.0),
+    ('spiderSense', 'Perception', '蜘蛛感知缩放（%）', 100.0, 0.0, 200.0, 5.0),
+    ('creeperSense', 'Perception', '苦力怕感知缩放（%）', 100.0, 0.0, 200.0, 5.0),
+    ('endermanSense', 'Perception', '末影人感知缩放（%）', 100.0, 0.0, 200.0, 5.0),
+    ('wardenVision', 'Perception', '监守者烟雾视觉（%）', 0.0, 0.0, 100.0, 5.0),
+    ('wardenCooldown', 'Perception', '监守者声波冷却（秒）', 12.0, 0.0, 60.0, 1.0),
+    ('bossStunScale', 'Perception', 'Boss 控制缩放（%）', 0.0, 0.0, 100.0, 5.0),
+    ('passiveSense', 'Perception', '被动生物烟雾视觉（%）', 0.0, 0.0, 100.0, 5.0),
+    ('pvpHideName', 'Perception', '遮挡烟外 PvP 名牌', 1.0, 0.0, 1.0, 1.0),
 )
 
 RULE_KEYS: tuple[str, ...] = tuple(row[0] for row in RULES)
@@ -262,6 +311,14 @@ MODULE_PARAM_RULES: dict[str, dict[str, str | dict[str, str]]] = {
         "breaksblocks": {"frag": "breakBlocks"},
         "blocks": {"frag": "breakBlocks"},
         "destroy": {"frag": "breakBlocks", "bottle": "destroy"},
+        "dispelradius": "dispelRadius",
+        "dispel_radius": "dispelRadius",
+        "dispelstrength": "dispelStrength",
+        "dispel_strength": "dispelStrength",
+        "dispelhold": "dispelHold",
+        "dispel_hold": "dispelHold",
+        "dispelrefill": "dispelRefill",
+        "dispel_refill": "dispelRefill",
     },
     "knockback": {
         "power": {"frag": "push", "bottle": "bottlePush"},
@@ -283,11 +340,63 @@ MODULE_PARAM_RULES: dict[str, dict[str, str | dict[str, str]]] = {
         "cover": "aiCover",
         "aicover": "aiCover",
         "ai_cover": "aiCover",
+        "voxel_size": "smokeVoxelSize",
+        "voxelsize": "smokeVoxelSize",
+        "height": "smokeHeight",
+        "smokeheight": "smokeHeight",
+        "voxels": "smokeVoxels",
+        "budget": "smokeVoxels",
+        "active": "smokeActive",
+        "active_limit": "smokeActive",
+        "activelimit": "smokeActive",
+        "carve_radius": "smokeCarveRadius",
+        "carveradius": "smokeCarveRadius",
+        "carve_hold": "smokeCarveHold",
+        "carvehold": "smokeCarveHold",
+        "carve_refill": "smokeCarveRefill",
+        "carverefill": "smokeCarveRefill",
+        "walk_radius": "smokeWalkRadius",
+        "walkradius": "smokeWalkRadius",
+        "walk_strength": "smokeWalkStrength",
+        "walkstrength": "smokeWalkStrength",
+        "walk_refill": "smokeWalkRefill",
+        "walkrefill": "smokeWalkRefill",
     },
     "flash": {
         "radius": "flashRadius",
+        "fullradius": "flashFullRadius",
+        "full_radius": "flashFullRadius",
+        "concussradius": "flashConcussRadius",
+        "concuss_radius": "flashConcussRadius",
         "duration": "blind",
         "blind": "blind",
+        "hold": "blindHold",
+        "blindhold": "blindHold",
+        "blind_hold": "blindHold",
+        "fade": "blindFade",
+        "blindfade": "blindFade",
+        "blind_fade": "blindFade",
+        "cap": "blindCap",
+        "blindcap": "blindCap",
+        "blind_cap": "blindCap",
+        "concusshold": "concussHold",
+        "concuss_hold": "concussHold",
+        "concussrecover": "concussRecover",
+        "concuss_recover": "concussRecover",
+        "concussslow": "concussSlow",
+        "concuss_slow": "concussSlow",
+        "glassvision": "glassVision",
+        "glass_vision": "glassVision",
+        "glasshearing": "glassHearing",
+        "glass_hearing": "glassHearing",
+        "glassconcuss": "glassConcuss",
+        "glass_concuss": "glassConcuss",
+        "smokescale": "smokeFlashScale",
+        "smoke_scale": "smokeFlashScale",
+        "playerscale": "playerControlScale",
+        "player_scale": "playerControlScale",
+        "allyscale": "allyControlScale",
+        "ally_scale": "allyControlScale",
         "walls": "walls",
         "facing": "facing",
         "distance": "distance",
@@ -298,6 +407,21 @@ MODULE_PARAM_RULES: dict[str, dict[str, str | dict[str, str]]] = {
         "duration": "ringing",
         "seconds": "ringing",
         "ringing": "ringing",
+        "hold": "deafHold",
+        "deafhold": "deafHold",
+        "deaf_hold": "deafHold",
+        "recover": "deafRecover",
+        "deafrecover": "deafRecover",
+        "deaf_recover": "deafRecover",
+        "cap": "deafCap",
+        "deafcap": "deafCap",
+        "deaf_cap": "deafCap",
+        "glasshearing": "glassHearing",
+        "glass_hearing": "glassHearing",
+        "playerscale": "playerControlScale",
+        "player_scale": "playerControlScale",
+        "allyscale": "allyControlScale",
+        "ally_scale": "allyControlScale",
         "walls": "walls",
         "facing": "facing",
         "distance": "distance",
@@ -333,6 +457,28 @@ MODULE_PARAM_RULES: dict[str, dict[str, str | dict[str, str]]] = {
 }
 
 _LOWER_KEYS = {key.lower(): key for key in RULE_KEYS}
+CURVE_RULE_KEYS = frozenset({"blindHold", "blindFade", "deafHold", "deafRecover"})
+
+
+def _legacy_curve_split(total: int | float, ratio: float) -> tuple[int | float, int | float]:
+    tenths = round(float(total) * 10)
+    hold = int(round(tenths * ratio)) / 10.0
+    fade = max(0.0, tenths / 10.0 - hold)
+    return _clean_number(hold), _clean_number(fade)
+
+
+def _apply_legacy_curves(rules: dict[str, int | float], defaults: dict[str, int | float] | None,
+                         *, flash: bool, hearing: bool) -> None:
+    if flash:
+        hold, fade = _legacy_curve_split(rules["blind"], 0.45)
+        rules["blindHold"], rules["blindFade"] = hold, fade
+        if defaults is not None:
+            defaults["blindHold"], defaults["blindFade"] = hold, fade
+    if hearing:
+        hold, recover = _legacy_curve_split(rules["ringing"], 2.0 / 5.5)
+        rules["deafHold"], rules["deafRecover"] = hold, recover
+        if defaults is not None:
+            defaults["deafHold"], defaults["deafRecover"] = hold, recover
 
 
 def _snap_rule(path: str, value: Any, spec: tuple[str, str, str, float, float, float, float]) -> int | float:
@@ -379,6 +525,20 @@ def normalize_rules(raw: Any, kind: str) -> dict[str, int | float]:
             if abs(float(normalized) - float(initial)) > .001:
                 _fail(f"rules.{name}", "global and debug rules cannot be modified by packs")
         result[name] = normalized
+    if "blind" in raw and "blindHold" not in raw and "blindFade" not in raw:
+        ordered = dict(result)
+        _apply_legacy_curves(ordered, None, flash=True, hearing=False)
+        result.update(ordered)
+    if "ringing" in raw and "deafHold" not in raw and "deafRecover" not in raw:
+        ordered = dict(result)
+        _apply_legacy_curves(ordered, None, flash=False, hearing=True)
+        result.update(ordered)
+    if "flashRadius" in raw:
+        radius = float(result["flashRadius"])
+        if "flashFullRadius" not in raw:
+            result["flashFullRadius"] = _clean_number(min(float(result["flashFullRadius"]), radius))
+        if "flashConcussRadius" not in raw:
+            result["flashConcussRadius"] = _clean_number(min(float(result["flashConcussRadius"]), radius))
     ordered = {key: result[key] for key in RULE_KEYS}
     _validate_rule_relations(ordered)
     return ordered
@@ -391,6 +551,10 @@ def _validate_rule_relations(rules: Mapping[str, Any], path: str = "rules") -> N
         _fail(f"{path}.killRadius", "cannot exceed radius while kill is enabled")
     if float(rules["grow"]) + float(rules["fade"]) > float(rules["smokeLife"]):
         _fail(f"{path}.grow", "grow + fade cannot exceed smokeLife")
+    if float(rules["flashFullRadius"]) > float(rules["flashRadius"]):
+        _fail(f"{path}.flashFullRadius", "cannot exceed flashRadius")
+    if float(rules["flashConcussRadius"]) > float(rules["flashRadius"]):
+        _fail(f"{path}.flashConcussRadius", "cannot exceed flashRadius")
 
 
 def _resolve_menu_key(source: str, kind: str, path: str) -> str:
@@ -422,7 +586,8 @@ def _resolve_menu_key(source: str, kind: str, path: str) -> str:
     if not key or key not in RULES_BY_KEY:
         _fail(path, f"unknown menu field path {source!r}")
     page = RULES_BY_KEY[key][1]
-    if page != PAGE_BY_KIND[kind] and not (page == "Physics" and kind != "bottle"):
+    if (page != PAGE_BY_KIND[kind] and page != "Perception"
+            and not (page == "Physics" and kind != "bottle")):
         _fail(path, f"menu field {key} belongs to {page}, not {PAGE_BY_KIND[kind]}")
     return key
 
@@ -507,6 +672,8 @@ EFFECT_NUMBER_PARAMS: dict[str, dict[str, tuple[float, float, bool]]] = {
     },
     "explosion": {
         "power": (0.0, 16.0, False), "soundGain": (0.0, 4.0, False), "soundPitch": (0.1, 4.0, False),
+        "dispelRadius": (0.0, 12.0, False), "dispelStrength": (0.0, 100.0, False),
+        "dispelHold": (0.0, 10.0, False), "dispelRefill": (0.0, 10.0, False),
     },
     "knockback": {"radius": (0.0, 64.0, False), "power": (0.0, 16.0, False), "up": (0.0, 16.0, False)},
     "smoke": {
@@ -514,12 +681,27 @@ EFFECT_NUMBER_PARAMS: dict[str, dict[str, tuple[float, float, bool]]] = {
         "grow": (0.0, 120.0, False), "fade": (0.0, 120.0, False),
         "residualTime": (0.0, 15.0, False),
         "density": (1.0, 100.0, False), "tint": (0.0, 3.0, True),
+        "voxelSize": (0.25, 1.0, False), "height": (0.5, 12.0, False),
+        "voxels": (256.0, 4096.0, True), "active": (1.0, 32.0, True),
+        "carveRadius": (0.25, 2.0, False), "carveHold": (0.0, 5.0, False),
+        "carveRefill": (0.0, 5.0, False), "walkRadius": (0.25, 2.0, False),
+        "walkStrength": (0.0, 100.0, False), "walkRefill": (0.0, 5.0, False),
     },
     "flash": {
-        "radius": (0.0, 64.0, False), "duration": (0.0, 120.0, False), "back": (0.0, 100.0, False),
+        "radius": (0.0, 64.0, False), "fullRadius": (0.0, 40.0, False),
+        "concussRadius": (0.0, 40.0, False), "duration": (0.0, 120.0, False),
+        "hold": (0.0, 10.0, False), "fade": (0.0, 10.0, False), "cap": (0.0, 15.0, False),
+        "concussHold": (0.0, 10.0, False), "concussRecover": (0.0, 10.0, False),
+        "concussSlow": (0.0, 100.0, False), "glassVision": (0.0, 100.0, False),
+        "glassHearing": (0.0, 100.0, False), "glassConcuss": (0.0, 100.0, False),
+        "smokeScale": (0.0, 100.0, False), "playerScale": (0.0, 100.0, False),
+        "allyScale": (0.0, 100.0, False), "back": (0.0, 100.0, False),
     },
     "tinnitus": {
         "radius": (0.0, 64.0, False), "duration": (0.0, 120.0, False),
+        "hold": (0.0, 10.0, False), "recover": (0.0, 10.0, False), "cap": (0.0, 15.0, False),
+        "glassHearing": (0.0, 100.0, False), "playerScale": (0.0, 100.0, False),
+        "allyScale": (0.0, 100.0, False),
         "gain": (0.0, 4.0, False), "back": (0.0, 100.0, False),
     },
     "fire_area": {
@@ -558,9 +740,27 @@ EFFECT_ALIASES: dict[str, dict[str, str]] = {
     "damage": {"max": "maxDamage", "amount": "maxDamage", "damage": "maxDamage", "min": "minDamage"},
     "explosion": {"blocks": "breaksBlocks", "destroy": "breaksBlocks", "gain": "soundGain", "pitch": "soundPitch"},
     "knockback": {"strength": "power", "multiplier": "power", "force": "power"},
-    "smoke": {"life": "duration", "aiCover": "cover", "ai_cover": "cover"},
-    "flash": {"blind": "duration"},
-    "tinnitus": {"seconds": "duration", "ringing": "duration", "volume": "gain", "sound": "event", "id": "event", "name": "event"},
+    "smoke": {
+        "life": "duration", "aiCover": "cover", "ai_cover": "cover",
+        "voxel_size": "voxelSize", "smokeHeight": "height", "budget": "voxels",
+        "activeLimit": "active", "carve_radius": "carveRadius", "carve_hold": "carveHold",
+        "carve_refill": "carveRefill", "walk_radius": "walkRadius",
+        "walk_strength": "walkStrength", "walk_refill": "walkRefill",
+    },
+    "flash": {
+        "blind": "duration", "full_radius": "fullRadius", "concuss_radius": "concussRadius",
+        "blindHold": "hold", "blindFade": "fade", "blindCap": "cap",
+        "concuss_hold": "concussHold", "concuss_recover": "concussRecover",
+        "concuss_slow": "concussSlow", "glass_vision": "glassVision",
+        "glass_hearing": "glassHearing", "glass_concuss": "glassConcuss",
+        "smokeScale": "smokeScale", "playerScale": "playerScale", "allyScale": "allyScale",
+    },
+    "tinnitus": {
+        "seconds": "duration", "ringing": "duration", "volume": "gain",
+        "sound": "event", "id": "event", "name": "event",
+        "deafHold": "hold", "deafRecover": "recover", "deafCap": "cap",
+        "glass_hearing": "glassHearing", "playerScale": "playerScale", "allyScale": "allyScale",
+    },
     "fire_area": {
         "life": "duration", "splash_up": "splashUp", "up": "splashUp",
         "flow_down": "flowDown", "down": "flowDown", "wall_fire": "wallFire",
@@ -1002,6 +1202,24 @@ TOP_LEVEL_FIELDS = frozenset({
 })
 
 
+def legacy_migration_warnings(item: Mapping[str, Any]) -> list[str]:
+    """Describe legacy duration fields that will be mapped to 0.4.0 curves."""
+    raw_rules = item.get("rules") if isinstance(item.get("rules"), Mapping) else {}
+    raw_effects = item.get("effects") if isinstance(item.get("effects"), Mapping) else {}
+    flash = raw_effects.get("flash") if isinstance(raw_effects.get("flash"), Mapping) else {}
+    tinnitus = raw_effects.get("tinnitus") if isinstance(raw_effects.get("tinnitus"), Mapping) else {}
+    notices: list[str] = []
+    legacy_flash = "blind" in raw_rules or any(str(k).lower() in {"duration", "blind"} for k in flash)
+    explicit_flash = "blindHold" in raw_rules or "blindFade" in raw_rules
+    if legacy_flash and not explicit_flash:
+        notices.append("legacy blind duration maps to blindHold/blindFade; prefer the 0.4.0 curve fields")
+    legacy_hearing = "ringing" in raw_rules or any(str(k).lower() in {"duration", "seconds", "ringing"} for k in tinnitus)
+    explicit_hearing = "deafHold" in raw_rules or "deafRecover" in raw_rules
+    if legacy_hearing and not explicit_hearing:
+        notices.append("legacy ringing duration maps to deafHold/deafRecover; prefer the 0.4.0 curve fields")
+    return notices
+
+
 def normalize(item: dict[str, Any]) -> None:
     """Validate and normalize an item dictionary in place.
 
@@ -1029,10 +1247,36 @@ def normalize(item: dict[str, Any]) -> None:
     flight = item.get("flight", LEGACY_FLIGHTS.get(ident, f"{namespace}:{key}_flight"))
     if not isinstance(flight, str) or len(flight) > 127 or not ITEM_ID_RE.fullmatch(flight):
         _fail("flight", "must be a namespaced lowercase identifier")
+    raw_rules = item.get("rules") if isinstance(item.get("rules"), dict) else {}
+    raw_effects = item.get("effects") if isinstance(item.get("effects"), dict) else {}
     rules = normalize_rules(item.get("rules"), kind)
     defaults = normalize_rules(item["defaults"], kind) if "defaults" in item else None
     effects = normalize_effects(item.get("effects"), kind)
     _sync_effect_rules(effects, rules, defaults, kind)
+    raw_flash = raw_effects.get("flash") if isinstance(raw_effects.get("flash"), dict) else {}
+    raw_tinnitus = raw_effects.get("tinnitus") if isinstance(raw_effects.get("tinnitus"), dict) else {}
+    flash_legacy = any(str(k).lower() in {"duration", "blind"} for k in raw_flash)
+    deaf_legacy = any(str(k).lower() in {"duration", "seconds", "ringing"} for k in raw_tinnitus)
+    if flash_legacy and "blindHold" not in raw_rules and "blindFade" not in raw_rules:
+        _apply_legacy_curves(rules, defaults, flash=True, hearing=False)
+    if deaf_legacy and "deafHold" not in raw_rules and "deafRecover" not in raw_rules:
+        _apply_legacy_curves(rules, defaults, flash=False, hearing=True)
+    flash_keys = {str(k).lower() for k in raw_flash}
+    flash_radius_touched = "flashRadius" in raw_rules or bool(flash_keys & {"radius"})
+    explicit_full = ("flashFullRadius" in raw_rules or "flashFullRadius" in raw_flash
+                     or bool(flash_keys & {"fullradius", "full_radius"}))
+    explicit_concuss = ("flashConcussRadius" in raw_rules or "flashConcussRadius" in raw_flash
+                        or bool(flash_keys & {"concussradius", "concuss_radius"}))
+    if flash_radius_touched:
+        radius = float(rules["flashRadius"])
+        if not explicit_full:
+            rules["flashFullRadius"] = _clean_number(min(float(rules["flashFullRadius"]), radius))
+            if defaults is not None:
+                defaults["flashFullRadius"] = _clean_number(min(float(defaults["flashFullRadius"]), radius))
+        if not explicit_concuss:
+            rules["flashConcussRadius"] = _clean_number(min(float(rules["flashConcussRadius"]), radius))
+            if defaults is not None:
+                defaults["flashConcussRadius"] = _clean_number(min(float(defaults["flashConcussRadius"]), radius))
     _validate_rule_relations(rules)
     if defaults is not None:
         _validate_rule_relations(defaults, "defaults")
@@ -1072,6 +1316,6 @@ __all__ = [
     "DEFAULT_EFFECTS", "DEFAULT_PHYSICS", "DEFAULT_RULES", "EFFECT_ORDER", "EFFECT_NUMBER_PARAMS",
     "EFFECT_BOOL_PARAMS", "EFFECT_STRING_PARAMS", "FORMAT_VERSION", "KINDS", "MODULE_PARAM_RULES",
     "PAGE_BY_KIND", "RULES", "RULES_BY_KEY", "RULES_SOURCE", "RULE_KEYS", "STATUS_EFFECTS",
-    "default_rules", "normalize", "normalize_display", "normalize_effects", "normalize_item_config",
+    "default_rules", "legacy_migration_warnings", "normalize", "normalize_display", "normalize_effects", "normalize_item_config",
     "normalize_menu", "normalize_physics", "normalize_rules", "normalize_trigger",
 ]

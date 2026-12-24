@@ -419,7 +419,7 @@
           "type": "number",
           "minimum": 0.0,
           "maximum": 100.0,
-          "multipleOf": 5.0
+          "multipleOf": 1.0
         },
         "distance": {
           "oneOf": [
@@ -759,6 +759,307 @@
           "minimum": 0.0,
           "maximum": 1.0,
           "multipleOf": 1.0
+        },
+        "smokeVoxelSize": {
+          "type": "number",
+          "minimum": 0.25,
+          "maximum": 1.0,
+          "multipleOf": 0.25
+        },
+        "smokeHeight": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 12.0,
+          "multipleOf": 0.5
+        },
+        "smokeVoxels": {
+          "type": "number",
+          "minimum": 256.0,
+          "maximum": 4096.0,
+          "multipleOf": 256.0
+        },
+        "smokeActive": {
+          "type": "number",
+          "minimum": 1.0,
+          "maximum": 32.0,
+          "multipleOf": 1.0
+        },
+        "smokeCarveRadius": {
+          "type": "number",
+          "minimum": 0.25,
+          "maximum": 2.0,
+          "multipleOf": 0.05
+        },
+        "smokeCarveHold": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 5.0,
+          "multipleOf": 0.1
+        },
+        "smokeCarveRefill": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 5.0,
+          "multipleOf": 0.1
+        },
+        "smokeWalkRadius": {
+          "type": "number",
+          "minimum": 0.25,
+          "maximum": 2.0,
+          "multipleOf": 0.05
+        },
+        "smokeWalkStrength": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 100.0,
+          "multipleOf": 5.0
+        },
+        "smokeWalkRefill": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 5.0,
+          "multipleOf": 0.1
+        },
+        "dispelRadius": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 12.0,
+          "multipleOf": 0.5
+        },
+        "dispelStrength": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 100.0,
+          "multipleOf": 5.0
+        },
+        "dispelHold": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 10.0,
+          "multipleOf": 0.5
+        },
+        "dispelRefill": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 10.0,
+          "multipleOf": 0.1
+        },
+        "flashFullRadius": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 40.0,
+          "multipleOf": 0.5
+        },
+        "flashConcussRadius": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 40.0,
+          "multipleOf": 0.5
+        },
+        "blindHold": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 10.0,
+          "multipleOf": 0.1
+        },
+        "blindFade": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 10.0,
+          "multipleOf": 0.1
+        },
+        "blindCap": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 15.0,
+          "multipleOf": 0.1
+        },
+        "deafHold": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 10.0,
+          "multipleOf": 0.1
+        },
+        "deafRecover": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 10.0,
+          "multipleOf": 0.1
+        },
+        "deafCap": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 15.0,
+          "multipleOf": 0.1
+        },
+        "concussHold": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 10.0,
+          "multipleOf": 0.1
+        },
+        "concussRecover": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 10.0,
+          "multipleOf": 0.1
+        },
+        "concussSlow": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 100.0,
+          "multipleOf": 5.0
+        },
+        "glassVision": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 100.0,
+          "multipleOf": 5.0
+        },
+        "glassHearing": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 100.0,
+          "multipleOf": 5.0
+        },
+        "glassConcuss": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 100.0,
+          "multipleOf": 5.0
+        },
+        "smokeFlashScale": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 100.0,
+          "multipleOf": 5.0
+        },
+        "playerControlScale": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 100.0,
+          "multipleOf": 5.0
+        },
+        "allyControlScale": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 100.0,
+          "multipleOf": 5.0
+        },
+        "perceptionThickness": {
+          "type": "number",
+          "minimum": 0.25,
+          "maximum": 8.0,
+          "multipleOf": 0.05
+        },
+        "perceptionVision": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 200.0,
+          "multipleOf": 5.0
+        },
+        "perceptionHearing": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 200.0,
+          "multipleOf": 5.0
+        },
+        "perceptionContact": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 8.0,
+          "multipleOf": 0.1
+        },
+        "perceptionMemory": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 10.0,
+          "multipleOf": 0.1
+        },
+        "perceptionRecovery": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 5.0,
+          "multipleOf": 0.05
+        },
+        "perceptionScan": {
+          "type": "number",
+          "minimum": 1.0,
+          "maximum": 20.0,
+          "multipleOf": 1.0
+        },
+        "undeadSense": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 200.0,
+          "multipleOf": 5.0
+        },
+        "rangedSense": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 200.0,
+          "multipleOf": 5.0
+        },
+        "casterSense": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 200.0,
+          "multipleOf": 5.0
+        },
+        "spiderSense": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 200.0,
+          "multipleOf": 5.0
+        },
+        "creeperSense": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 200.0,
+          "multipleOf": 5.0
+        },
+        "endermanSense": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 200.0,
+          "multipleOf": 5.0
+        },
+        "wardenVision": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 100.0,
+          "multipleOf": 5.0
+        },
+        "wardenCooldown": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 60.0,
+          "multipleOf": 1.0
+        },
+        "bossStunScale": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 100.0,
+          "multipleOf": 5.0
+        },
+        "passiveSense": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 100.0,
+          "multipleOf": 5.0
+        },
+        "pvpHideName": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "multipleOf": 1
+            }
+          ]
         }
       },
       "additionalProperties": false,
@@ -851,7 +1152,56 @@
         "ceilingFire",
         "ceilingRadius",
         "ceilingLife",
-        "ceilingLight"
+        "ceilingLight",
+        "smokeVoxelSize",
+        "smokeHeight",
+        "smokeVoxels",
+        "smokeActive",
+        "smokeCarveRadius",
+        "smokeCarveHold",
+        "smokeCarveRefill",
+        "smokeWalkRadius",
+        "smokeWalkStrength",
+        "smokeWalkRefill",
+        "dispelRadius",
+        "dispelStrength",
+        "dispelHold",
+        "dispelRefill",
+        "flashFullRadius",
+        "flashConcussRadius",
+        "blindHold",
+        "blindFade",
+        "blindCap",
+        "deafHold",
+        "deafRecover",
+        "deafCap",
+        "concussHold",
+        "concussRecover",
+        "concussSlow",
+        "glassVision",
+        "glassHearing",
+        "glassConcuss",
+        "smokeFlashScale",
+        "playerControlScale",
+        "allyControlScale",
+        "perceptionThickness",
+        "perceptionVision",
+        "perceptionHearing",
+        "perceptionContact",
+        "perceptionMemory",
+        "perceptionRecovery",
+        "perceptionScan",
+        "undeadSense",
+        "rangedSense",
+        "casterSense",
+        "spiderSense",
+        "creeperSense",
+        "endermanSense",
+        "wardenVision",
+        "wardenCooldown",
+        "bossStunScale",
+        "passiveSense",
+        "pvpHideName"
       ]
     },
     "defaults": {
@@ -2698,7 +3048,56 @@
                   "ceilingFire",
                   "ceilingRadius",
                   "ceilingLife",
-                  "ceilingLight"
+                  "ceilingLight",
+                  "smokeVoxelSize",
+                  "smokeHeight",
+                  "smokeVoxels",
+                  "smokeActive",
+                  "smokeCarveRadius",
+                  "smokeCarveHold",
+                  "smokeCarveRefill",
+                  "smokeWalkRadius",
+                  "smokeWalkStrength",
+                  "smokeWalkRefill",
+                  "dispelRadius",
+                  "dispelStrength",
+                  "dispelHold",
+                  "dispelRefill",
+                  "flashFullRadius",
+                  "flashConcussRadius",
+                  "blindHold",
+                  "blindFade",
+                  "blindCap",
+                  "deafHold",
+                  "deafRecover",
+                  "deafCap",
+                  "concussHold",
+                  "concussRecover",
+                  "concussSlow",
+                  "glassVision",
+                  "glassHearing",
+                  "glassConcuss",
+                  "smokeFlashScale",
+                  "playerControlScale",
+                  "allyControlScale",
+                  "perceptionThickness",
+                  "perceptionVision",
+                  "perceptionHearing",
+                  "perceptionContact",
+                  "perceptionMemory",
+                  "perceptionRecovery",
+                  "perceptionScan",
+                  "undeadSense",
+                  "rangedSense",
+                  "casterSense",
+                  "spiderSense",
+                  "creeperSense",
+                  "endermanSense",
+                  "wardenVision",
+                  "wardenCooldown",
+                  "bossStunScale",
+                  "passiveSense",
+                  "pvpHideName"
                 ],
                 "maxLength": 64,
                 "x-maxUtf8Bytes": 64

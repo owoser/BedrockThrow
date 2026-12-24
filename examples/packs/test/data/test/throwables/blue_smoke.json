@@ -9,7 +9,18 @@
   },
   "rules": {
     "smokeRadius": 6,
-    "smokeLife": 18
+    "smokeLife": 18,
+    "smokeVoxelSize": 0.5,
+    "smokeHeight": 3.5,
+    "smokeVoxels": 4096,
+    "smokeActive": 8,
+    "smokeCarveRadius": 0.5,
+    "smokeCarveHold": 0.6,
+    "smokeCarveRefill": 0.4,
+    "smokeWalkRadius": 0.75,
+    "smokeWalkStrength": 35,
+    "smokeWalkRefill": 0.5,
+    "perceptionThickness": 1.0
   },
   "physics": {
     "gravity": 0.045,
