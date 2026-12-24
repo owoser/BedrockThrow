@@ -133,6 +133,19 @@ std::string text(Json const* cfg, std::initializer_list<char const*> keys) {
     }
     return {};
 }
+std::uint32_t particleHash(Voxel v, std::uint32_t volume, std::uint64_t phase) noexcept {
+    std::uint32_t h = static_cast<std::uint32_t>(v.x) * 0x9e3779b1u;
+    h ^= static_cast<std::uint32_t>(v.y) * 0x85ebca6bu;
+    h ^= static_cast<std::uint32_t>(v.z) * 0xc2b2ae35u;
+    h ^= volume * 0x27d4eb2du;
+    h ^= static_cast<std::uint32_t>(phase) * 0x165667b1u;
+    h ^= h >> 16;
+    h *= 0x7feb352du;
+    h ^= h >> 15;
+    h *= 0x846ca68bu;
+    return h ^ (h >> 16);
+}
+
 Json smokePart(effects::Payload const& item) {
     if (!item.def.effects.is_object()) return {};
     auto it = item.def.effects.find("smoke");
@@ -210,7 +223,8 @@ void fillSnapshotHeader(SnapshotHeader& h, Volume const& v, std::uint32_t sessio
     h.height = v.config.height;
     h.mode = static_cast<std::uint8_t>(v.mode);
     h.flags = static_cast<std::uint8_t>((v.mode == Mode::Follow ? FollowSource : 0) |
-                                        ((v.tint & 3u) << TintShift) | (v.hideNames ? PvpHideName : 0));
+                                        ((v.tint & 3u) << TintShift) | (v.hideNames ? PvpHideName : 0) |
+                                        (v.customParticle ? CustomParticle : 0));
     h.occlusionMilli = v.occlusionMilli;
 }
 
@@ -385,6 +399,7 @@ void trigger(Level& level, Dimension& dim, Vec3 const& pos, effects::Payload con
         volume->occlusionMilli = static_cast<std::uint16_t>(
             std::clamp<int>(int(std::lround(r[rule::perceptionThickness] * 1000.f)), 250, 8000));
         volume->hideNames = r[rule::pvpHideName] > .5f;
+        volume->customParticle = !meta.particle.empty();
     }
     meta.start = state().clock;
     state().meta.insert_or_assign(id, std::move(meta));
@@ -570,18 +585,39 @@ void tick(Level& level, std::uint64_t now) {
                                      center + Vec3{0, .24f, 0}});
         }
         if (!meta.particle.empty() && age % 6 == 0 && remainingTicks > 1) {
-            float const elapsed = float(age) / 20.f;
-            float const remaining = float(remainingTicks) / 20.f;
-            float const scale = std::min({1.f, meta.grow > 0 ? elapsed / meta.grow : 1.f,
-                                          meta.fade > 0 ? remaining / meta.fade : 1.f});
-            float const rad = scale * meta.radius;
-            int const count = std::clamp(int(rad * meta.density / 35.f), 2, 28);
-            for (int i = 0; i < count; ++i) {
-                float const angle = 2.39996f * i + float(age) * .08f;
-                float const dist = rad * std::sqrt(float(i) / count);
-                particles.push_back({volume->dimension, meta.particle,
-                                     center + Vec3{dist * std::cos(angle), .1f + rad * .25f * float(i % 4),
-                                                   dist * std::sin(angle)}});
+            constexpr std::uint8_t ParticleDensity = 24;
+            std::vector<std::uint32_t> eligible;
+            eligible.reserve(volume->cells.size());
+            std::uint64_t densitySum = 0;
+            for (std::uint32_t i = 0; i < volume->cells.size(); ++i) {
+                std::uint8_t const density = effectiveDensity(*volume, volume->cells[i]);
+                if (density < ParticleDensity) continue;
+                eligible.push_back(i);
+                densitySum += density;
+            }
+            if (!eligible.empty()) {
+                float const elapsed = float(age) / 20.f;
+                float const remaining = float(remainingTicks) / 20.f;
+                float const scale = std::min({1.f, meta.grow > 0 ? elapsed / meta.grow : 1.f,
+                                              meta.fade > 0 ? remaining / meta.fade : 1.f});
+                float const weighted = float(densitySum) / 255.f;
+                int const count = std::clamp(int(std::ceil(weighted * scale / 128.f)), 1, 28);
+                std::size_t const stride = std::max<std::size_t>(1, eligible.size() / std::size_t(count));
+                std::size_t const start =
+                    (std::size_t((age / 6u) * 31u + volume->id * 17u)) % eligible.size();
+                float const jitter = volume->config.cellSize * .18f;
+                int emitted = 0;
+                for (std::size_t step = 0; step < eligible.size() && emitted < count; ++step) {
+                    Cell const& cell = volume->cells[eligible[(start + step * stride) % eligible.size()]];
+                    std::uint32_t const hash = particleHash(cell.voxel, volume->id, age / 6u);
+                    Vec3f const at = cellCenter(cell.voxel, volume->config.cellSize);
+                    float const dx = (float(hash & 0xffu) / 255.f - .5f) * 2.f * jitter;
+                    float const dy = (float((hash >> 8) & 0xffu) / 255.f - .5f) * 2.f * jitter;
+                    float const dz = (float((hash >> 16) & 0xffu) / 255.f - .5f) * 2.f * jitter;
+                    particles.push_back(
+                        {volume->dimension, meta.particle, fromVec({at.x + dx, at.y + dy, at.z + dz})});
+                    ++emitted;
+                }
             }
         }
     }

@@ -6,7 +6,13 @@
 #include <type_traits>
 
 namespace bt::smoke {
-enum SnapshotFlags : std::uint8_t { FollowSource = 1, TintShift = 1, TintMask = 0x06, PvpHideName = 0x08 };
+enum SnapshotFlags : std::uint8_t {
+    FollowSource = 1,
+    TintShift = 1,
+    TintMask = 0x06,
+    PvpHideName = 0x08,
+    CustomParticle = 0x10
+};
 enum class DeltaOp : std::uint8_t { Source = 0, Terrain = 1 };
 enum class EventKind : std::uint8_t { Ray = 0, Sphere = 1 };
 enum RequestFlags : std::uint16_t { RequestAll = 1 };
@@ -40,7 +46,7 @@ struct SnapshotHeader {
     }
     bool valid() const noexcept {
         if (!session || !volumeId || !revision || mode > static_cast<std::uint8_t>(Mode::Follow) ||
-            (flags & ~static_cast<std::uint8_t>(FollowSource | TintMask | PvpHideName)) ||
+            (flags & ~static_cast<std::uint8_t>(FollowSource | TintMask | PvpHideName | CustomParticle)) ||
             occlusionMilli < 250 || occlusionMilli > 8000 || durationTicks == 0 || durationTicks > 1200 ||
             spreadTicks > durationTicks || fadeTicks > durationTicks || totalCells == 0 ||
             totalCells > maxCells || maxCells == 0 || maxCells > DefaultMaxCells || chunkCount == 0 ||

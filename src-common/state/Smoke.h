@@ -147,6 +147,7 @@ struct Volume {
     std::uint8_t tint = 0;
     std::uint16_t occlusionMilli = 1000;
     bool hideNames = true;
+    bool customParticle = false;
     std::vector<Cell> cells;
     std::unordered_map<Voxel, std::uint32_t, VoxelHash> index;
     std::vector<std::uint32_t> slots;

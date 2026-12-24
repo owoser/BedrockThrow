@@ -158,6 +158,7 @@ public:
         v.tint = static_cast<std::uint8_t>((h.flags & TintMask) >> TintShift);
         v.occlusionMilli = h.occlusionMilli;
         v.hideNames = (h.flags & PvpHideName) != 0;
+        v.customParticle = (h.flags & CustomParticle) != 0;
         v.cells.reserve(h.totalCells);
         std::unordered_set<Voxel, VoxelHash> unique;
         unique.reserve(h.totalCells * 2 + 1);

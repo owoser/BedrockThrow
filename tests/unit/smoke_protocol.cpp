@@ -53,15 +53,20 @@ int main() {
         std::array<Cell, SnapshotChunkCells> wire{};
         std::uint32_t offset = 512;
         auto h1 = makeSnapshotHeader(*v, 9, 1, chunks, 88, 600);
+        h1.flags |= CustomParticle;
         std::copy_n(v->cells.begin() + offset, 88, wire.begin());
         assert(replica.applySnapshot(h1, std::span(wire.data(), 88)) == ApplyResult::Staged);
         assert(replica.applySnapshot(h1, std::span(wire.data(), 88)) == ApplyResult::Stale);
         assert(!replica.find(id));
         auto h0 = makeSnapshotHeader(*v, 9, 0, chunks, 512, 600);
+        h0.flags |= CustomParticle;
         std::copy_n(v->cells.begin(), 512, wire.begin());
         assert(replica.applySnapshot(h0, std::span(wire.data(), 512)) == ApplyResult::Applied);
         auto* copy = replica.find(id);
-        assert(copy && copy->cells.size() == 600 && copy->revision == v->revision);
+        assert(copy && copy->cells.size() == 600 && copy->revision == v->revision && copy->customParticle);
+        auto badFlag = h0;
+        badFlag.flags |= 0x20;
+        assert(!badFlag.valid());
         assert(std::abs(replica.thickness(v->source, {2.f, .25f, .25f}) -
                         source.thickness(0, v->source, {2.f, .25f, .25f})) < 1.e-4f);
 
