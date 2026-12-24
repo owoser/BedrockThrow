@@ -908,7 +908,13 @@ void trigger(Level& level, Dimension& dim, Payload const& item, Vec3 const& pos,
     auto& r = item.rules;
     int id = int(dim.getDimensionId());
     bt::smoke::bind(level, dim);
-    bt::perception::configure(panel::rulesFor(ids[Smoke]));
+    bool const hasFlash = item.def.kind == Flash ||
+                          component(item, "flash", defaultFlash(item.def.kind)).enabled ||
+                          component(item, "tinnitus", defaultTinnitus(item.def.kind)).enabled ||
+                          component(item, "concuss", item.def.kind == Flash).enabled;
+    // Smoke carries its rules on each authoritative volume. Flash status has no
+    // per-source rules yet, so the triggering flash supplies the baseline policy.
+    if (hasFlash) bt::perception::configure(item.rules);
     if (item.debug && r[rule::range]) {
         float rad = r[radius];
         if (component(item, "flash", defaultFlash(item.def.kind)).enabled) rad = r[flashRadius];
@@ -929,10 +935,6 @@ void trigger(Level& level, Dimension& dim, Payload const& item, Vec3 const& pos,
         bt::smoke::disperse(level, dim, pos, item);
     if (auto part = component(item, "smoke", defaultSmoke(item.def.kind)); part.enabled)
         smokeEffect(level, dim, pos, item, part, now, model);
-    bool const hasFlash = item.def.kind == Flash ||
-                          component(item, "flash", defaultFlash(item.def.kind)).enabled ||
-                          component(item, "tinnitus", defaultTinnitus(item.def.kind)).enabled ||
-                          component(item, "concuss", item.def.kind == Flash).enabled;
     if (hasFlash) bt::flash::trigger(level, dim, item, pos, model, now, face);
     if (auto part = component(item, "status_effect", false); part.enabled)
         statusEffect(level, dim, pos, item, part);
@@ -949,7 +951,6 @@ void moveSmoke(ActorUniqueID model, Vec3 const& pos) { bt::smoke::moveCarrier(mo
 void tick(Level& level, Tick now) {
     bt::smoke::tick(level, static_cast<std::uint64_t>(now));
     bt::flash::tick(level, now);
-    bt::perception::configure(panel::rulesFor(ids[Smoke]));
     bt::perception::tick(level, static_cast<std::uint64_t>(now));
 
     for (auto& area : areas) {

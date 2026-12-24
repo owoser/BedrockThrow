@@ -29,7 +29,6 @@
 #include <cstdint>
 #include <mutex>
 #include <unordered_map>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -39,6 +38,7 @@
 namespace bt::smoke {
 float thickness(int dimension, Vec3 const& from, Vec3 const& to);
 bool active(int dimension);
+bool anyActive();
 } // namespace bt::smoke
 #endif
 
@@ -68,7 +68,6 @@ std::unordered_map<std::uint64_t, Memory> memories;
 std::unordered_map<std::uint64_t, Observation> observations;
 std::unordered_map<std::uint64_t, WeakEntityRef> tracked;
 std::unordered_map<std::uint64_t, NavPlan> navPlans;
-std::unordered_set<int> knownDimensions{0, 1, 2};
 std::size_t discoveryCursor = 0;
 Policy activePolicy{};
 Rules configuredRules{};
@@ -220,7 +219,7 @@ Policy prepareEffects(Actor const& observer, Traits traits, Vec3 const& viewTarg
     Policy chosen = basePolicy();
     int dimension = static_cast<int>(observer.getDimensionId());
 #if __has_include("Smoke.h")
-    if (smokeActive(dimension)) {
+    if (bt::smoke::anyActive() && smokeActive(dimension)) {
         bt::smoke::SegmentInfluence influence =
             bt::smoke::segmentInfluence(dimension, observer.getEyePos(), viewTarget);
         float allThickness = 0.f;
@@ -312,7 +311,6 @@ void remember(Actor const& actor) {
     int dimension = static_cast<int>(actor.getDimensionId());
     std::lock_guard lock(stateMutex);
     tracked.insert_or_assign(id, weak);
-    knownDimensions.insert(dimension);
     maintenancePending.store(true, std::memory_order_relaxed);
 }
 
@@ -447,30 +445,15 @@ void pruneMemories(Ticks now, Policy const& policy) {
     }
 }
 
-bool anyKnownSmoke() {
-    if (bt::smoke::size() != 0) return true;
-    std::lock_guard lock(stateMutex);
-    for (int dimension : knownDimensions)
-        if (smokeActive(dimension)) return true;
-    return false;
-}
+bool anyKnownSmoke() { return bt::smoke::anyActive(); }
 
-void noteDimension(int dimension) {
-    std::lock_guard lock(stateMutex);
-    knownDimensions.insert(dimension);
-}
-
-// Fast, read-only bypass for the hot hooks. Recovery count is atomic, so the idle path
-// does not scan memories under the state lock.
+// Fast, read-only bypass for the hot hooks. Recovery count and smoke state are both
+// atomic, so a smoke-free dimension never acquires the smoke state lock here.
 bool effectOrRecoveryActive(Actor const& actor) {
     if (anyRecovery()) return true;
     if (bt::flash::size() != 0) return true;
-    int dimension = static_cast<int>(actor.getDimensionId());
-    if (smokeActive(dimension)) {
-        if (dimension > 2) noteDimension(dimension);
-        return true;
-    }
-    return false;
+    if (!bt::smoke::anyActive()) return false;
+    return smokeActive(static_cast<int>(actor.getDimensionId()));
 }
 
 Observation makeQueryObservation(Actor const& observer, Actor const& target, Ticks now, Memory memory) {
@@ -621,6 +604,7 @@ void discoverTargets(Level& level, Ticks now) {
     };
     std::vector<Discovered> found;
     found.reserve(count);
+    bool const smokePresent = bt::smoke::anyActive();
     bool const flashPresent = bt::flash::size() != 0;
     bool const recoveryPresent = anyRecovery();
     for (std::size_t i = 0; i < count; ++i) {
@@ -631,7 +615,7 @@ void discoverTargets(Level& level, Ticks now) {
         auto id = actorId(*actor);
         if (!id) continue;
         int dimension = static_cast<int>(actor->getDimensionId());
-        bool active = smokeActive(dimension);
+        bool active = smokePresent && smokeActive(dimension);
         if (!active && flashPresent) {
             bt::flash::Status status{};
             active = bt::flash::query(decodeId(id), status, now);
@@ -648,7 +632,6 @@ void discoverTargets(Level& level, Ticks now) {
         std::lock_guard lock(stateMutex);
         for (auto const& entry : found) {
             tracked.insert_or_assign(entry.id, entry.weak);
-            knownDimensions.insert(entry.dimension);
         }
         maintenancePending.store(true, std::memory_order_relaxed);
     }
@@ -720,7 +703,6 @@ void clear() {
     observations.clear();
     tracked.clear();
     navPlans.clear();
-    knownDimensions = {0, 1, 2};
     discoveryCursor = 0;
     currentTick.store(0, std::memory_order_relaxed);
     activeLevel.store(nullptr, std::memory_order_release);
