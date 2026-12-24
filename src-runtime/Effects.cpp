@@ -4,6 +4,9 @@
 #include "Blast.h"
 #include "Foley.h"
 #include "Panel.h"
+#include "Flash.h"
+#include "Perception.h"
+#include "Smoke.h"
 #include "protocol/FireArea.h"
 #include "ll/api/memory/Hook.h"
 #include "ll/api/mod/NativeMod.h"
@@ -11,9 +14,6 @@
 #include "mc/entity/components/AbilitiesComponent.h"
 #include "mc/entity/components/OnFireComponent.h"
 #include "mc/entity/components_json_legacy/ExplodeComponent.h"
-#include "mc/network/MinecraftPackets.h"
-#include "mc/network/packet/CameraInstructionPacket.h"
-#include "mc/network/packet/StopSoundPacket.h"
 #include "mc/network/packet/SpawnParticleEffectPacket.h"
 #include "mc/world/actor/ActorDamageByActorSource.h"
 #include "mc/world/actor/ActorDamageSource.h"
@@ -158,13 +158,6 @@ std::vector<Json const*> strings(Json const& j, std::initializer_list<char const
     return result;
 }
 
-// Smoke sprites remain in world space for 1.7 seconds. Keep their previous
-// emission footprints for visibility queries without moving the old plume.
-struct Footprint {
-    Vec3 pos;
-    Tick at;
-    float radius;
-};
 struct Area {
     Payload item;
     int dim;
@@ -173,23 +166,10 @@ struct Area {
     bool fire = false;
     std::vector<firezone::Cell> cells;
     unsigned id = 0;
-    float radius = 6, grow = 2, fade = 3, density = 100;
-    bool cover = true;
-    int tint = 0;
-    std::string particle;
     std::set<uint32_t> viewers;
-    std::optional<ActorUniqueID> source;
-    std::vector<Footprint> trail;
-    bool hiss = false, nozzle = false, attached = false;
+    bool attached = false;
 };
 std::vector<Area> areas;
-// One entry per active projectile, consumed on the same simulation tick.
-std::unordered_map<ActorUniqueID, Vec3> smokePositions;
-struct Ringing {
-    Tick until = 0;
-    std::string name;
-};
-std::unordered_map<ActorUniqueID, Ringing> ringingUntil;
 struct Ember {
     Payload item;
     int dim;
@@ -244,13 +224,6 @@ LL_TYPE_INSTANCE_HOOK(DeathMessage, ll::memory::HookPriority::Normal, ActorDamag
     return {key, {name}};
 }
 
-struct Cloud {
-    Vec3 center;
-    float radius;
-    int dim;
-};
-std::mutex smokeLock;
-std::vector<Cloud> clouds;
 float dot(Vec3 a, Vec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 float length(Vec3 v) { return std::sqrt(dot(v, v)); }
 BlockPos block(Vec3 v) { return {int(std::floor(v.x)), int(std::floor(v.y)), int(std::floor(v.z))}; }
@@ -460,26 +433,12 @@ void knockbackEffect(Level& level, Dimension& dim, Vec3 pos, Payload const& item
 
 void smokeEffect(Level& level, Dimension& dim, Vec3 pos, Payload const& item, Part const& part, Tick now,
                  ActorUniqueID model) {
-    auto const& r = item.rules;
     auto const* cfg = part.cfg;
+    auto const& r = item.rules;
     bool bound = item.def.kind == Smoke;
-    Area area{item, int(dim.getDimensionId()), pos, now, now, false};
-    area.hiss = component(item, "sound", true).enabled;
-    if (bound && r[smokeFollow] && model.rawID && level.fetchEntity(model, false)) {
-        area.source = model;
-        area.nozzle = r[smokeEmitter] && component(item, "particle", true).enabled;
-    }
-    area.radius = std::clamp(bound ? r[smokeRadius] : number(cfg, {"radius"}, r[smokeRadius]), .5f, 64.f);
-    float duration = std::clamp(bound ? r[smokeLife] : number(cfg, {"duration", "life"}, r[smokeLife]), .1f, 120.f);
-    area.end = now + Tick(std::lround(duration * 20.f));
-    area.grow = std::clamp(bound ? r[grow] : number(cfg, {"grow"}, r[grow]), 0.f, duration);
-    area.fade = std::clamp(bound ? r[fade] : number(cfg, {"fade"}, r[fade]), 0.f, duration);
-    area.density = std::clamp(bound ? r[density] : number(cfg, {"density"}, r[density]), 1.f, 100.f);
-    area.cover = bound ? bool(r[aiCover]) : flag(cfg, {"cover", "aiCover", "ai_cover"}, r[aiCover]);
-    area.tint = std::clamp(bound ? int(std::lround(r[tint])) : int(std::lround(number(cfg, {"tint"}, r[tint]))), 0, 3);
-    area.particle = text(cfg, {"particle"});
-    if (!item.def.smokeParticle.empty()) area.particle = item.def.smokeParticle;
-    if (areas.size() < 512) areas.push_back(std::move(area));
+    float duration = std::clamp(bound ? r[smokeLife] : number(cfg, {"duration", "life"}, r[smokeLife]), .1f, 60.f);
+    (void)now;
+    bt::smoke::trigger(level, dim, pos, item, static_cast<std::uint32_t>(std::lround(duration * 20.f)), model);
 }
 
 void burst(Level& level, Dimension& dim, Vec3 pos, std::string const& id, int count, float spread, float height) {
@@ -688,82 +647,6 @@ void statusEffect(Level& level, Dimension& dim, Vec3 pos, Payload const& item, P
     if (list.size() > 8) list.resize(8);
     targets(level, dim, pos, radius, item, [&](Actor& target) {
         for (auto const& [name, entry] : list) statusOne(target, name, entry, cfg, duration);
-    });
-}
-
-void veil(Player& p, float seconds, float red, float green, float blue) {
-    if (seconds < .05f) return;
-    auto packet = MinecraftPackets::createPacket(MinecraftPacketIds::CameraInstruction);
-    if (!packet) return;
-    auto& cam = static_cast<CameraInstructionPacket&>(*packet);
-    auto& fade = cam.mCameraInstruction.get().mFade.get().emplace();
-    auto& time = fade.mTime.get().emplace();
-    time.mFadeInTime = .05f;
-    time.mHoldTime = seconds * .45f;
-    time.mFadeOutTime = seconds * .55f;
-    auto& color = fade.mColor.get().emplace();
-    color.mRed = red;
-    color.mGreen = green;
-    color.mBlue = blue;
-    packet->sendTo(p);
-}
-float flashPower(Player& p, Vec3 pos, float radius, bool distance, bool facing, float back) {
-    auto delta = pos - p.getEyePos();
-    float d = length(delta);
-    if (d > radius) return 0;
-    float t = distance ? 1 - d / std::max(.01f, radius) : 1.f;
-    if (facing) {
-        float b = std::clamp(back * .01f, 0.f, 1.f);
-        t *= std::lerp(b, 1.f, std::clamp((dot(p.getViewVector(1.f), delta) / std::max(.01f, d) + 1) * .5f, 0.f, 1.f));
-    }
-    return t;
-}
-void flashEffect(Level& level, Dimension& dim, Vec3 pos, Payload const& item, Part const& part) {
-    auto const* cfg = part.cfg;
-    auto& region = dim.getBlockSourceFromMainChunkSource();
-    bool bound = item.def.kind == Flash;
-    float radius = bound ? item.rules[flashRadius] : number(cfg, {"radius"}, item.rules[flashRadius]);
-    float blind = bound ? item.rules[rule::blind] : number(cfg, {"duration", "blind"}, item.rules[rule::blind]);
-    bool walls = bound ? bool(item.rules[rule::walls]) : flag(cfg, {"walls"}, item.rules[rule::walls]);
-    bool facing = bound ? bool(item.rules[rule::facing]) : flag(cfg, {"facing"}, item.rules[rule::facing]);
-    bool distance = bound ? bool(item.rules[rule::distance]) : flag(cfg, {"distance"}, item.rules[rule::distance]);
-    float back = bound ? item.rules[rule::back] : number(cfg, {"back"}, item.rules[rule::back]);
-    level.forEachPlayer([&](Player& p) {
-        if (dim.getDimensionId() != p.getDimensionId() || !eligible(p, level.getPlayer(item.owner), item)) return true;
-        if (walls && blocked(region, pos, p.getEyePos())) return true;
-        float power = flashPower(p, pos, radius, distance, facing, back);
-        veil(p, blind * power, 1, 1, 1);
-        if (item.debug && item.rules[numbers])
-            ll::mod::NativeMod::current()->getLogger().info("BT test flash blind={}", blind * power);
-        return true;
-    });
-}
-void tinnitusEffect(Level& level, Dimension& dim, Vec3 pos, Payload const& item, Part const& part, Tick now) {
-    auto const* cfg = part.cfg;
-    auto& region = dim.getBlockSourceFromMainChunkSource();
-    bool bound = item.def.kind == Flash;
-    float radius = bound ? item.rules[flashRadius] : number(cfg, {"radius"}, item.rules[flashRadius]);
-    float ringing = bound ? item.rules[rule::ringing] : number(cfg, {"duration", "seconds"}, item.rules[rule::ringing]);
-    float volume = number(cfg, {"gain", "volume"}, .38f);
-    bool walls = bound ? bool(item.rules[rule::walls]) : flag(cfg, {"walls"}, item.rules[rule::walls]);
-    bool facing = bound ? bool(item.rules[rule::facing]) : flag(cfg, {"facing"}, item.rules[rule::facing]);
-    bool distance = bound ? bool(item.rules[rule::distance]) : flag(cfg, {"distance"}, item.rules[rule::distance]);
-    float back = bound ? item.rules[rule::back] : number(cfg, {"back"}, item.rules[rule::back]);
-    auto eventName = text(cfg, {"event", "sound", "id", "name"});
-    if (eventName.empty()) eventName = foley::event(item.def, Cue::Ring);
-    level.forEachPlayer([&](Player& p) {
-        if (dim.getDimensionId() != p.getDimensionId() || !eligible(p, level.getPlayer(item.owner), item)) return true;
-        if (walls && blocked(region, pos, p.getEyePos())) return true;
-        float power = flashPower(p, pos, radius, distance, facing, back);
-        float seconds = ringing * power;
-        if (seconds < .1f) return true;
-        auto& ring = ringingUntil[p.getOrCreateUniqueID()];
-        if (ring.until < now) ring.name = eventName.empty() ? "bedrock_throw.ring" : eventName;
-        ring.until = std::max(ring.until, now + Tick(std::lround(seconds * 20)));
-        foley::send(p, p.getEyePos(), Cue::Ring, volume * power, 1, eventName);
-        if (item.debug && item.rules[numbers])
-            ll::mod::NativeMod::current()->getLogger().info("BT test flash ringing={}", seconds);
-        return true;
     });
 }
 
@@ -1024,6 +907,7 @@ void trigger(Level& level, Dimension& dim, Payload const& item, Vec3 const& pos,
              int face) {
     auto& r = item.rules;
     int id = int(dim.getDimensionId());
+    bt::smoke::bind(level, dim);
     if (item.debug && r[rule::range]) {
         float rad = r[radius];
         if (component(item, "flash", defaultFlash(item.def.kind)).enabled) rad = r[flashRadius];
@@ -1040,12 +924,15 @@ void trigger(Level& level, Dimension& dim, Payload const& item, Vec3 const& pos,
         explosionEffect(level, dim, pos, item, part, model);
     if (auto part = component(item, "knockback", defaultKnockback(item.def.kind)); part.enabled)
         knockbackEffect(level, dim, pos, item, part);
+    if (item.def.kind == Frag && r[rule::dispelRadius] > 0 && r[rule::dispelStrength] > 0)
+        bt::smoke::disperse(level, dim, pos, item);
     if (auto part = component(item, "smoke", defaultSmoke(item.def.kind)); part.enabled)
         smokeEffect(level, dim, pos, item, part, now, model);
-    if (auto part = component(item, "flash", defaultFlash(item.def.kind)); part.enabled)
-        flashEffect(level, dim, pos, item, part);
-    if (auto part = component(item, "tinnitus", defaultTinnitus(item.def.kind)); part.enabled)
-        tinnitusEffect(level, dim, pos, item, part, now);
+    bool const hasFlash = item.def.kind == Flash ||
+                          component(item, "flash", defaultFlash(item.def.kind)).enabled ||
+                          component(item, "tinnitus", defaultTinnitus(item.def.kind)).enabled ||
+                          component(item, "concuss", item.def.kind == Flash).enabled;
+    if (hasFlash) bt::flash::trigger(level, dim, item, pos, model, now, face);
     if (auto part = component(item, "status_effect", false); part.enabled)
         statusEffect(level, dim, pos, item, part);
     if (auto part = component(item, "fire_area", defaultFireArea(item.def.kind)); part.enabled)
@@ -1056,27 +943,14 @@ void trigger(Level& level, Dimension& dim, Payload const& item, Vec3 const& pos,
         playSound(level, dim, pos, item, part);
 }
 
-void moveSmoke(ActorUniqueID model, Vec3 const& pos) {
-    if (model.rawID && std::isfinite(pos.x) && std::isfinite(pos.y) && std::isfinite(pos.z))
-        smokePositions.insert_or_assign(model, pos);
-}
+void moveSmoke(ActorUniqueID model, Vec3 const& pos) { bt::smoke::moveCarrier(model, pos); }
 
 void tick(Level& level, Tick now) {
-    std::erase_if(ringingUntil, [&](auto const& entry) {
-        if (now < entry.second.until) return false;
-        if (auto* p = level.getPlayer(entry.first)) {
-            auto stop = MinecraftPackets::createPacket(MinecraftPacketIds::StopSound);
-            if (stop) {
-                auto& s = static_cast<StopSoundPacket&>(*stop);
-                s.mName = entry.second.name.empty() ? "bedrock_throw.ring" : entry.second.name;
-                s.mStopAll = false;
-                s.mStopMusicLegacy = false;
-                s.sendTo(*p);
-            }
-        }
-        return true;
-    });
-    std::vector<Cloud> visible;
+    bt::smoke::tick(level, static_cast<std::uint64_t>(now));
+    bt::flash::tick(level, now);
+    bt::perception::configure(panel::current());
+    bt::perception::tick(level, static_cast<std::uint64_t>(now));
+
     for (auto& area : areas) {
         if (now >= area.end) {
             if (area.fire) {
@@ -1085,11 +959,6 @@ void tick(Level& level, Tick now) {
                 syncFire(level, area, now - area.start, false, true);
             }
             continue;
-        }
-        if (area.source) {
-            auto it = smokePositions.find(*area.source);
-            if (it != smokePositions.end()) area.center = it->second;
-            else area.source.reset(); // Lost the carrier. Finish the plume at its last valid position.
         }
         auto dim = level.getDimension(DimensionType(area.dim)).lock();
         if (!dim || !dim->getBlockSourceFromMainChunkSource().hasChunksAt(block(area.center), 2, false)) {
@@ -1101,50 +970,6 @@ void tick(Level& level, Tick now) {
         if (area.fire) {
             burn(level, *dim, area, age);
             if (area.cells.empty()) area.end = now;
-            continue;
-        }
-        float duration = float(area.end - area.start) / 20.f;
-        float elapsed = float(age) / 20.f;
-        float remaining = duration - elapsed;
-        float scale = remaining <= 0 ? 0.f
-                                     : std::min({1.f, area.grow > 0 ? elapsed / area.grow : 1.f,
-                                                 area.fade > 0 ? remaining / area.fade : 1.f});
-        float rad = scale * area.radius;
-        if (area.hiss && age >= 10 && (age - 10) % 29 == 0 && area.end - now > 4)
-            foley::emit(level, area.dim, area.center, Cue::Hiss, .5f * std::min(1.f, float(area.end - now) / 32), 1,
-                        foley::event(area.item.def, Cue::Hiss));
-        if (area.cover) {
-            visible.push_back({area.center, rad, area.dim});
-            std::erase_if(area.trail, [&](auto const& old) { return now - old.at >= 34; });
-            for (auto const& old : area.trail) {
-                float fraction = 1.f - float(now - old.at) / 34.f;
-                float footprint = std::min(rad, old.radius * fraction);
-                auto delta = old.pos - area.center;
-                if (footprint > .1f && dot(delta, delta) > .0625f)
-                    visible.push_back({old.pos, footprint, area.dim});
-            }
-            if (area.source && age % 6 == 0 && rad >= .1f) {
-                if (!area.trail.empty() && length(area.trail.back().pos - area.center) < .25f)
-                    area.trail.pop_back();
-                area.trail.push_back({area.center, now, rad});
-            }
-        }
-        if (area.source && area.nozzle && age % 3 == 0 && remaining > .2f) {
-            static constexpr std::array jets{"bedrock_throw:vent_white", "bedrock_throw:vent_red",
-                                              "bedrock_throw:vent_green", "bedrock_throw:vent_purple"};
-            // A pack's custom smoke takes priority over a mismatched white nozzle.
-            if (area.particle.empty() || age % 6 == 0)
-                level.spawnParticleEffect(area.particle.empty() ? jets[area.tint] : area.particle,
-                                          area.center + Vec3{0, .24f, 0}, &*dim);
-        }
-        if (age % 6 || rad < .1f) continue;
-        static constexpr std::array smoke{"bedrock_throw:smoke_white", "bedrock_throw:smoke_red",
-                                          "bedrock_throw:smoke_green", "bedrock_throw:smoke_purple"};
-        int n = std::clamp(int(rad * area.density / 35.f), 2, 28);
-        for (int i = 0; i < n; i++) {
-            float a = 2.39996f * i + age * .08f, dist = rad * std::sqrt(float(i) / n);
-            auto at = area.center + Vec3{dist * std::cos(a), .1f + rad * .25f * float(i % 4), dist * std::sin(a)};
-            level.spawnParticleEffect(area.particle.empty() ? smoke[area.tint] : area.particle, at, &*dim);
         }
     }
     for (auto it = embers.begin(); it != embers.end();) {
@@ -1170,32 +995,21 @@ void tick(Level& level, Tick now) {
         }
         ++it;
     }
-    smokePositions.clear();
     std::erase_if(areas, [&](Area const& a) { return a.end <= now; });
-    std::lock_guard guard(smokeLock);
-    clouds.swap(visible);
 }
 void clear() {
-    ringingUntil.clear();
+    bt::perception::clear();
+    bt::flash::clear();
+    bt::smoke::clear();
     embers.clear();
     areas.clear();
-    smokePositions.clear();
-    std::lock_guard guard(smokeLock);
-    clouds.clear();
 }
 size_t size() {
     // Follow-mode smoke already owns one live Flight in the world limit.
-    return std::count_if(areas.begin(), areas.end(), [](Area const& a) { return !a.source; });
+    return bt::smoke::size() + std::count_if(areas.begin(), areas.end(), [](Area const& a) { return a.fire; });
 }
 extern "C" __declspec(dllexport) bool BT_SmokeOccludes(int dim, float ax, float ay, float az, float bx, float by,
                                                        float bz) {
-    Vec3 a{ax, ay, az}, line = Vec3{bx, by, bz} - a;
-    std::lock_guard guard(smokeLock);
-    for (auto& c : clouds)
-        if (c.dim == dim && c.radius > 0) {
-            float t = std::clamp(dot(c.center - a, line) / std::max(.00001f, dot(line, line)), 0.f, 1.f);
-            if (length(a + line * t - c.center) <= c.radius) return true;
-        }
-    return false;
+    return bt::smoke::occludes(dim, Vec3{ax, ay, az}, Vec3{bx, by, bz}, 1.f);
 }
 } // namespace bt::effects

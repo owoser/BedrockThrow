@@ -1,0 +1,1080 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#pragma once
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <compare>
+#include <cstddef>
+#include <cstdint>
+#include <deque>
+#include <limits>
+#include <span>
+#include <type_traits>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
+#include <vector>
+
+namespace bt::smoke {
+using Tick = std::uint32_t;
+inline constexpr Tick TicksPerSecond = 20;
+inline constexpr std::uint16_t DefaultMaxCells = 4096;
+inline constexpr std::uint16_t DefaultMaxVolumes = 8;
+inline constexpr std::uint16_t MaxActiveVolumes = 32;
+inline constexpr std::uint16_t SnapshotChunkCells = 512;
+inline constexpr std::uint16_t DeltaPatchCells = 64;
+inline constexpr float MaxWorldHorizontal = 30000000.f;
+inline constexpr float MaxWorldVertical = 4096.f;
+inline constexpr std::uint32_t InvalidIndex = std::numeric_limits<std::uint32_t>::max();
+
+struct Vec3f {
+    float x = 0, y = 0, z = 0;
+    friend constexpr Vec3f operator+(Vec3f a, Vec3f b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
+    friend constexpr Vec3f operator-(Vec3f a, Vec3f b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
+    friend constexpr Vec3f operator*(Vec3f a, float s) { return {a.x * s, a.y * s, a.z * s}; }
+    friend constexpr bool operator==(Vec3f, Vec3f) = default;
+};
+
+inline bool finite(Vec3f v) noexcept {
+    return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+}
+inline float dot(Vec3f a, Vec3f b) noexcept { return a.x * b.x + a.y * b.y + a.z * b.z; }
+inline float length(Vec3f v) noexcept { return std::sqrt(dot(v, v)); }
+inline bool inWorld(Vec3f v) noexcept {
+    return finite(v) && std::abs(v.x) <= MaxWorldHorizontal && std::abs(v.z) <= MaxWorldHorizontal &&
+           std::abs(v.y) <= MaxWorldVertical;
+}
+
+struct Voxel {
+    std::int32_t x = 0, y = 0, z = 0;
+    constexpr auto operator<=>(Voxel const&) const = default;
+    friend constexpr Voxel operator+(Voxel a, Voxel b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
+};
+
+struct VoxelHash {
+    std::size_t operator()(Voxel const& v) const noexcept {
+        std::uint64_t h = static_cast<std::uint32_t>(v.x);
+        h = h * 0x9e3779b185ebca87ull ^ static_cast<std::uint32_t>(v.y);
+        h = h * 0xc2b2ae3d27d4eb4full ^ static_cast<std::uint32_t>(v.z);
+        return static_cast<std::size_t>(h ^ (h >> 29));
+    }
+};
+
+struct Aabb {
+    Voxel min{}, max{};
+    constexpr bool valid() const { return min.x <= max.x && min.y <= max.y && min.z <= max.z; }
+};
+
+enum class Mode : std::uint8_t { Fixed = 0, Follow = 1 };
+enum CellFlags : std::uint8_t { Detached = 1, Deleted = 128 };
+
+struct Config {
+    float cellSize = .5f;
+    float radius = 6.f;
+    float height = 3.5f;
+    float densityScale = 1.f;
+    std::uint16_t maxCells = DefaultMaxCells;
+    std::uint16_t maxVolumes = DefaultMaxVolumes;
+    std::uint16_t durationTicks = 400;
+    std::uint16_t spreadTicks = 40;
+    std::uint16_t fadeTicks = 60;
+    std::uint16_t carveHoldTicks = 12;
+    std::uint16_t carveRegrowTicks = 8;
+    bool valid() const noexcept {
+        return std::isfinite(cellSize) && cellSize >= .125f && cellSize <= 2.f && std::isfinite(radius) &&
+               radius > 0 && radius <= 16.f && std::isfinite(height) && height > 0 && height <= 16.f &&
+               std::isfinite(densityScale) && densityScale > 0 && densityScale <= 1.f && maxCells > 0 && maxCells <= DefaultMaxCells && maxVolumes > 0 && maxVolumes <= MaxActiveVolumes &&
+               durationTicks > 0 && durationTicks <= 1200 && spreadTicks <= durationTicks &&
+               fadeTicks <= durationTicks && carveHoldTicks <= 1200 && carveRegrowTicks <= 1200;
+    }
+};
+
+struct Cell {
+    Voxel voxel{};
+    std::uint16_t emergeTicks = 0;
+    std::uint16_t holdTicks = 0;
+    std::uint16_t regrowRemaining = 0;
+    std::uint16_t regrowTotal = 0;
+    std::uint8_t density = 0;
+    std::uint8_t flags = 0;
+    std::uint8_t regrowStart = 0;
+    std::uint8_t regrowTarget = 0;
+
+    bool deleted() const noexcept { return (flags & Deleted) != 0; }
+    bool detached() const noexcept { return (flags & Detached) != 0; }
+};
+static_assert(sizeof(Cell) == 24);
+static_assert(std::is_standard_layout_v<Cell> && std::is_trivially_copyable_v<Cell>);
+
+inline std::int32_t toCell(float world, float cellSize) noexcept {
+    double const v = std::floor(static_cast<double>(world) / static_cast<double>(cellSize));
+    if (v <= static_cast<double>(std::numeric_limits<std::int32_t>::min()))
+        return std::numeric_limits<std::int32_t>::min();
+    if (v >= static_cast<double>(std::numeric_limits<std::int32_t>::max()))
+        return std::numeric_limits<std::int32_t>::max();
+    return static_cast<std::int32_t>(v);
+}
+
+inline Voxel toVoxel(Vec3f world, float cellSize) noexcept {
+    return {toCell(world.x, cellSize), toCell(world.y, cellSize), toCell(world.z, cellSize)};
+}
+
+inline Vec3f cellCenter(Voxel v, float cellSize) noexcept {
+    return {(static_cast<float>(v.x) + .5f) * cellSize, (static_cast<float>(v.y) + .5f) * cellSize,
+            (static_cast<float>(v.z) + .5f) * cellSize};
+}
+
+inline bool cellInWorld(Voxel v, float cellSize) noexcept { return inWorld(cellCenter(v, cellSize)); }
+
+inline bool validCellRecord(Cell const& c, Config const& cfg) noexcept {
+    bool const knownFlags = (c.flags & ~(Detached | Deleted)) == 0;
+    if (!knownFlags || c.emergeTicks > cfg.spreadTicks || c.regrowRemaining > c.regrowTotal ||
+        c.holdTicks > 1200 || c.regrowTotal > 1200 || !cellInWorld(c.voxel, cfg.cellSize))
+        return false;
+    if (c.deleted()) return c.density == 0 && c.emergeTicks == 0 && c.holdTicks == 0 && c.regrowRemaining == 0 &&
+                               c.regrowTotal == 0 && c.regrowStart == 0 && c.regrowTarget == 0 && c.flags == Deleted;
+    return true;
+}
+
+struct Volume {
+    std::uint32_t id = 0, session = 0, revision = 0;
+    std::int32_t dimension = 0;
+    Mode mode = Mode::Fixed;
+    Vec3f source{};
+    std::uint64_t sourceEntity = 0;
+    Tick age = 0;
+    Config config{};
+    std::uint8_t tint = 0;
+    std::uint16_t occlusionMilli = 1000;
+    bool hideNames = true;
+    std::vector<Cell> cells;
+    std::unordered_map<Voxel, std::uint32_t, VoxelHash> index;
+    std::vector<std::uint32_t> slots;
+    std::uint32_t slotUsed = 0;
+    mutable Aabb cachedBounds{};
+    mutable bool boundsDirty = true;
+
+    bool active() const noexcept {
+        return id && revision && !cells.empty() && age < config.durationTicks && config.valid();
+    }
+    std::uint32_t findIndex(Voxel v) const noexcept;
+    bool has(Voxel v) const noexcept { return findIndex(v) != InvalidIndex; }
+    Cell const* findCell(Voxel v) const noexcept {
+        auto i = findIndex(v);
+        return i == InvalidIndex ? nullptr : &cells[i];
+    }
+};
+
+struct Change {
+    std::int32_t dimension = 0;
+    std::uint32_t volumeId = 0, revision = 0;
+    Tick age = 0;
+    Mode mode = Mode::Fixed;
+    Vec3f source{};
+    std::uint64_t sourceEntity = 0;
+    bool sourceChanged = false;
+    bool removedVolume = false;
+    std::vector<Cell> patches;
+};
+
+inline std::uint8_t effectiveDensity(Volume const& v, Cell const& c) noexcept {
+    if (c.deleted() || v.age >= v.config.durationTicks || c.emergeTicks || c.holdTicks) return 0;
+    double d = static_cast<double>(c.density);
+    if (v.config.fadeTicks) {
+        std::uint32_t const left = v.config.durationTicks > v.age ? v.config.durationTicks - v.age : 0;
+        if (left < v.config.fadeTicks) d *= static_cast<double>(left) / v.config.fadeTicks;
+    }
+    if (d <= 0.0) return 0;
+    if (d >= 255.0) return 255;
+    return static_cast<std::uint8_t>(d + .5);
+}
+
+inline std::uint8_t densityAt(Volume const& v, Voxel voxel) noexcept {
+    auto* c = v.findCell(voxel);
+    return c ? effectiveDensity(v, *c) : 0;
+}
+inline std::uint8_t densityAt(Volume const& v, Vec3f world) noexcept {
+    return v.config.valid() ? densityAt(v, toVoxel(world, v.config.cellSize)) : 0;
+}
+inline Tick remaining(Volume const& v) noexcept {
+    return v.age >= v.config.durationTicks ? 0 : v.config.durationTicks - v.age;
+}
+inline Aabb bounds(Volume const& v) noexcept {
+    if (!v.boundsDirty) return v.cachedBounds;
+    if (v.cells.empty()) {
+        Voxel p = v.config.valid() ? toVoxel(v.source, v.config.cellSize) : Voxel{};
+        v.cachedBounds = {p, p};
+    } else {
+        Aabb b{v.cells.front().voxel, v.cells.front().voxel};
+        for (auto const& c : v.cells) {
+            b.min.x = std::min(b.min.x, c.voxel.x);
+            b.min.y = std::min(b.min.y, c.voxel.y);
+            b.min.z = std::min(b.min.z, c.voxel.z);
+            b.max.x = std::max(b.max.x, c.voxel.x);
+            b.max.y = std::max(b.max.y, c.voxel.y);
+            b.max.z = std::max(b.max.z, c.voxel.z);
+        }
+        v.cachedBounds = b;
+    }
+    v.boundsDirty = false;
+    return v.cachedBounds;
+}
+inline std::size_t voxelHash(Voxel const& v) noexcept { return VoxelHash{}(v); }
+
+inline void resetSlots(Volume& v) {
+    std::size_t cap = 16;
+    std::size_t const wanted = std::size_t(std::max<std::uint16_t>(v.config.maxCells, 16)) * 2;
+    while (cap < wanted) cap <<= 1;
+    v.slots.assign(cap, 0);
+    v.slotUsed = 0;
+}
+
+inline std::uint32_t slotFind(Volume const& v, Voxel key) noexcept {
+    if (v.slots.empty()) return InvalidIndex;
+    std::size_t const mask = v.slots.size() - 1;
+    std::size_t i = voxelHash(key) & mask;
+    for (std::size_t n = 0; n < v.slots.size(); ++n) {
+        std::uint32_t const value = v.slots[i];
+        if (!value) return InvalidIndex;
+        if (value != std::numeric_limits<std::uint32_t>::max() && v.cells[value - 1].voxel == key)
+            return value - 1;
+        i = (i + 1) & mask;
+    }
+    return InvalidIndex;
+}
+
+inline void slotInsertValue(Volume& v, std::uint32_t index) noexcept {
+    std::size_t const mask = v.slots.size() - 1;
+    std::uint32_t const value = index + 1;
+    std::size_t i = voxelHash(v.cells[index].voxel) & mask;
+    std::size_t firstTomb = std::numeric_limits<std::size_t>::max();
+    for (std::size_t n = 0; n < v.slots.size(); ++n) {
+        if (!v.slots[i]) {
+            if (firstTomb != std::numeric_limits<std::size_t>::max()) i = firstTomb;
+            v.slots[i] = value;
+            ++v.slotUsed;
+            return;
+        }
+        if (v.slots[i] == std::numeric_limits<std::uint32_t>::max()) {
+            if (firstTomb == std::numeric_limits<std::size_t>::max()) firstTomb = i;
+        } else if (v.cells[v.slots[i] - 1].voxel == v.cells[index].voxel) {
+            v.slots[i] = value;
+            return;
+        }
+        i = (i + 1) & mask;
+    }
+    if (firstTomb != std::numeric_limits<std::size_t>::max()) v.slots[firstTomb] = value;
+}
+
+inline void rehashSlots(Volume& v) {
+    resetSlots(v);
+    for (std::uint32_t i = 0; i < static_cast<std::uint32_t>(v.cells.size()); ++i) slotInsertValue(v, i);
+}
+
+inline void slotInsert(Volume& v, std::uint32_t index) noexcept {
+    if (v.slots.empty()) resetSlots(v);
+    else if ((static_cast<std::size_t>(v.slotUsed) + 1) * 4 >= v.slots.size() * 3) rehashSlots(v);
+    slotInsertValue(v, index);
+}
+
+inline void slotErase(Volume& v, Voxel key) noexcept {
+    if (v.slots.empty()) return;
+    std::size_t const mask = v.slots.size() - 1;
+    std::size_t i = voxelHash(key) & mask;
+    for (std::size_t n = 0; n < v.slots.size(); ++n) {
+        if (!v.slots[i]) return;
+        if (v.slots[i] != std::numeric_limits<std::uint32_t>::max() && v.cells[v.slots[i] - 1].voxel == key) {
+            v.slots[i] = std::numeric_limits<std::uint32_t>::max();
+            return;
+        }
+        i = (i + 1) & mask;
+    }
+}
+
+inline std::uint32_t Volume::findIndex(Voxel v) const noexcept {
+    return slotFind(*this, v);
+}
+
+inline void rebuildIndex(Volume& v) {
+    v.index.clear();
+    v.index.reserve(v.cells.size());
+    std::vector<Cell> unique;
+    unique.reserve(v.cells.size());
+    for (auto c : v.cells) {
+        if (c.deleted() || v.index.contains(c.voxel)) continue;
+        auto i = static_cast<std::uint32_t>(unique.size());
+        v.index.emplace(c.voxel, i);
+        unique.push_back(c);
+    }
+    v.cells.swap(unique);
+    rehashSlots(v);
+    v.boundsDirty = true;
+}
+
+inline void recordPatch(std::vector<Cell>* patches, Cell const& c) {
+    if (patches) patches->push_back(c);
+}
+
+inline void eraseAt(Volume& v, std::uint32_t i, std::vector<Cell>* patches) {
+    if (i >= v.cells.size()) return;
+    Cell removed = v.cells[i];
+    removed.flags |= Deleted;
+    removed.density = 0;
+    removed.emergeTicks = removed.holdTicks = removed.regrowRemaining = removed.regrowTotal = 0;
+    removed.regrowStart = 0;
+    removed.regrowTarget = 0;
+    recordPatch(patches, removed);
+    Voxel const removedVoxel = v.cells[i].voxel;
+    v.index.erase(removedVoxel);
+    slotErase(v, removedVoxel);
+    auto last = static_cast<std::uint32_t>(v.cells.size() - 1);
+    if (i != last) {
+        Voxel const movedVoxel = v.cells[last].voxel;
+        slotErase(v, movedVoxel);
+        v.cells[i] = v.cells[last];
+        v.index[movedVoxel] = i;
+        slotInsert(v, i);
+    }
+    v.cells.pop_back();
+    v.boundsDirty = true;
+}
+
+inline std::uint32_t insertOrUpdate(Volume& v, Cell const& c) {
+    auto it = v.index.find(c.voxel);
+    if (it != v.index.end()) {
+        v.cells[it->second] = c;
+        return it->second;
+    }
+    if (v.cells.size() >= v.config.maxCells) return InvalidIndex;
+    auto i = static_cast<std::uint32_t>(v.cells.size());
+    v.cells.push_back(c);
+    v.index.emplace(c.voxel, i);
+    slotInsert(v, i);
+    v.boundsDirty = true;
+    return i;
+}
+
+inline std::uint8_t targetDensity(Config const& cfg) noexcept {
+    return static_cast<std::uint8_t>(std::clamp<long>(std::lround(255.f * cfg.densityScale), 1L, 255L));
+}
+
+inline bool insideDomain(Config const& cfg, Vec3f source, Voxel p) noexcept {
+    Voxel origin = toVoxel(source, cfg.cellSize);
+    int const vertical = std::max(1, static_cast<int>(std::ceil(cfg.height / cfg.cellSize)));
+    int const low = -(vertical / 2);
+    int const high = low + vertical - 1;
+    int const dy = p.y - origin.y;
+    if (dy < low || dy > high) return false;
+    Vec3f c = cellCenter(p, cfg.cellSize);
+    float const dx = c.x - source.x, dz = c.z - source.z;
+    return dx * dx + dz * dz <= cfg.radius * cfg.radius + 1.e-4f;
+}
+
+inline bool adjacentToSmoke(Volume const& v, Voxel p) noexcept {
+    static constexpr std::array offsets{Voxel{0, -1, 0}, Voxel{-1, 0, 0}, Voxel{1, 0, 0},
+                                       Voxel{0, 0, -1}, Voxel{0, 0, 1}, Voxel{0, 1, 0}};
+    for (auto o : offsets) {
+        auto* c = v.findCell(p + o);
+        if (c && !c->deleted() && effectiveDensity(v, *c) > 0) return true;
+    }
+    return false;
+}
+
+template <class Blocked>
+bool spawn(Volume& v, std::uint32_t id, std::int32_t dimension, Vec3f source, Mode mode, Config const& cfg,
+           Blocked&& blocked, std::uint64_t sourceEntity = 0) {
+    if (!id || !cfg.valid() || !inWorld(source) || (mode != Mode::Fixed && mode != Mode::Follow)) return false;
+    v = {};
+    v.id = id;
+    v.revision = 1;
+    v.dimension = dimension;
+    v.mode = mode;
+    v.source = source;
+    v.sourceEntity = sourceEntity;
+    v.config = cfg;
+    Voxel origin = toVoxel(source, cfg.cellSize);
+    if (blocked(origin)) return false;
+
+    struct Node { Voxel p; std::uint16_t depth; };
+    std::deque<Node> queue;
+    auto delay = [&](std::uint16_t depth) {
+        std::uint32_t const maxDepth = static_cast<std::uint32_t>(std::ceil(cfg.radius / cfg.cellSize)) +
+                                       static_cast<std::uint32_t>(std::ceil(cfg.height / cfg.cellSize)) + 1u;
+        return static_cast<std::uint16_t>(std::min<std::uint32_t>(
+            cfg.spreadTicks, static_cast<std::uint32_t>(depth) * cfg.spreadTicks / std::max(1u, maxDepth)));
+    };
+    std::uint8_t const fill = targetDensity(cfg);
+    Cell originCell{};
+    originCell.voxel = origin;
+    originCell.density = fill;
+    originCell.regrowTarget = fill;
+    insertOrUpdate(v, originCell);
+    queue.push_back({origin, 0});
+    static constexpr std::array steps{Voxel{0, -1, 0}, Voxel{-1, 0, 0}, Voxel{1, 0, 0},
+                                      Voxel{0, 0, -1}, Voxel{0, 0, 1}, Voxel{0, 1, 0}};
+    while (!queue.empty() && v.cells.size() < cfg.maxCells) {
+        Node cur = queue.front();
+        queue.pop_front();
+        for (auto s : steps) {
+            if (v.cells.size() >= cfg.maxCells) break;
+            Voxel n = cur.p + s;
+            if (!insideDomain(cfg, source, n) || v.has(n) || blocked(n)) continue;
+            Cell c{};
+            c.voxel = n;
+            c.density = fill;
+            c.regrowTarget = fill;
+            c.emergeTicks = delay(static_cast<std::uint16_t>(std::min<std::uint32_t>(cur.depth + 1u, 65535u)));
+            insertOrUpdate(v, c);
+            queue.push_back({n, static_cast<std::uint16_t>(std::min<std::uint32_t>(cur.depth + 1u, 65535u))});
+        }
+    }
+    v.index.reserve(v.cells.size());
+    return !v.cells.empty();
+}
+
+template <class Blocked>
+bool moveSource(Volume& v, Vec3f source, Blocked&& blocked, std::uint64_t sourceEntity = 0,
+                std::vector<Cell>* patches = nullptr) {
+    if (v.mode != Mode::Follow || !v.config.valid() || !inWorld(source)) return false;
+    bool changed = source != v.source || sourceEntity != v.sourceEntity;
+    v.source = source;
+    v.sourceEntity = sourceEntity;
+    for (std::uint32_t i = 0; i < v.cells.size();) {
+        Cell& c = v.cells[i];
+        if (!insideDomain(v.config, source, c.voxel) && !c.detached()) {
+            if (!v.config.fadeTicks) {
+                eraseAt(v, i, patches);
+                changed = true;
+                continue;
+            }
+            c.flags |= Detached;
+            c.regrowRemaining = v.config.fadeTicks;
+            c.regrowTotal = v.config.fadeTicks;
+            recordPatch(patches, c);
+            changed = true;
+        }
+        ++i;
+    }
+    Voxel origin = toVoxel(source, v.config.cellSize);
+    if (blocked(origin)) return changed;
+    std::deque<Voxel> queue;
+    static constexpr std::array steps{Voxel{0, -1, 0}, Voxel{-1, 0, 0}, Voxel{1, 0, 0},
+                                      Voxel{0, 0, -1}, Voxel{0, 0, 1}, Voxel{0, 1, 0}};
+    auto add = [&](Voxel p, std::uint16_t emerge) {
+        if (v.cells.size() >= v.config.maxCells || v.has(p) || !insideDomain(v.config, source, p) ||
+            blocked(p))
+            return false;
+        Cell c{};
+        c.voxel = p;
+        c.density = targetDensity(v.config);
+        c.regrowTarget = c.density;
+        c.emergeTicks = emerge;
+        insertOrUpdate(v, c);
+        recordPatch(patches, c);
+        changed = true;
+        queue.push_back(p);
+        return true;
+    };
+    std::uint16_t const emerge = static_cast<std::uint16_t>(std::max<std::uint32_t>(1u, v.config.spreadTicks / 4u));
+    add(origin, emerge);
+    while (!queue.empty() && v.cells.size() < v.config.maxCells) {
+        Voxel cur = queue.front();
+        queue.pop_front();
+        for (auto s : steps) add(cur + s, emerge);
+    }
+    return changed;
+}
+
+template <class Blocked>
+std::size_t updateTerrain(Volume& v, std::span<Voxel const> changed, Blocked&& blocked,
+                          std::vector<Cell>* patches = nullptr) {
+    if (!v.config.valid()) return 0;
+    std::size_t count = 0;
+    std::unordered_set<Voxel, VoxelHash> unique;
+    unique.reserve(changed.size() * 2 + 1);
+    std::deque<Voxel> queue;
+    for (auto p : changed) {
+        if (!unique.insert(p).second) continue;
+        auto idx = v.findIndex(p);
+        if (blocked(p)) {
+            if (idx != InvalidIndex) {
+                eraseAt(v, idx, patches);
+                ++count;
+            }
+            continue;
+        }
+        if (!v.has(p) && insideDomain(v.config, v.source, p) && adjacentToSmoke(v, p))
+            queue.push_back(p);
+    }
+    std::uint16_t const emerge = static_cast<std::uint16_t>(std::max<std::uint32_t>(1u, v.config.spreadTicks / 4u));
+    static constexpr std::array steps{Voxel{0, -1, 0}, Voxel{-1, 0, 0}, Voxel{1, 0, 0},
+                                      Voxel{0, 0, -1}, Voxel{0, 0, 1}, Voxel{0, 1, 0}};
+    while (!queue.empty() && v.cells.size() < v.config.maxCells) {
+        Voxel p = queue.front();
+        queue.pop_front();
+        if (v.has(p) || !insideDomain(v.config, v.source, p) || blocked(p)) continue;
+        Cell c{};
+        c.voxel = p;
+        c.density = targetDensity(v.config);
+        c.regrowTarget = c.density;
+        c.emergeTicks = emerge;
+        insertOrUpdate(v, c);
+        recordPatch(patches, c);
+        ++count;
+        for (auto s : steps) {
+            Voxel n = p + s;
+            if (!v.has(n) && insideDomain(v.config, v.source, n) && !blocked(n)) queue.push_back(n);
+        }
+    }
+    return count;
+}
+inline void step(Volume& v, Tick ticks = 1) {
+    if (!v.active() || !ticks) return;
+    Tick const limit = v.config.durationTicks > v.age ? std::min(ticks, v.config.durationTicks - v.age) : 0;
+    for (Tick t = 0; t < limit; ++t) {
+        ++v.age;
+        for (std::uint32_t i = 0; i < v.cells.size();) {
+            Cell& c = v.cells[i];
+            if (c.emergeTicks) {
+                --c.emergeTicks;
+                ++i;
+                continue;
+            }
+            if (c.detached()) {
+                std::uint16_t const old = c.regrowRemaining;
+                if (!old) {
+                    eraseAt(v, i, nullptr);
+                    continue;
+                }
+                std::uint16_t const next = static_cast<std::uint16_t>(old - 1);
+                c.density = static_cast<std::uint8_t>((static_cast<std::uint32_t>(c.density) * next) / old);
+                c.regrowRemaining = next;
+                if (!next) {
+                    eraseAt(v, i, nullptr);
+                    continue;
+                }
+                ++i;
+                continue;
+            }
+            if (c.holdTicks) {
+                --c.holdTicks;
+                c.density = 0;
+                if (!c.holdTicks) {
+                    if (c.regrowTotal) {
+                        c.regrowRemaining = c.regrowTotal;
+                        c.density = c.regrowStart;
+                    } else c.density = c.regrowTarget;
+                }
+                ++i;
+                continue;
+            }
+            if (c.regrowRemaining) {
+                --c.regrowRemaining;
+                if (!c.regrowRemaining) c.density = c.regrowTarget;
+                else {
+                    std::uint32_t const span = std::uint32_t(c.regrowTarget) - c.regrowStart;
+                    std::uint32_t const done = c.regrowTotal - c.regrowRemaining;
+                    c.density = static_cast<std::uint8_t>(
+                        c.regrowStart + (span * done) / std::max<std::uint16_t>(1, c.regrowTotal));
+                }
+            }
+            ++i;
+        }
+        if (v.age >= v.config.durationTicks) {
+            v.cells.clear();
+            v.index.clear();
+            v.slots.clear();
+            v.slotUsed = 0;
+            v.boundsDirty = true;
+            break;
+        }
+    }
+}
+
+inline bool carveCell(Volume& v, std::uint32_t i, std::uint16_t holdTicks, std::uint16_t regrowTicks,
+                      std::vector<Cell>* patches, std::uint8_t residualDensity = 0) {
+    if (i >= v.cells.size() || (!holdTicks && !regrowTicks)) return false;
+    if (!holdTicks) holdTicks = 1;
+    Cell& c = v.cells[i];
+    c.flags &= static_cast<std::uint8_t>(~Detached);
+    c.emergeTicks = 0;
+    c.holdTicks = holdTicks;
+    c.regrowRemaining = 0;
+    c.regrowTotal = regrowTicks;
+    c.regrowStart = regrowTicks ? residualDensity : 0;
+    if (!c.regrowTarget) c.regrowTarget = c.density;
+    c.density = residualDensity;
+    recordPatch(patches, c);
+    return true;
+}
+
+inline bool segmentAabbInterval(Vec3f a, Vec3f b, Aabb const& box, float cellSize, float& t0, float& t1) noexcept {
+    Vec3f dir = b - a;
+    float lo = 0.f, hi = 1.f;
+    auto axis = [&](float p, float d, float mn, float mx) {
+        if (std::abs(d) < 1.e-7f) return p >= mn && p <= mx;
+        float u0 = (mn - p) / d, u1 = (mx - p) / d;
+        if (u0 > u1) std::swap(u0, u1);
+        lo = std::max(lo, u0);
+        hi = std::min(hi, u1);
+        return lo <= hi;
+    };
+    float const minX = static_cast<float>(box.min.x) * cellSize;
+    float const minY = static_cast<float>(box.min.y) * cellSize;
+    float const minZ = static_cast<float>(box.min.z) * cellSize;
+    float const maxX = static_cast<float>(box.max.x + 1) * cellSize;
+    float const maxY = static_cast<float>(box.max.y + 1) * cellSize;
+    float const maxZ = static_cast<float>(box.max.z + 1) * cellSize;
+    if (!axis(a.x, dir.x, minX, maxX) || !axis(a.y, dir.y, minY, maxY) || !axis(a.z, dir.z, minZ, maxZ))
+        return false;
+    t0 = lo;
+    t1 = hi;
+    return t0 <= t1;
+}
+
+template <class Fn>
+void traceSegment(Vec3f a, Vec3f b, float cellSize, Fn&& fn) {
+    Vec3f delta = b - a;
+    double const lineLength = std::sqrt(static_cast<double>(dot(delta, delta)));
+    if (lineLength < 1.e-7) {
+        fn(toVoxel(a, cellSize), 0.f);
+        return;
+    }
+    Voxel v = toVoxel(a, cellSize);
+    std::int32_t const ex = toCell(b.x, cellSize);
+    std::int32_t const ey = toCell(b.y, cellSize);
+    std::int32_t const ez = toCell(b.z, cellSize);
+    int const sx = delta.x > 0 ? 1 : (delta.x < 0 ? -1 : 0);
+    int const sy = delta.y > 0 ? 1 : (delta.y < 0 ? -1 : 0);
+    int const sz = delta.z > 0 ? 1 : (delta.z < 0 ? -1 : 0);
+    double const inf = std::numeric_limits<double>::infinity();
+    auto first = [&](float p, float d, std::int32_t cell, int step) noexcept -> double {
+        if (!step) return inf;
+        double boundary = static_cast<double>(step > 0 ? cell + 1 : cell) * cellSize;
+        return (boundary - static_cast<double>(p)) / static_cast<double>(d);
+    };
+    double tMaxX = first(a.x, delta.x, v.x, sx);
+    double tMaxY = first(a.y, delta.y, v.y, sy);
+    double tMaxZ = first(a.z, delta.z, v.z, sz);
+    double const tDeltaX = sx ? static_cast<double>(cellSize) / std::abs(static_cast<double>(delta.x)) : inf;
+    double const tDeltaY = sy ? static_cast<double>(cellSize) / std::abs(static_cast<double>(delta.y)) : inf;
+    double const tDeltaZ = sz ? static_cast<double>(cellSize) / std::abs(static_cast<double>(delta.z)) : inf;
+    double t = 0.0;
+    unsigned guard = static_cast<unsigned>(std::abs(ex - v.x) + std::abs(ey - v.y) + std::abs(ez - v.z) + 8);
+    while (t < 1.0 && guard--) {
+        double next = std::min(1.0, std::min(tMaxX, std::min(tMaxY, tMaxZ)));
+        if (next > t) fn(v, static_cast<float>((next - t) * lineLength));
+        if (next >= 1.0) break;
+        if (tMaxX <= next + 1.e-9) {
+            v.x += sx;
+            tMaxX += tDeltaX;
+        }
+        if (tMaxY <= next + 1.e-9) {
+            v.y += sy;
+            tMaxY += tDeltaY;
+        }
+        if (tMaxZ <= next + 1.e-9) {
+            v.z += sz;
+            tMaxZ += tDeltaZ;
+        }
+        t = next;
+    }
+}
+
+inline float segmentDistanceSquared(Vec3f p, Vec3f a, Vec3f b) noexcept {
+    Vec3f ab = b - a;
+    float const denom = dot(ab, ab);
+    float t = denom > 1.e-10f ? std::clamp(dot(p - a, ab) / denom, 0.f, 1.f) : 0.f;
+    Vec3f d = p - (a + ab * t);
+    return dot(d, d);
+}
+
+inline std::size_t carveRay(Volume& v, Vec3f from, Vec3f to, float radius, std::uint16_t holdTicks,
+                            std::uint16_t regrowTicks, std::vector<Cell>* patches = nullptr) {
+    if (!v.config.valid() || v.cells.empty() || !inWorld(from) || !inWorld(to) || !std::isfinite(radius) ||
+        radius < 0)
+        return 0;
+    float t0 = 0, t1 = 1;
+    if (!segmentAabbInterval(from, to, bounds(v), v.config.cellSize, t0, t1)) return 0;
+    Vec3f a = from + (to - from) * t0;
+    Vec3f b = from + (to - from) * t1;
+    int const reach = radius > 0 ? static_cast<int>(std::ceil(radius / v.config.cellSize)) : 0;
+    std::vector<std::uint32_t> indices;
+    auto visit = [&](Voxel base, float) {
+        for (int dx = -reach; dx <= reach; ++dx)
+            for (int dy = -reach; dy <= reach; ++dy)
+                for (int dz = -reach; dz <= reach; ++dz) {
+                    Voxel p{base.x + dx, base.y + dy, base.z + dz};
+                    auto i = v.findIndex(p);
+                    if (i == InvalidIndex) continue;
+                    if (radius > 0 && segmentDistanceSquared(cellCenter(p, v.config.cellSize), from, to) > radius * radius)
+                        continue;
+                    indices.push_back(i);
+                }
+    };
+    traceSegment(a, b, v.config.cellSize, visit);
+    std::sort(indices.begin(), indices.end());
+    indices.erase(std::unique(indices.begin(), indices.end()), indices.end());
+    std::size_t changed = 0;
+    for (auto i : indices)
+        if (carveCell(v, i, holdTicks, regrowTicks, patches)) ++changed;
+    return changed;
+}
+
+inline std::size_t carveSphere(Volume& v, Vec3f center, float radius, std::uint16_t holdTicks,
+                               std::uint16_t regrowTicks, std::vector<Cell>* patches = nullptr,
+                               std::uint8_t residualDensity = 0) {
+    if (!v.config.valid() || !inWorld(center) || !std::isfinite(radius) || radius < 0) return 0;
+    float const r2 = radius * radius;
+    std::size_t changed = 0;
+    for (std::uint32_t i = 0; i < v.cells.size(); ++i) {
+        Vec3f d = cellCenter(v.cells[i].voxel, v.config.cellSize) - center;
+        if (dot(d, d) <= r2 + 1.e-5f && carveCell(v, i, holdTicks, regrowTicks, patches, residualDensity))
+            ++changed;
+    }
+    return changed;
+}
+
+inline std::size_t carveBox(Volume& v, Vec3f min, Vec3f max, std::uint16_t holdTicks,
+                            std::uint16_t regrowTicks, std::vector<Cell>* patches = nullptr,
+                            std::uint8_t residualDensity = 0) {
+    if (!v.config.valid() || !inWorld(min) || !inWorld(max)) return 0;
+    if (min.x > max.x) std::swap(min.x, max.x);
+    if (min.y > max.y) std::swap(min.y, max.y);
+    if (min.z > max.z) std::swap(min.z, max.z);
+    std::size_t changed = 0;
+    for (std::uint32_t i = 0; i < v.cells.size(); ++i) {
+        Vec3f c = cellCenter(v.cells[i].voxel, v.config.cellSize);
+        if (c.x >= min.x && c.x <= max.x && c.y >= min.y && c.y <= max.y && c.z >= min.z && c.z <= max.z &&
+            carveCell(v, i, holdTicks, regrowTicks, patches, residualDensity))
+            ++changed;
+    }
+    return changed;
+}
+inline std::uint8_t combinedDensity(std::span<Volume const* const> volumes, Vec3f point) noexcept {
+    double transmittance = 1.0;
+    for (auto* v : volumes) {
+        if (!v || !v->active()) continue;
+        std::uint8_t d = densityAt(*v, point);
+        if (d) transmittance *= 1.0 - static_cast<double>(d) / 255.0;
+    }
+    double const value = (1.0 - transmittance) * 255.0;
+    return value <= 0.0 ? 0 : value >= 255.0 ? 255 : static_cast<std::uint8_t>(value + .5);
+}
+
+inline float thickness(std::span<Volume const* const> volumes, Vec3f from, Vec3f to) noexcept {
+    if (!finite(from) || !finite(to)) return 0;
+    Vec3f delta = to - from;
+    if (dot(delta, delta) < 1.e-12f) return 0;
+    float cellSize = std::numeric_limits<float>::infinity();
+    float first = 1.f, last = 0.f;
+    bool intersects = false;
+    for (auto* v : volumes) {
+        if (!v || !v->active() || !v->config.valid()) continue;
+        float a = 0, b = 1;
+        if (!segmentAabbInterval(from, to, bounds(*v), v->config.cellSize, a, b)) continue;
+        first = std::min(first, a);
+        last = std::max(last, b);
+        cellSize = std::min(cellSize, v->config.cellSize);
+        intersects = true;
+    }
+    if (!intersects || !std::isfinite(cellSize)) return 0;
+    Vec3f a = from + delta * first;
+    Vec3f b = from + delta * last;
+    double total = 0;
+    traceSegment(a, b, cellSize, [&](Voxel voxel, float worldLength) {
+        Vec3f p = cellCenter(voxel, cellSize);
+        std::uint8_t d = combinedDensity(volumes, p);
+        total += static_cast<double>(d) / 255.0 * worldLength;
+    });
+    return static_cast<float>(total);
+}
+
+inline bool occluded(std::span<Volume const* const> volumes, Vec3f from, Vec3f to,
+                     float minThickness = 1.f) noexcept {
+    if (!finite(from) || !finite(to)) return false;
+    if (combinedDensity(volumes, from) >= 153) return true;
+    return thickness(volumes, from, to) >= minThickness;
+}
+
+class World {
+    Config defaults_{};
+    std::vector<Volume> volumes_;
+    std::vector<Change> changes_;
+    std::uint32_t nextId_ = 0;
+    Tick now_ = 0;
+
+    struct SeenKey {
+        std::int32_t dimension = 0;
+        std::uint64_t source = 0, segment = 0;
+        friend bool operator==(SeenKey const&, SeenKey const&) = default;
+    };
+    struct SeenHash {
+        std::size_t operator()(SeenKey const& k) const noexcept {
+            std::uint64_t h = static_cast<std::uint32_t>(k.dimension);
+            h = h * 0x9e3779b185ebca87ull ^ k.source;
+            h = h * 0xc2b2ae3d27d4eb4full ^ k.segment;
+            return static_cast<std::size_t>(h ^ (h >> 29));
+        }
+    };
+    std::unordered_map<SeenKey, Tick, SeenHash> seen_;
+
+    bool duplicate(std::int32_t dim, std::uint64_t source, std::uint64_t segment) {
+        if (!source && !segment) return false;
+        SeenKey key{dim, source, segment};
+        auto it = seen_.find(key);
+        if (it != seen_.end() && now_ - it->second <= 2) return true;
+        seen_[key] = now_;
+        return false;
+    }
+    Volume* findMutable(std::uint32_t id) noexcept {
+        auto it = std::find_if(volumes_.begin(), volumes_.end(), [&](auto const& v) { return v.id == id; });
+        return it == volumes_.end() ? nullptr : &*it;
+    }
+    void record(Volume const& v, std::vector<Cell> patches, bool sourceChanged = false, bool removed = false) {
+        Change c;
+        c.dimension = v.dimension;
+        c.volumeId = v.id;
+        c.revision = v.revision;
+        c.age = v.age;
+        c.mode = v.mode;
+        c.source = v.source;
+        c.sourceEntity = v.sourceEntity;
+        c.sourceChanged = sourceChanged;
+        c.removedVolume = removed;
+        c.patches = std::move(patches);
+        changes_.push_back(std::move(c));
+    }
+
+public:
+    explicit World(Config defaults = {}) : defaults_(defaults) {}
+    void reset(Config defaults = {}) {
+        defaults_ = defaults;
+        volumes_.clear();
+        changes_.clear();
+        seen_.clear();
+        nextId_ = 0;
+        now_ = 0;
+    }
+    void clear() {
+        volumes_.clear();
+        changes_.clear();
+        seen_.clear();
+        nextId_ = 0;
+        now_ = 0;
+    }
+    void clearDimension(std::int32_t dimension) {
+        std::erase_if(volumes_, [&](auto const& v) { return v.dimension == dimension; });
+        std::erase_if(changes_, [&](auto const& c) { return c.dimension == dimension; });
+    }
+    Config const& defaults() const noexcept { return defaults_; }
+
+    void step(Tick ticks = 1) {
+        now_ += ticks;
+        for (std::uint32_t i = 0; i < volumes_.size();) {
+            Volume& v = volumes_[i];
+            bt::smoke::step(v, ticks);
+            if (!v.active()) {
+                v.revision++;
+                record(v, {}, false, true);
+                auto last = static_cast<std::uint32_t>(volumes_.size() - 1);
+                if (i != last) volumes_[i] = std::move(volumes_[last]);
+                volumes_.pop_back();
+                continue;
+            }
+            ++i;
+        }
+        if (seen_.size() > 512)
+            std::erase_if(seen_, [&](auto const& e) { return now_ - e.second > 2; });
+    }
+    template <class Blocked>
+    std::uint32_t create(std::int32_t dimension, Vec3f source, Mode mode, Config const& cfg, Blocked&& blocked,
+                         std::uint64_t sourceEntity = 0) {
+        if (!cfg.valid() || !inWorld(source)) return 0;
+        std::uint32_t active = 0;
+        for (auto const& v : volumes_)
+            if (v.dimension == dimension && v.active()) ++active;
+        if (active >= cfg.maxVolumes) return 0;
+        if (++nextId_ == 0) ++nextId_;
+        Volume v;
+        if (!spawn(v, nextId_, dimension, source, mode, cfg, blocked, sourceEntity)) return 0;
+        volumes_.push_back(std::move(v));
+        return nextId_;
+    }
+
+    template <class Blocked>
+    bool moveSource(std::uint32_t volumeId, Vec3f source, Blocked&& blocked, std::uint64_t sourceEntity = 0) {
+        Volume* v = findMutable(volumeId);
+        if (!v || !inWorld(source)) return false;
+        bool const moved = source != v->source;
+        std::vector<Cell> patches;
+        if (!bt::smoke::moveSource(*v, source, blocked, sourceEntity, &patches)) return false;
+        v->revision++;
+        record(*v, std::move(patches), moved);
+        return true;
+    }
+
+    template <class Blocked>
+    std::size_t updateTerrain(std::int32_t dimension, std::span<Voxel const> changed, Blocked&& blocked) {
+        if (changed.empty()) return 0;
+        Aabb region{changed.front(), changed.front()};
+        for (auto p : changed) {
+            region.min.x = std::min(region.min.x, p.x);
+            region.min.y = std::min(region.min.y, p.y);
+            region.min.z = std::min(region.min.z, p.z);
+            region.max.x = std::max(region.max.x, p.x);
+            region.max.y = std::max(region.max.y, p.y);
+            region.max.z = std::max(region.max.z, p.z);
+        }
+        std::size_t total = 0;
+        for (std::uint32_t i = 0; i < volumes_.size(); ++i) {
+            Volume& v = volumes_[i];
+            if (v.dimension != dimension || !v.active()) continue;
+            Aabb b = bounds(v);
+            if (b.max.x < region.min.x - 1 || b.min.x > region.max.x + 1 || b.max.y < region.min.y - 1 ||
+                b.min.y > region.max.y + 1 || b.max.z < region.min.z - 1 || b.min.z > region.max.z + 1)
+                continue;
+            std::vector<Cell> patches;
+            auto n = bt::smoke::updateTerrain(v, changed, blocked, &patches);
+            if (n) {
+                v.revision++;
+                total += n;
+                record(v, std::move(patches));
+            }
+        }
+        return total;
+    }
+
+    template <class Blocked>
+    std::size_t updateTerrainVolume(std::uint32_t volumeId, std::span<Voxel const> changed, Blocked&& blocked) {
+        Volume* v = findMutable(volumeId);
+        if (!v || !v->active() || changed.empty()) return 0;
+        std::vector<Cell> patches;
+        auto n = bt::smoke::updateTerrain(*v, changed, blocked, &patches);
+        if (n) {
+            v->revision++;
+            record(*v, std::move(patches));
+        }
+        return n;
+    }
+
+    std::size_t carveRayVolume(std::uint32_t volumeId, Vec3f from, Vec3f to, float radius,
+                               std::uint16_t holdTicks, std::uint16_t regrowTicks) {
+        Volume* v = findMutable(volumeId);
+        if (!v || !v->active()) return 0;
+        std::vector<Cell> patches;
+        auto n = bt::smoke::carveRay(*v, from, to, radius, holdTicks, regrowTicks, &patches);
+        if (n) {
+            v->revision++;
+            record(*v, std::move(patches));
+        }
+        return n;
+    }
+
+    std::size_t carveBoxVolume(std::uint32_t volumeId, Vec3f min, Vec3f max, std::uint16_t holdTicks,
+                               std::uint16_t regrowTicks, std::uint8_t residualDensity = 0) {
+        Volume* v = findMutable(volumeId);
+        if (!v || !v->active()) return 0;
+        std::vector<Cell> patches;
+        auto n = bt::smoke::carveBox(*v, min, max, holdTicks, regrowTicks, &patches, residualDensity);
+        if (n) {
+            v->revision++;
+            record(*v, std::move(patches));
+        }
+        return n;
+    }
+
+    std::size_t carveRay(std::int32_t dimension, std::uint64_t source, std::uint64_t segment, Vec3f from, Vec3f to,
+                         float radius, std::uint16_t holdTicks, std::uint16_t regrowTicks) {
+        if (duplicate(dimension, source, segment)) return 0;
+        std::size_t total = 0;
+        for (std::uint32_t i = 0; i < volumes_.size(); ++i) {
+            Volume& v = volumes_[i];
+            if (v.dimension != dimension || !v.active()) continue;
+            std::vector<Cell> patches;
+            auto n = bt::smoke::carveRay(v, from, to, radius, holdTicks, regrowTicks, &patches);
+            if (n) {
+                v.revision++;
+                total += n;
+                record(v, std::move(patches));
+            }
+        }
+        return total;
+    }
+
+    std::size_t carveSphere(std::int32_t dimension, std::uint64_t source, std::uint64_t segment, Vec3f center,
+                            float radius, std::uint16_t holdTicks, std::uint16_t regrowTicks,
+                            std::uint8_t residualDensity = 0) {
+        if (duplicate(dimension, source, segment)) return 0;
+        std::size_t total = 0;
+        for (std::uint32_t i = 0; i < volumes_.size(); ++i) {
+            Volume& v = volumes_[i];
+            if (v.dimension != dimension || !v.active()) continue;
+            std::vector<Cell> patches;
+            auto n = bt::smoke::carveSphere(v, center, radius, holdTicks, regrowTicks, &patches, residualDensity);
+            if (n) {
+                v.revision++;
+                total += n;
+                record(v, std::move(patches));
+            }
+        }
+        return total;
+    }
+
+    std::size_t carveBox(std::int32_t dimension, std::uint64_t source, std::uint64_t segment, Vec3f min, Vec3f max,
+                         std::uint16_t holdTicks, std::uint16_t regrowTicks,
+                         std::uint8_t residualDensity = 0) {
+        if (duplicate(dimension, source, segment)) return 0;
+        std::size_t total = 0;
+        for (std::uint32_t i = 0; i < volumes_.size(); ++i) {
+            Volume& v = volumes_[i];
+            if (v.dimension != dimension || !v.active()) continue;
+            std::vector<Cell> patches;
+            auto n = bt::smoke::carveBox(v, min, max, holdTicks, regrowTicks, &patches, residualDensity);
+            if (n) {
+                v.revision++;
+                total += n;
+                record(v, std::move(patches));
+            }
+        }
+        return total;
+    }
+
+    float thickness(std::int32_t dimension, Vec3f from, Vec3f to) const noexcept {
+        std::array<Volume const*, MaxActiveVolumes> list{};
+        std::size_t count = 0;
+        for (auto const& v : volumes_)
+            if (v.dimension == dimension && count < list.size()) list[count++] = &v;
+        return bt::smoke::thickness(std::span<Volume const* const>(list.data(), count), from, to);
+    }
+    bool occluded(std::int32_t dimension, Vec3f from, Vec3f to, float minThickness = 1.f) const noexcept {
+        std::array<Volume const*, MaxActiveVolumes> list{};
+        std::size_t count = 0;
+        for (auto const& v : volumes_)
+            if (v.dimension == dimension && count < list.size()) list[count++] = &v;
+        return bt::smoke::occluded(std::span<Volume const* const>(list.data(), count), from, to, minThickness);
+    }
+    bool active(std::int32_t dimension) const noexcept {
+        return std::any_of(volumes_.begin(), volumes_.end(),
+                           [&](auto const& v) { return v.dimension == dimension && v.active(); });
+    }
+    Volume const* find(std::uint32_t id) const noexcept {
+        auto it = std::find_if(volumes_.begin(), volumes_.end(), [&](auto const& v) { return v.id == id; });
+        return it == volumes_.end() ? nullptr : &*it;
+    }
+    Volume* find(std::uint32_t id) noexcept { return findMutable(id); }
+    std::span<Volume const> volumes() const noexcept { return volumes_; }
+    bool erase(std::uint32_t id) {
+        auto it = std::find_if(volumes_.begin(), volumes_.end(), [&](auto const& v) { return v.id == id; });
+        if (it == volumes_.end()) return false;
+        it->revision++;
+        record(*it, {}, false, true);
+        auto i = static_cast<std::size_t>(it - volumes_.begin());
+        auto last = volumes_.size() - 1;
+        if (i != last) volumes_[i] = std::move(volumes_[last]);
+        volumes_.pop_back();
+        return true;
+    }
+    std::vector<Change> takeChanges() { return std::exchange(changes_, {}); }
+};
+} // namespace bt::smoke
