@@ -2,13 +2,17 @@
 #define BT_UNIT_TEST
 #include "pack/Registry.h"
 #include "pack/Host.h"
+#include <array>
 #include <cassert>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <limits>
 #include <string>
+#include <string_view>
 #include <type_traits>
 
 // Unit linking only exercises pure loading and serialization. Runtime activation
@@ -28,9 +32,37 @@ int main() {
     using namespace bt::rule;
     static_assert(!std::is_trivially_copyable_v<Settings::Data>);
     static_assert(sizeof(Settings::Data) < 1024);
+    static_assert(bt::rule::count == 138);
+    static_assert(sizeof(Rules) == 552);
+    static_assert(std::is_trivially_copyable_v<Change::Data>);
+    static_assert(alignof(Change::Data) == 4);
+    static_assert(offsetof(Change::Data, session) == 0);
+    static_assert(offsetof(Change::Data, revision) == 4);
+    static_assert(offsetof(Change::Data, op) == 8);
+    static_assert(offsetof(Change::Data, rules) == 12);
+    static_assert(offsetof(Change::Data, itemId) == 564);
     static_assert(sizeof(decltype(Change::Data::itemId)) == 128);
-    static_assert(sizeof(Change::Data) == 496);
+    static_assert(sizeof(Change::Data) == 692);
     static_assert(pack::MaxItems == 64);
+
+    // Change packets copy Data as a fixed 692-byte ABI block. Round-trip that
+    // block through raw wire bytes and verify every carried field survives.
+    Change change;
+    change.data.session = 0x12345678u;
+    change.data.revision = 9;
+    change.data.op = EditOp::Import;
+    change.data.rules[smokeRadius] = 7.5f;
+    change.data.rules[pvpHideName] = 1;
+    std::snprintf(change.data.itemId, sizeof(change.data.itemId), "%s", "test:blue_smoke");
+    std::array<unsigned char, sizeof(Change::Data)> wireBytes{};
+    std::memcpy(wireBytes.data(), &change.data, wireBytes.size());
+    Change decodedChange;
+    std::memcpy(&decodedChange.data, wireBytes.data(), wireBytes.size());
+    assert(decodedChange.data.session == change.data.session);
+    assert(decodedChange.data.revision == change.data.revision);
+    assert(decodedChange.data.op == EditOp::Import);
+    assert(decodedChange.data.rules.value == change.data.rules.value);
+    assert(std::string_view(decodedChange.data.itemId) == "test:blue_smoke");
     assert(pack::authority() != nullptr && pack::view() != nullptr);
 
     auto dir = fs::current_path() / "build" / "v30" / "registry" / "unit";
