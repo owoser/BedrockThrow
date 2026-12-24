@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "Smoke.h"
 #include "SmokeConfig.h"
+#include "SmokeWake.h"
 #include "Effects.h"
 #include "Foley.h"
 #include "Panel.h"
@@ -8,6 +9,7 @@
 #include "protocol/Smoke.h"
 #include "ll/api/event/EventBus.h"
 #include "ll/api/event/world/BlockChangedEvent.h"
+#include "ll/api/mod/NativeMod.h"
 #include "ll/api/service/Bedrock.h"
 #include "mc/network/NetEventCallback.h"
 #include "mc/network/NetworkIdentifier.h"
@@ -24,6 +26,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <deque>
 #include <mutex>
 #include <string>
@@ -74,6 +77,18 @@ struct ResyncBudget {
     std::uint64_t fullAfter = 0;
     std::unordered_map<std::uint32_t, std::uint64_t> volumeAfter;
 };
+struct RuntimeStats {
+    std::uint64_t wakePlayers = 0, wakeMobs = 0, wakeCells = 0, wakeMaxDrop = 0, wakeBudgetHits = 0;
+    std::uint64_t carveCalls = 0, carveCells = 0, disperseCells = 0, recoveredCells = 0;
+    std::uint64_t deltaPackets = 0, deltaCells = 0, deltaBytes = 0;
+    std::uint64_t snapshotPackets = 0, snapshotCells = 0, snapshotBytes = 0;
+    std::uint64_t removePackets = 0;
+    bool empty() const noexcept {
+        return !wakePlayers && !wakeMobs && !wakeCells && !wakeMaxDrop && !wakeBudgetHits && !carveCalls &&
+               !carveCells && !disperseCells && !recoveredCells && !deltaPackets && !deltaCells && !deltaBytes &&
+               !snapshotPackets && !snapshotCells && !snapshotBytes && !removePackets;
+    }
+};
 struct State {
     std::mutex guard;
     World world;
@@ -85,6 +100,9 @@ struct State {
     std::deque<PendingRequest> pendingRequests;
     ll::event::ListenerPtr blockListener;
     std::uint64_t clock = 0;
+    std::uint64_t wakeBudgetTick = ~std::uint64_t{0};
+    std::size_t wakeBudgetUsed = 0;
+    RuntimeStats stats;
     std::atomic_bool anyActiveFlag{false};
 };
 void refreshActiveLocked(State& s) noexcept {
@@ -96,7 +114,6 @@ struct PlayerView {
     ActorUniqueID actor;
     std::uint32_t session = 0;
     int dimension = 0;
-    Vec3f eye{}, feet{};
 };
 struct Outgoing {
     struct Snapshot {
@@ -127,6 +144,14 @@ struct Outgoing {
 State& state() {
     static State value;
     return value;
+}
+
+bool debugStatsEnabled() {
+    static bool const enabled = [] {
+        char const* value = std::getenv("BT_SMOKE_DEBUG");
+        return value && *value && std::string_view(value) != "0";
+    }();
+    return enabled;
 }
 
 Vec3f toVec(Vec3 const& v) noexcept { return {v.x, v.y, v.z}; }
@@ -249,8 +274,7 @@ std::vector<PlayerView> collectPlayers(Level& level) {
     std::vector<PlayerView> out;
     level.forEachPlayer([&](Player& player) {
         out.push_back({&player, player.getNetworkIdentifier(), player.getOrCreateUniqueID(),
-                       panel::sessionOf(player), int(player.getDimensionId()), toVec(player.getEyePos()),
-                       toVec(player.getFeetPos())});
+                       panel::sessionOf(player), int(player.getDimensionId())});
         return true;
     });
     return out;
@@ -266,7 +290,13 @@ void queueSnapshot(Outgoing& out, Player& player, std::uint32_t session, Volume 
         SmokeSnapshot packet;
         fillSnapshotHeader(packet.header, volume, session, i, chunks, size, total);
         std::copy_n(volume.cells.begin() + begin, size, packet.cells.begin());
-        if (packet.valid()) out.snapshots.push_back({&player, std::move(packet)});
+        if (packet.valid()) {
+            out.snapshots.push_back({&player, std::move(packet)});
+            auto& stats = state().stats;
+            ++stats.snapshotPackets;
+            stats.snapshotCells += size;
+            stats.snapshotBytes += sizeof(SnapshotHeader) + std::size_t(size) * sizeof(WireCell);
+        }
     }
 }
 
@@ -278,7 +308,10 @@ void queueRemoveAll(Outgoing& out, Player& player, std::uint32_t session, std::i
     packet.header.revision = std::max(1u, revision);
     packet.header.dimension = dimension;
     packet.header.reason = Resync;
-    if (packet.valid()) out.removes.push_back({&player, std::move(packet)});
+    if (packet.valid()) {
+        out.removes.push_back({&player, std::move(packet)});
+        ++state().stats.removePackets;
+    }
 }
 
 void queueVolumeRemoval(Outgoing& out, Player& player, std::uint32_t session, std::uint32_t id,
@@ -289,7 +322,10 @@ void queueVolumeRemoval(Outgoing& out, Player& player, std::uint32_t session, st
     packet.header.revision = std::max(1u, revision);
     packet.header.dimension = dimension;
     packet.header.reason = reason;
-    if (packet.valid()) out.removes.push_back({&player, std::move(packet)});
+    if (packet.valid()) {
+        out.removes.push_back({&player, std::move(packet)});
+        ++state().stats.removePackets;
+    }
 }
 
 void queueDelta(Outgoing& out, Player& player, std::uint32_t session, Change const& change, Volume const& volume) {
@@ -311,7 +347,13 @@ void queueDelta(Outgoing& out, Player& player, std::uint32_t session, Change con
     h.sourceChanged = change.sourceChanged ? 1 : 0;
     h.maxCells = volume.config.maxCells;
     std::copy(change.patches.begin(), change.patches.end(), packet.cells.begin());
-    if (packet.valid()) out.deltas.push_back({&player, std::move(packet)});
+    if (packet.valid()) {
+        out.deltas.push_back({&player, std::move(packet)});
+        auto& stats = state().stats;
+        ++stats.deltaPackets;
+        stats.deltaCells += change.patches.size();
+        stats.deltaBytes += sizeof(DeltaHeader) + std::size_t(change.patches.size()) * sizeof(WireCell);
+    }
 }
 
 void queueAllSnapshots(Outgoing& out, World const& world, Player& player, std::uint32_t session, int dimension,
@@ -399,8 +441,112 @@ void queueRequest(NetworkIdentifier const& network, RequestHeader const& header)
     if (queue.size() >= 64) queue.pop_front();
     queue.push_back({network, header});
 }
+
+void logStats(std::uint64_t now, RuntimeStats const& stats) {
+    if (auto mod = ll::mod::NativeMod::current()) {
+        mod->getLogger().debug(
+            "[BedrockThrow][smoke] tick={} walk_p={} walk_m={} walk_cells={} max_drop={} budget_hits={} "
+            "carve_calls={} carve_cells={} disperse_cells={} recovered_cells={} delta_pkts={} delta_cells={} delta_bytes={} "
+            "snapshot_pkts={} snapshot_cells={} snapshot_bytes={} remove_pkts={}",
+            now, stats.wakePlayers, stats.wakeMobs, stats.wakeCells, stats.wakeMaxDrop,
+            stats.wakeBudgetHits, stats.carveCalls, stats.carveCells, stats.disperseCells,
+            stats.recoveredCells, stats.deltaPackets,
+            stats.deltaCells, stats.deltaBytes, stats.snapshotPackets, stats.snapshotCells,
+            stats.snapshotBytes, stats.removePackets);
+    }
+}
 } // namespace
 void bind(Level&, Dimension&) { ensureListener(); }
+
+std::vector<WakeBounds> wakeBounds() {
+    std::vector<WakeBounds> out;
+    auto& s = state();
+    if (!s.anyActiveFlag.load(std::memory_order_acquire)) return out;
+    std::lock_guard lock(s.guard);
+    out.reserve(s.world.volumes().size());
+    for (auto const& volume : s.world.volumes()) {
+        if (!volume.active()) continue;
+        Aabb const box = bounds(volume);
+        float const cell = volume.config.cellSize;
+        WakeBounds item;
+        item.dimension = volume.dimension;
+        item.min = Vec3{static_cast<float>(box.min.x) * cell, static_cast<float>(box.min.y) * cell,
+                        static_cast<float>(box.min.z) * cell};
+        item.max = Vec3{static_cast<float>(box.max.x + 1) * cell, static_cast<float>(box.max.y + 1) * cell,
+                        static_cast<float>(box.max.z + 1) * cell};
+        out.push_back(item);
+    }
+    return out;
+}
+
+void disturb(int dim, Vec3 const& previousCenter, Vec3 const& currentCenter, Vec3 const& halfSize,
+             bool player) {
+    auto finite3 = [](Vec3 const& v) {
+        return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+    };
+    if (!finite3(previousCenter) || !finite3(currentCenter) || !finite3(halfSize)) return;
+    auto& s = state();
+    if (!s.anyActiveFlag.load(std::memory_order_acquire)) return;
+    std::lock_guard lock(s.guard);
+    std::uint64_t const tick = s.clock;
+    if (s.wakeBudgetTick != tick) {
+        s.wakeBudgetTick = tick;
+        s.wakeBudgetUsed = 0;
+    }
+    Vec3f const previous = toVec(previousCenter);
+    Vec3f const current = toVec(currentCenter);
+    Vec3f const half = toVec(halfSize);
+    bool touched = false;
+    bool hitBudget = false;
+    for (auto const& volume : s.world.volumes()) {
+        if (volume.dimension != dim || !volume.active()) continue;
+        auto meta = s.meta.find(volume.id);
+        if (meta == s.meta.end()) continue;
+        auto const& r = meta->second.item.rules;
+        float const radius = std::clamp(r[rule::smokeWalkRadius], .25f, 2.f);
+        float const strength = std::clamp(r[rule::smokeWalkStrength], 0.f, 100.f);
+        if (strength <= 0.f) continue;
+        std::uint16_t const refill = static_cast<std::uint16_t>(
+            std::clamp<int>(int(std::lround(r[rule::smokeWalkRefill] * 20.f)), 0, 1200));
+        std::uint16_t const hold = refill ? 0 : 1;
+        Vec3f const extent{std::max(std::abs(half.x), radius), std::max(std::abs(half.y), radius),
+                           std::max(std::abs(half.z), radius)};
+        Aabb const box = bounds(volume);
+        float const cell = volume.config.cellSize;
+        float const minX = std::min(previous.x, current.x) - extent.x;
+        float const maxX = std::max(previous.x, current.x) + extent.x;
+        float const minY = std::min(previous.y, current.y) - extent.y;
+        float const maxY = std::max(previous.y, current.y) + extent.y;
+        float const minZ = std::min(previous.z, current.z) - extent.z;
+        float const maxZ = std::max(previous.z, current.z) + extent.z;
+        if (maxX < static_cast<float>(box.min.x) * cell ||
+            minX > static_cast<float>(box.max.x + 1) * cell ||
+            maxY < static_cast<float>(box.min.y) * cell ||
+            minY > static_cast<float>(box.max.y + 1) * cell ||
+            maxZ < static_cast<float>(box.min.z) * cell ||
+            minZ > static_cast<float>(box.max.z + 1) * cell)
+            continue;
+        touched = true;
+        if (s.wakeBudgetUsed >= WakePatchBudgetTotal) {
+            hitBudget = true;
+            break;
+        }
+        std::size_t const budget =
+            std::min(WakePatchBudgetPerVolume, WakePatchBudgetTotal - s.wakeBudgetUsed);
+        auto result = s.world.disturbVolume(volume.id, previous, current, half, radius,
+                                            strength, hold, refill, budget);
+        s.stats.wakeCells += result.changed;
+        s.stats.wakeMaxDrop = std::max<std::uint64_t>(s.stats.wakeMaxDrop, result.maxReduction);
+        s.wakeBudgetUsed += result.changed;
+        if (result.budgetExhausted) hitBudget = true;
+        if (s.wakeBudgetUsed >= WakePatchBudgetTotal) {
+            hitBudget = true;
+            break;
+        }
+    }
+    if (touched) (player ? s.stats.wakePlayers : s.stats.wakeMobs) += 1;
+    if (hitBudget) ++s.stats.wakeBudgetHits;
+}
 
 void trigger(Level& level, Dimension& dim, Vec3 const& pos, effects::Payload const& item, std::uint32_t durationTicks,
              ActorUniqueID model) {
@@ -481,10 +627,22 @@ void disperse(Level& level, Dimension& dim, Vec3 const& origin, effects::Payload
     std::uint16_t const hold = static_cast<std::uint16_t>(std::clamp(int(std::lround(r[rule::dispelHold] * 20.f)), 0, 1200));
     std::uint16_t const regrow =
         static_cast<std::uint16_t>(std::clamp(int(std::lround(r[rule::dispelRefill] * 20.f)), 0, 1200));
-    std::uint8_t const residual =
-        static_cast<std::uint8_t>(255 - std::clamp(int(std::lround(strength * 2.55f)), 0, 255));
     std::lock_guard lock(state().guard);
-    state().world.carveSphere(int(dim.getDimensionId()), 0, 0, toVec(origin), radius, hold, regrow, residual);
+    float const reduction = std::clamp(strength / 100.f, 0.f, 1.f);
+    std::size_t changed = 0;
+    int const dimension = int(dim.getDimensionId());
+    std::vector<std::uint32_t> ids;
+    for (auto const& volume : state().world.volumes())
+        if (volume.dimension == dimension && volume.active()) ids.push_back(volume.id);
+    for (auto id : ids) {
+        auto const* volume = state().world.find(id);
+        if (!volume) continue;
+        std::uint8_t const base = targetDensity(volume->config);
+        std::uint8_t const residual =
+            static_cast<std::uint8_t>(std::lround(static_cast<float>(base) * (1.f - reduction)));
+        changed += state().world.carveSphereVolume(id, toVec(origin), radius, hold, regrow, residual);
+    }
+    state().stats.disperseCells += changed;
     refreshActiveLocked(state());
 }
 void tick(Level& level, std::uint64_t now) {
@@ -513,7 +671,11 @@ void tick(Level& level, std::uint64_t now) {
             refreshActiveLocked(s);
         }
     }
-    if (idle) return;
+    if (idle) {
+        bt::smoke::wake::clear();
+        return;
+    }
+    bt::smoke::wake::tick(level, now);
 
     auto viewers = collectPlayers(level);
     Outgoing out;
@@ -547,31 +709,8 @@ void tick(Level& level, std::uint64_t now) {
             meta.carrier = {};
         }
 
-        // Each cloud uses its own item rules for walking disturbance.
-        if ((now & 3u) == 0) {
-            for (auto const& view : viewers) {
-                if (!s.world.active(view.dimension)) continue;
-                for (auto const& volume : s.world.volumes()) {
-                    if (volume.dimension != view.dimension || !volume.active()) continue;
-                    if (densityAt(volume, view.eye) <= 0 && densityAt(volume, view.feet) <= 0) continue;
-                    auto meta = s.meta.find(volume.id);
-                    if (meta == s.meta.end()) continue;
-                    auto const& r = meta->second.item.rules;
-                    float const walkRadius = std::clamp(r[rule::smokeWalkRadius], .25f, 2.f);
-                    float const walkStrength = std::clamp(r[rule::smokeWalkStrength], 0.f, 100.f);
-                    if (walkStrength <= 0) continue;
-                    std::uint16_t const refill = static_cast<std::uint16_t>(
-                        std::clamp<int>(int(std::lround(r[rule::smokeWalkRefill] * 20.f)), 0, 1200));
-                    std::uint8_t const residual = static_cast<std::uint8_t>(
-                        255 - std::clamp<int>(int(std::lround(walkStrength * 2.55f)), 0, 255));
-                    Vec3f const lo{view.feet.x - walkRadius, view.feet.y - .05f, view.feet.z - walkRadius};
-                    Vec3f const hi{view.eye.x + walkRadius, view.eye.y + .35f, view.eye.z + walkRadius};
-                    s.world.carveBoxVolume(volume.id, lo, hi, 1, refill, residual);
-                }
-            }
-        }
-
-        s.world.step(1);
+        if (debugStatsEnabled()) s.stats.recoveredCells += s.world.stepRecovered(1);
+        else s.world.step(1);
         std::erase_if(s.meta, [&](auto const& entry) { return !s.world.find(entry.first); });
         refreshActiveLocked(s);
 
@@ -708,8 +847,15 @@ void tick(Level& level, std::uint64_t now) {
         }
     }
 
+    RuntimeStats logWindowStats;
+    bool const logWindow = (now % 20u) == 0;
+    if (logWindow) {
+        logWindowStats = s.stats;
+        s.stats = {};
+    }
     lock.unlock();
     out.flush();
+    if (logWindow && debugStatsEnabled() && !logWindowStats.empty()) logStats(now, logWindowStats);
     // Engine callbacks happen after the state lock is released.
     for (auto const& task : particles) {
         auto dim = level.getDimension(DimensionType(task.dimension)).lock();
@@ -733,8 +879,12 @@ void clear() {
         state().resync.clear();
         state().pendingRequests.clear();
         state().clock = 0;
+        state().wakeBudgetTick = ~std::uint64_t{0};
+        state().wakeBudgetUsed = 0;
+        state().stats = {};
         state().anyActiveFlag.store(false, std::memory_order_release);
     }
+    bt::smoke::wake::clear();
     if (listener) ll::event::EventBus::getInstance().removeListener(listener);
 }
 
@@ -787,15 +937,17 @@ SegmentInfluence segmentInfluence(int dim, Vec3 const& from, Vec3 const& to) {
     std::lock_guard lock(state().guard);
     auto const& s = state();
     std::vector<Volume const*> all;
+    std::vector<Volume const*> cover;
     all.reserve(s.world.volumes().size());
+    cover.reserve(s.world.volumes().size());
     for (auto const& volume : s.world.volumes()) {
         if (volume.dimension != dim || !volume.active()) continue;
         all.push_back(&volume);
+        auto meta = s.meta.find(volume.id);
+        if (meta != s.meta.end() && meta->second.cover) cover.push_back(&volume);
         Volume const* single = &volume;
         float const t = ::bt::smoke::thickness(std::span<Volume const* const>(&single, 1), toVec(from), toVec(to));
-        if (!(t > 0.f)) continue;
-        auto meta = s.meta.find(volume.id);
-        if (meta == s.meta.end()) continue;
+        if (!(t > 0.f) || meta == s.meta.end()) continue;
         SmokeInfluence item;
         item.volumeId = volume.id;
         item.revision = volume.revision;
@@ -808,6 +960,7 @@ SegmentInfluence segmentInfluence(int dim, Vec3 const& from, Vec3 const& to) {
         result.volumes.push_back(std::move(item));
     }
     result.thickness = ::bt::smoke::thickness(all, toVec(from), toVec(to));
+    result.coverThickness = ::bt::smoke::thickness(cover, toVec(from), toVec(to));
     std::sort(result.volumes.begin(), result.volumes.end(), [](auto const& a, auto const& b) {
         if (a.thickness != b.thickness) return a.thickness > b.thickness;
         return a.volumeId < b.volumeId;
@@ -822,6 +975,19 @@ float thickness(int dim, Vec3 const& from, Vec3 const& to) {
     list.reserve(state().world.volumes().size());
     for (auto const& volume : state().world.volumes())
         if (volume.dimension == dim && volume.active()) list.push_back(&volume);
+    return bt::smoke::thickness(list, toVec(from), toVec(to));
+}
+
+float coverThickness(int dim, Vec3 const& from, Vec3 const& to) {
+    std::lock_guard lock(state().guard);
+    std::vector<Volume const*> list;
+    list.reserve(state().world.volumes().size());
+    for (auto const& volume : state().world.volumes()) {
+        if (volume.dimension != dim || !volume.active()) continue;
+        auto meta = state().meta.find(volume.id);
+        if (meta == state().meta.end() || !meta->second.cover) continue;
+        list.push_back(&volume);
+    }
     return bt::smoke::thickness(list, toVec(from), toVec(to));
 }
 
@@ -850,6 +1016,7 @@ void carve(int dim, Vec3 const& from, Vec3 const& to, std::uint64_t source, std:
     std::vector<std::uint32_t> ids;
     for (auto const& volume : s.world.volumes())
         if (volume.dimension == dim && volume.active()) ids.push_back(volume.id);
+    std::size_t total = 0;
     for (auto id : ids) {
         auto meta = s.meta.find(id);
         if (meta == s.meta.end()) continue;
@@ -860,7 +1027,11 @@ void carve(int dim, Vec3 const& from, Vec3 const& to, std::uint64_t source, std:
         std::uint16_t const regrow = static_cast<std::uint16_t>(
             std::clamp<int>(int(std::lround(r[rule::smokeCarveRefill] * 20.f)), 0, 1200));
         if (hold == 0 && regrow == 0) continue;
-        s.world.carveRayVolume(id, toVec(from), toVec(to), radius, hold, regrow);
+        total += s.world.carveRayVolume(id, toVec(from), toVec(to), radius, hold, regrow);
+    }
+    if (total) {
+        ++s.stats.carveCalls;
+        s.stats.carveCells += total;
     }
 }
 

@@ -38,6 +38,7 @@ struct SmokeInfluence {
 
 struct SegmentInfluence {
     float thickness = 0.f;
+    float coverThickness = 0.f;
     std::uint32_t primaryVolumeId = 0;
     std::vector<SmokeInfluence> volumes;
 };
@@ -56,6 +57,7 @@ std::size_t size();
 bool anyActive();
 
 float thickness(int dim, Vec3 const& from, Vec3 const& to);
+float coverThickness(int dim, Vec3 const& from, Vec3 const& to);
 bool active(int dim);
 void carve(int dim, Vec3 const& from, Vec3 const& to, std::uint64_t source, std::uint64_t segment);
 bool occludes(int dim, Vec3 const& from, Vec3 const& to, float minThickness = 1.f);

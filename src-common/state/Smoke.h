@@ -25,6 +25,8 @@ inline constexpr std::uint16_t MaxActiveVolumes = 32;
 inline constexpr std::uint16_t SnapshotChunkCells = 200;
 inline constexpr std::uint16_t MaxSnapshotChunks = 32;
 inline constexpr std::uint16_t DeltaPatchCells = 64;
+inline constexpr std::size_t WakePatchBudgetPerVolume = 24;
+inline constexpr std::size_t WakePatchBudgetTotal = DeltaPatchCells;
 inline constexpr std::size_t MaxInboxPackets =
     static_cast<std::size_t>(MaxActiveVolumes) * MaxSnapshotChunks;
 inline constexpr float MaxWorldHorizontal = 30000000.f;
@@ -170,6 +172,12 @@ struct Volume {
         auto i = findIndex(v);
         return i == InvalidIndex ? nullptr : &cells[i];
     }
+};
+
+struct SweepResult {
+    std::size_t changed = 0;
+    std::uint8_t maxReduction = 0;
+    bool budgetExhausted = false;
 };
 
 struct Change {
@@ -430,15 +438,6 @@ bool hasGroundBelow(Config const& cfg, Voxel origin, Blocked const& blocked, std
             return true;
         }
     }
-    return false;
-}
-
-template <class Blocked>
-bool hasGroundBelow(Config const& cfg, Voxel origin, Blocked const& blocked) {
-    int const probe =
-        std::max(1, static_cast<int>(std::ceil(std::min(2.5f, cfg.radius * .4f) / cfg.cellSize)));
-    for (int d = 1; d <= probe; ++d)
-        if (blocked(Voxel{origin.x, origin.y - d, origin.z})) return true;
     return false;
 }
 
@@ -756,20 +755,81 @@ inline void step(Volume& v, Tick ticks = 1) {
     }
 }
 
+inline bool planCarve(Volume const& v, std::uint32_t i, std::uint16_t holdTicks,
+                      std::uint16_t regrowTicks, std::uint8_t residualDensity, Cell& next,
+                      std::uint8_t* reduction = nullptr) noexcept {
+    if (i >= v.cells.size() || (!holdTicks && !regrowTicks)) return false;
+    Cell const& c = v.cells[i];
+    if (c.deleted() || c.detached() || c.emergeTicks) return false;
+    std::uint8_t const base = c.regrowTarget ? c.regrowTarget : c.density;
+    if (!base) return false;
+    std::uint8_t const desiredResidual = std::min(residualDensity, base);
+    bool const active = c.holdTicks > 0 || c.regrowRemaining > 0;
+    if (!active && desiredResidual >= c.density) return false;
+    std::uint8_t existingResidual = c.density;
+    if (active) {
+        existingResidual = c.holdTicks ? (c.regrowTotal ? c.regrowStart : c.density) : c.regrowStart;
+        bool const deepen = desiredResidual < existingResidual;
+        bool const moreHold = holdTicks > c.holdTicks;
+        bool const morePersistent = desiredResidual <= existingResidual && regrowTicks > c.regrowTotal;
+        if (!(deepen || moreHold || morePersistent)) return false;
+    }
+    std::uint8_t const appliedResidual = active ? std::min(existingResidual, desiredResidual) : desiredResidual;
+    next = c;
+    if (!next.regrowTarget) next.regrowTarget = base;
+    if (!active) {
+        next.holdTicks = holdTicks;
+        next.regrowTotal = regrowTicks;
+        next.regrowRemaining = holdTicks ? 0 : regrowTicks;
+        next.regrowStart = regrowTicks ? appliedResidual : 0;
+        next.density = appliedResidual;
+    } else {
+        next.holdTicks = std::max(c.holdTicks, holdTicks);
+        next.regrowTotal = std::max(c.regrowTotal, regrowTicks);
+        next.regrowStart = next.regrowTotal ? appliedResidual : 0;
+        if (next.holdTicks) {
+            next.regrowRemaining = 0;
+            next.density = next.regrowStart;
+        } else {
+            next.regrowRemaining = next.regrowTotal ? std::max(c.regrowRemaining, regrowTicks) : 0;
+            next.density = next.regrowStart;
+        }
+    }
+    if (next.flags == c.flags && next.emergeTicks == c.emergeTicks && next.holdTicks == c.holdTicks &&
+        next.regrowRemaining == c.regrowRemaining && next.regrowTotal == c.regrowTotal &&
+        next.density == c.density && next.regrowStart == c.regrowStart &&
+        next.regrowTarget == c.regrowTarget)
+        return false;
+    if (reduction) *reduction = static_cast<std::uint8_t>(base > appliedResidual ? base - appliedResidual : 0);
+    return true;
+}
+
 inline bool carveCell(Volume& v, std::uint32_t i, std::uint16_t holdTicks, std::uint16_t regrowTicks,
                       std::vector<Cell>* patches, std::uint8_t residualDensity = 0) {
-    if (i >= v.cells.size() || (!holdTicks && !regrowTicks)) return false;
-    if (!holdTicks) holdTicks = 1;
-    Cell& c = v.cells[i];
-    c.flags &= static_cast<std::uint8_t>(~Detached);
-    c.emergeTicks = 0;
-    c.holdTicks = holdTicks;
-    c.regrowRemaining = 0;
-    c.regrowTotal = regrowTicks;
-    c.regrowStart = regrowTicks ? residualDensity : 0;
-    if (!c.regrowTarget) c.regrowTarget = c.density;
-    c.density = residualDensity;
-    recordPatch(patches, c);
+    Cell next;
+    if (!planCarve(v, i, holdTicks, regrowTicks, residualDensity, next)) return false;
+    v.cells[i] = next;
+    recordPatch(patches, next);
+    return true;
+}
+
+inline bool carveCellByStrength(Volume& v, std::uint32_t i, std::uint16_t holdTicks,
+                                std::uint16_t regrowTicks, float strength,
+                                std::vector<Cell>* patches = nullptr,
+                                std::uint8_t* reduction = nullptr) {
+    if (i >= v.cells.size() || !std::isfinite(strength) || strength <= 0.f) return false;
+    Cell const& c = v.cells[i];
+    if (c.deleted() || c.detached() || c.emergeTicks) return false;
+    std::uint8_t const base = c.regrowTarget ? c.regrowTarget : c.density;
+    if (!base) return false;
+    float const clamped = std::clamp(strength, 0.f, 1.f);
+    int drop = static_cast<int>(std::lround(static_cast<float>(base) * clamped));
+    if (drop == 0) drop = 1;
+    std::uint8_t const residual = static_cast<std::uint8_t>(std::max(0, static_cast<int>(base) - drop));
+    Cell next;
+    if (!planCarve(v, i, holdTicks, regrowTicks, residual, next, reduction)) return false;
+    v.cells[i] = next;
+    recordPatch(patches, next);
     return true;
 }
 
@@ -852,6 +912,30 @@ inline float segmentDistanceSquared(Vec3f p, Vec3f a, Vec3f b) noexcept {
     float t = denom > 1.e-10f ? std::clamp(dot(p - a, ab) / denom, 0.f, 1.f) : 0.f;
     Vec3f d = p - (a + ab * t);
     return dot(d, d);
+}
+
+inline bool sweptBoxOverlapsCell(Vec3f previousCenter, Vec3f currentCenter, Vec3f halfExtent,
+                                 Voxel voxel, float cellSize) noexcept {
+    if (!finite(previousCenter) || !finite(currentCenter) || !finite(halfExtent) || !(cellSize > 0.f))
+        return false;
+    Vec3f const lo{static_cast<float>(voxel.x) * cellSize, static_cast<float>(voxel.y) * cellSize,
+                   static_cast<float>(voxel.z) * cellSize};
+    Vec3f const hi{lo.x + cellSize, lo.y + cellSize, lo.z + cellSize};
+    float tMin = 0.f, tMax = 1.f;
+    auto axis = [&](float p, float d, float h, float cmin, float cmax) {
+        float const mn = cmin - h;
+        float const mx = cmax + h;
+        if (std::abs(d) < 1.e-7f) return p >= mn && p <= mx;
+        float t0 = (mn - p) / d;
+        float t1 = (mx - p) / d;
+        if (t0 > t1) std::swap(t0, t1);
+        tMin = std::max(tMin, t0);
+        tMax = std::min(tMax, t1);
+        return tMin <= tMax + 1.e-6f;
+    };
+    return axis(previousCenter.x, currentCenter.x - previousCenter.x, std::abs(halfExtent.x), lo.x, hi.x) &&
+           axis(previousCenter.y, currentCenter.y - previousCenter.y, std::abs(halfExtent.y), lo.y, hi.y) &&
+           axis(previousCenter.z, currentCenter.z - previousCenter.z, std::abs(halfExtent.z), lo.z, hi.z);
 }
 
 inline std::size_t carveRay(Volume& v, Vec3f from, Vec3f to, float radius, std::uint16_t holdTicks,
@@ -1162,6 +1246,48 @@ public:
         if (seen_.size() > 512)
             std::erase_if(seen_, [&](auto const& e) { return now_ - e.second > 2; });
     }
+
+    std::size_t stepRecovered(Tick ticks = 1) {
+        now_ += ticks;
+        std::size_t recoveredCells = 0;
+        for (std::uint32_t i = 0; i < volumes_.size();) {
+            Volume& v = volumes_[i];
+            if (v.active()) for (Tick t = 0; t < ticks; ++t) {
+                for (std::uint32_t cell = 0; cell < v.cells.size();) {
+                    bool const recovering = !v.cells[cell].deleted() && !v.cells[cell].detached() &&
+                                            (v.cells[cell].holdTicks || v.cells[cell].regrowRemaining);
+                    if (!stepCell(v.cells[cell], 1)) {
+                        eraseAt(v, cell, nullptr);
+                        continue;
+                    }
+                    if (recovering && !v.cells[cell].holdTicks && !v.cells[cell].regrowRemaining)
+                        ++recoveredCells;
+                    ++cell;
+                }
+                ++v.age;
+                if (v.age >= v.config.durationTicks) {
+                    v.cells.clear();
+                    v.index.clear();
+                    v.slots.clear();
+                    v.slotUsed = 0;
+                    v.boundsDirty = true;
+                    break;
+                }
+            }
+            if (!v.active()) {
+                v.revision++;
+                record(v, {}, false, true);
+                auto last = static_cast<std::uint32_t>(volumes_.size() - 1);
+                if (i != last) volumes_[i] = std::move(volumes_[last]);
+                volumes_.pop_back();
+                continue;
+            }
+            ++i;
+        }
+        if (seen_.size() > 512)
+            std::erase_if(seen_, [&](auto const& e) { return now_ - e.second > 2; });
+        return recoveredCells;
+    }
     template <class Blocked>
     std::uint32_t create(std::int32_t dimension, Vec3f source, Mode mode, Config const& cfg, Blocked&& blocked,
                          std::uint64_t sourceEntity = 0) {
@@ -1246,6 +1372,19 @@ public:
         return n;
     }
 
+    std::size_t carveSphereVolume(std::uint32_t volumeId, Vec3f center, float radius, std::uint16_t holdTicks,
+                                  std::uint16_t regrowTicks, std::uint8_t residualDensity = 0) {
+        Volume* v = findMutable(volumeId);
+        if (!v || !v->active()) return 0;
+        std::vector<Cell> patches;
+        auto n = bt::smoke::carveSphere(*v, center, radius, holdTicks, regrowTicks, &patches, residualDensity);
+        if (n) {
+            v->revision++;
+            record(*v, std::move(patches));
+        }
+        return n;
+    }
+
     std::size_t carveBoxVolume(std::uint32_t volumeId, Vec3f min, Vec3f max, std::uint16_t holdTicks,
                                std::uint16_t regrowTicks, std::uint8_t residualDensity = 0) {
         Volume* v = findMutable(volumeId);
@@ -1257,6 +1396,108 @@ public:
             record(*v, std::move(patches));
         }
         return n;
+    }
+
+    SweepResult disturbVolume(std::uint32_t volumeId, Vec3f previousCenter, Vec3f currentCenter,
+                              Vec3f halfSize, float walkRadius, float strengthPercent,
+                              std::uint16_t holdTicks, std::uint16_t regrowTicks, std::size_t budget) {
+        SweepResult result;
+        Volume* v = findMutable(volumeId);
+        if (!v || !v->active() || !v->config.valid() || !budget) return result;
+        if (!finite(previousCenter) || !finite(currentCenter) || !finite(halfSize) ||
+            !std::isfinite(walkRadius) || !std::isfinite(strengthPercent))
+            return result;
+        float const strength = std::clamp(strengthPercent / 100.f, 0.f, 1.f);
+        if (!(strength > 0.f) || (!holdTicks && !regrowTicks)) return result;
+        std::size_t existingCount = 0;
+        std::unordered_set<Voxel, VoxelHash> existingPatches;
+        for (auto it = changes_.rbegin(); it != changes_.rend(); ++it) {
+            if (it->volumeId != volumeId || it->tick != now_) continue;
+            if (it->removedVolume || it->patches.size() > DeltaPatchCells) return result;
+            existingCount = it->patches.size();
+            if (existingCount) {
+                existingPatches.reserve(existingCount * 2 + 1);
+                for (auto const& patch : it->patches) existingPatches.insert(patch.voxel);
+            }
+            break;
+        }
+        std::size_t newSlots = DeltaPatchCells - existingCount;
+        float const radius = std::max(0.f, std::abs(walkRadius));
+        Vec3f const extent{std::max(std::abs(halfSize.x), radius), std::max(std::abs(halfSize.y), radius),
+                           std::max(std::abs(halfSize.z), radius)};
+        Vec3f const lo{std::min(previousCenter.x, currentCenter.x) - extent.x,
+                       std::min(previousCenter.y, currentCenter.y) - extent.y,
+                       std::min(previousCenter.z, currentCenter.z) - extent.z};
+        Vec3f const hi{std::max(previousCenter.x, currentCenter.x) + extent.x,
+                       std::max(previousCenter.y, currentCenter.y) + extent.y,
+                       std::max(previousCenter.z, currentCenter.z) + extent.z};
+        float const cs = v->config.cellSize;
+        Aabb const vb = bounds(*v);
+        int const x0 = std::max(vb.min.x, toCell(lo.x, cs));
+        int const x1 = std::min(vb.max.x, toCell(hi.x, cs));
+        int const y0 = std::max(vb.min.y, toCell(lo.y, cs));
+        int const y1 = std::min(vb.max.y, toCell(hi.y, cs));
+        int const z0 = std::max(vb.min.z, toCell(lo.z, cs));
+        int const z1 = std::min(vb.max.z, toCell(hi.z, cs));
+        if (x0 > x1 || y0 > y1 || z0 > z1) return result;
+        struct Candidate {
+            std::uint32_t index = 0;
+            Voxel voxel{};
+            float distance = 0.f;
+        };
+        std::vector<Candidate> candidates;
+        for (int x = x0; x <= x1; ++x) {
+            for (int y = y0; y <= y1; ++y) {
+                for (int z = z0; z <= z1; ++z) {
+                    Voxel p{x, y, z};
+                    if (!sweptBoxOverlapsCell(previousCenter, currentCenter, extent, p, cs)) continue;
+                    auto i = v->findIndex(p);
+                    if (i == InvalidIndex) continue;
+                    Cell const& c = v->cells[i];
+                    if (c.deleted() || c.detached() || c.emergeTicks) continue;
+                    if (!c.regrowTarget && !c.density) continue;
+                    candidates.push_back({i, p, segmentDistanceSquared(cellCenter(p, cs), previousCenter, currentCenter)});
+                }
+            }
+        }
+        std::sort(candidates.begin(), candidates.end(), [](Candidate const& a, Candidate const& b) {
+            if (a.distance != b.distance) return a.distance < b.distance;
+            return a.voxel < b.voxel;
+        });
+        std::vector<Cell> patches;
+        patches.reserve(std::min<std::size_t>(budget, candidates.size()));
+        for (auto const& candidate : candidates) {
+            if (result.changed >= budget) {
+                result.budgetExhausted = true;
+                break;
+            }
+            bool const existing = existingPatches.contains(candidate.voxel);
+            if (!existing && !newSlots) {
+                result.budgetExhausted = true;
+                continue;
+            }
+            Cell const& c = v->cells[candidate.index];
+            std::uint8_t const base = c.regrowTarget ? c.regrowTarget : c.density;
+            int drop = static_cast<int>(std::lround(static_cast<float>(base) * strength));
+            if (drop == 0) drop = 1;
+            std::uint8_t const residual = static_cast<std::uint8_t>(std::max(0, static_cast<int>(base) - drop));
+            Cell next;
+            std::uint8_t reduction = 0;
+            if (!planCarve(*v, candidate.index, holdTicks, regrowTicks, residual, next, &reduction)) continue;
+            v->cells[candidate.index] = next;
+            patches.push_back(next);
+            if (!existing) {
+                existingPatches.insert(candidate.voxel);
+                --newSlots;
+            }
+            ++result.changed;
+            result.maxReduction = std::max(result.maxReduction, reduction);
+        }
+        if (result.changed) {
+            v->revision++;
+            record(*v, std::move(patches));
+        }
+        return result;
     }
 
     std::size_t carveRay(std::int32_t dimension, std::uint64_t source, std::uint64_t segment, Vec3f from, Vec3f to,

@@ -180,6 +180,7 @@ int main() {
     // World capacity, per-segment dedup, and expiry changes.
     World world(cfg);
     assert(world.create(0, {0, 0, 0}, Mode::Fixed, cfg, [](Voxel) { return false; }) != 0);
+    world.step(cfg.spreadTicks);
     auto id1 = world.volumes().front().id;
     auto first = world.carveRay(0, 99, 7, {-1, 0, 0}, {1, 0, 0}, .5f, 2, 2);
     assert(first > 0);
@@ -227,9 +228,10 @@ int main() {
         World fold(foldCfg);
         auto id = fold.create(0, {0, 0, 0}, Mode::Fixed, foldCfg, [](Voxel) { return false; });
         assert(id != 0);
+        fold.step(foldCfg.spreadTicks);
         [[maybe_unused]] auto created = fold.takeChanges();
         auto first = fold.carveRay(0, 11, 1, {-1, 0, 0}, {1, 0, 0}, .6f, 2, 2);
-        auto second = fold.carveRay(0, 11, 2, {0, -1, 0}, {0, 1, 0}, .6f, 2, 2);
+        auto second = fold.carveRay(0, 11, 2, {-1, 0, 1.5f}, {1, 0, 1.5f}, .5f, 2, 2);
         assert(first > 0 && second > 0);
         auto folded = fold.takeChanges();
         assert(folded.size() == 1);
@@ -249,12 +251,13 @@ int main() {
         World history(historyCfg);
         auto id = history.create(0, {0, 0, 0}, Mode::Fixed, historyCfg, [](Voxel) { return false; });
         assert(id != 0);
+        history.step(historyCfg.spreadTicks);
         [[maybe_unused]] auto created = history.takeChanges();
         assert(history.carveRay(0, 21, 1, {-1, 0, 0}, {1, 0, 0}, .6f, 2, 2) > 0);
         auto first = history.takeChanges();
         assert(first.size() == 1);
         history.step(1);
-        assert(history.carveRay(0, 21, 2, {0, -1, 0}, {0, 1, 0}, .6f, 2, 2) > 0);
+        assert(history.carveRay(0, 21, 2, {-1, 0, 1.5f}, {1, 0, 1.5f}, .5f, 2, 2) > 0);
         auto second = history.takeChanges();
         assert(second.size() == 1);
         std::vector<Change> chain;

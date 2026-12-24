@@ -91,12 +91,46 @@ int main() {
         }
     });
 
-    double const tickUs = stepUs + queryUs + terrainUs + deltaUs;
+    // Worst-case walking disturbance budget across eight active volumes.
+    World wakeWorld = makeWorld(cfg);
+    wakeWorld.step(cfg.spreadTicks);
+    [[maybe_unused]] auto warm = wakeWorld.takeChanges();
+    std::uint64_t wakeChanges = 0;
+    std::uint64_t wakeMaxDeltaBytes = 0;
+    std::uint64_t wakeMaxVolumePatches = 0;
+    Vec3f const half{.3f, .9f, .3f};
+    double const wakeUs = micros(200, [&](int i) {
+        float const x = -6.f + float(i % 20) * .6f;
+        float const z = -6.f + float((i / 20) % 10) * 1.2f;
+        Vec3f const a{x, .25f, z};
+        Vec3f const b{x + .25f, .25f, z};
+        std::size_t remaining = WakePatchBudgetTotal;
+        for (auto const& volume : wakeWorld.volumes()) {
+            if (!remaining) break;
+            std::size_t const budget = std::min(WakePatchBudgetPerVolume, remaining);
+            auto result = wakeWorld.disturbVolume(volume.id, a, b, half, .75f, 35.f, 0, 10, budget);
+            remaining -= std::min(remaining, result.changed);
+        }
+        auto changes = wakeWorld.takeChanges();
+        std::size_t bytes = 0;
+        for (auto const& change : changes) {
+            wakeChanges += change.patches.size();
+            wakeMaxVolumePatches = std::max<std::uint64_t>(wakeMaxVolumePatches, change.patches.size());
+            bytes += 56u + change.patches.size() * 20u;
+            checksum += change.patches.empty() ? 0 : change.patches.back().density;
+        }
+        wakeMaxDeltaBytes = std::max(wakeMaxDeltaBytes, static_cast<std::uint64_t>(bytes));
+    });
+
+    double const tickUs = stepUs + queryUs + terrainUs + deltaUs + wakeUs;
     constexpr std::size_t fullChunks = (DefaultMaxCells + SnapshotChunkCells - 1) / SnapshotChunkCells;
     constexpr std::size_t snapshotBytes = 8u * (sizeof(SnapshotHeader) + DefaultMaxCells * sizeof(WireCell)) +
                                           8u * (fullChunks - 1) * sizeof(SnapshotHeader);
-    std::printf("step8_us=%.3f\nquery64_us=%.3f\nterrain8_us=%.3f\nsnapshot_copy8_us=%.3f\nsnapshot_pack8_us=%.3f\ndelta8_us=%.3f\nhot_tick_us=%.3f\nchunks_per_volume=%zu\nsnapshot_bytes_8=%zu\nchecksum=%llu\n",
-                stepUs, queryUs, terrainUs, snapshotUs, packUs, deltaUs, tickUs, fullChunks, snapshotBytes,
+    std::printf("step8_us=%.3f\nquery64_us=%.3f\nterrain8_us=%.3f\nsnapshot_copy8_us=%.3f\nsnapshot_pack8_us=%.3f\ndelta8_us=%.3f\nwake_us=%.3f\nhot_tick_us=%.3f\nchunks_per_volume=%zu\nsnapshot_bytes_8=%zu\nwake_changes=%llu\nwake_max_volume_patches=%llu\nwake_max_delta_bytes=%llu\nchecksum=%llu\n",
+                stepUs, queryUs, terrainUs, snapshotUs, packUs, deltaUs, wakeUs, tickUs, fullChunks, snapshotBytes,
+                static_cast<unsigned long long>(wakeChanges),
+                static_cast<unsigned long long>(wakeMaxVolumePatches),
+                static_cast<unsigned long long>(wakeMaxDeltaBytes),
                 static_cast<unsigned long long>(checksum));
     return tickUs <= 1000.0 ? 0 : 1;
 }
