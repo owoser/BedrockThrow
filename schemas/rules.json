@@ -1012,7 +1012,7 @@
       "key": "smokeHeight",
       "page": "M18",
       "title": "烟雾有效高度（格）",
-      "initial": 3.5,
+      "initial": 5.0,
       "min": 0.5,
       "max": 12.0,
       "step": 0.5,

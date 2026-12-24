@@ -158,7 +158,8 @@ void testSchemaFiveAndSix(fs::path const& dir, FakeCatalog const& catalog) {
 
     // Fields introduced by schema 7 are ignored for older documents, even if the
     // JSON contains them, matching the historical reader contract.
-    nlohmann::json voxelItem = {{"kind", "smoke"}, {"rules", {{"smokeVoxelSize", .75f}}}};
+    nlohmann::json voxelItem = {
+        {"kind", "smoke"}, {"rules", {{"smokeVoxelSize", .75f}, {"smokeHeight", 3.5f}, {"smokeLife", 18.f}}}};
     auto oldPath = dir / "schema-6-introduced.json";
     writeBytes(oldPath, make(6, {{"bedrock_throw:m18_smoke", voxelItem}}));
     State oldState;
@@ -166,10 +167,13 @@ void testSchemaFiveAndSix(fs::path const& dir, FakeCatalog const& catalog) {
     check(readStateFile(oldPath, oldState, &error), "schema5/6", "read schema6 introduced field");
     bool changed = false;
     check(migrateState(oldState, catalog, changed, &error), "schema5/6", "migrate schema6 introduced field");
-    if (auto found = oldState.items.find("bedrock_throw:m18_smoke"); found != oldState.items.end()) {
-        checkNear(found->second.rules[rule::smokeVoxelSize], Rules{}[rule::smokeVoxelSize], "schema5/6",
-                  "schema6 must not promote schema7-only overrides");
-    }
+    auto oldSmoke = oldState.items.find("bedrock_throw:m18_smoke");
+    check(oldSmoke != oldState.items.end(), "schema5/6", "schema6 smoke item survives via schema6 override");
+    checkNear(oldSmoke->second.rules[rule::smokeVoxelSize], Rules{}[rule::smokeVoxelSize], "schema5/6",
+              "schema6 must not promote schema7-only overrides");
+    checkNear(oldSmoke->second.rules[rule::smokeHeight], Rules{}[rule::smokeHeight], "schema5/6",
+              "schema6 smokeHeight must use the new default");
+    checkNear(oldSmoke->second.rules[rule::smokeLife], 18.f, "schema5/6", "schema6 smokeLife override survives");
 }
 
 void testSchemaSevenPruneRoundTrip(fs::path const& dir, FakeCatalog const& catalog) {
@@ -179,37 +183,48 @@ void testSchemaSevenPruneRoundTrip(fs::path const& dir, FakeCatalog const& catal
     initial.global[rule::numbers] = 1.f;
     Rules override = defaults;
     override[rule::radius] = alternateRadius;
+    Rules smokeOverride = defaults;
+    smokeOverride[rule::smokeHeight] = 3.5f;
     initial.items["bedrock_throw:m67_frag"] = {Frag, override};
     initial.items["bedrock_throw:removed"] = {Frag, override};
     initial.items["bedrock_throw:m84_flash"] = {Smoke, override};
+    initial.items["bedrock_throw:m18_smoke"] = {Smoke, smokeOverride};
 
     auto path = dir / "schema-7.json";
     std::string error;
     check(saveStateFile(path, initial, &error), "schema7", "save schema7 fixture");
     State loaded;
     check(readStateFile(path, loaded, &error), "schema7", "read schema7 fixture");
-    check(loaded.schema == 7 && loaded.items.size() == 3, "schema7", "round-trip preserves valid JSON items");
+    check(loaded.schema == 7 && loaded.items.size() == 4, "schema7", "round-trip preserves valid JSON items");
     checkNear(loaded.items.at("bedrock_throw:m67_frag").rules[rule::radius], alternateRadius, "schema7",
               "round-trip radius");
+    checkNear(loaded.items.at("bedrock_throw:m18_smoke").rules[rule::smokeHeight], 3.5f, "schema7",
+              "round-trip explicit smokeHeight");
 
     bool changed = false;
     State migrated = loaded;
     check(migrateState(migrated, catalog, changed, &error), "schema7", "prune schema7 state");
     check(changed, "schema7", "removing stale/mismatched items reports dirty");
     check(migrated.schema == 7, "schema7", "schema7 remains 7");
-    check(migrated.items.size() == 1 && migrated.items.contains("bedrock_throw:m67_frag"), "schema7",
-          "only matching catalog item remains");
+    check(migrated.items.size() == 2 && migrated.items.contains("bedrock_throw:m67_frag") &&
+              migrated.items.contains("bedrock_throw:m18_smoke"),
+          "schema7", "only matching catalog items remain");
     check(!migrated.items.contains("bedrock_throw:removed"), "schema7", "unknown item removed");
     check(!migrated.items.contains("bedrock_throw:m84_flash"), "schema7", "kind mismatch removed");
+    checkNear(migrated.items.at("bedrock_throw:m18_smoke").rules[rule::smokeHeight], 3.5f, "schema7",
+              "explicit smokeHeight survives migration");
 
     auto saved = dir / "schema-7-pruned.json";
     check(saveStateFile(saved, migrated, &error), "schema7", "save pruned state");
     State reread;
     check(readStateFile(saved, reread, &error), "schema7", "reread pruned state");
-    check(reread.items.size() == 1 && reread.items.contains("bedrock_throw:m67_frag"), "schema7",
-          "pruned state must round-trip");
+    check(reread.items.size() == 2 && reread.items.contains("bedrock_throw:m67_frag") &&
+              reread.items.contains("bedrock_throw:m18_smoke"),
+          "schema7", "pruned state must round-trip");
     checkNear(reread.items.at("bedrock_throw:m67_frag").rules[rule::radius], alternateRadius, "schema7",
               "pruned override survives round-trip");
+    checkNear(reread.items.at("bedrock_throw:m18_smoke").rules[rule::smokeHeight], 3.5f, "schema7",
+              "explicit smokeHeight survives round-trip");
     bool again = true;
     State stable = reread;
     check(migrateState(stable, catalog, again, &error), "schema7", "second migration succeeds");

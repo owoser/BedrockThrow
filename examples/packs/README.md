@@ -47,4 +47,4 @@ python -m unittest tests.test_pack_resources -v
 
 发布单个包为 ZIP 时可运行 `python -m tools.btpack build --pack examples/packs/test --output build/test.zip`。编译或打包失败不会替换上一次完整产物。
 
-0.4.0 的官方 M18 跟随弹体放烟。蓝烟示例保留固定爆点，便于对比和验证旧包兼容性。想改为跟随时，在物品的 `effects.smoke` 添加 `"releaseMode": "follow_projectile"`，再校验并编译；清单已经声明 `>=0.4.0 <0.5.0`。触发时机由 `trigger` 单独控制。示例还展示了 `smokeVoxelSize`、`smokeHeight`、`smokeVoxels`、`smokeActive` 与 `perceptionThickness` 的 0.4.0 写法。
+0.4.0 的官方 M18 跟随弹体放烟。蓝烟示例保留固定爆点，便于对比和验证旧包兼容性。想改为跟随时，在物品的 `effects.smoke` 添加 `"releaseMode": "follow_projectile"`，再校验并编译；清单已经声明 `>=0.4.0 <0.5.0`。触发时机由 `trigger` 单独控制。示例还展示了 `smokeVoxelSize`、`smokeHeight`、`smokeVoxels`、`smokeActive` 与 `perceptionThickness` 的 0.4.0 写法。`test:blue_smoke` 使用新的 5 格默认高度，烟体从落点地面向上覆盖，烟顶随扩散起伏；`rule_override` 仍显式写 `rules.smokeHeight: 3.0`，用于验证显式包覆盖不会被默认值更新改写。

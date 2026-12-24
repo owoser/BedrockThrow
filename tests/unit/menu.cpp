@@ -126,7 +126,7 @@ int main() {
     assert(rule::fields[size_t(rule::smokeVoxelSize)].initial == .5f);
     assert(rule::fields[size_t(rule::smokeVoxels)].initial == 4096.f);
     assert(rule::fields[size_t(rule::smokeActive)].initial == 8.f);
-    assert(rule::fields[size_t(rule::smokeHeight)].initial == 3.5f);
+    assert(rule::fields[size_t(rule::smokeHeight)].initial == 5.f);
     assert(defaultValue(smoke, smokeFields[0]) == 6);
 
     // A generated smoke particle owns the real color. The tint rule remains

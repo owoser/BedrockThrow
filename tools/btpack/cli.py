@@ -213,7 +213,7 @@ def _blue_smoke_files(pack_id: str, pack_name: str, version: str, authors: list[
             "item": {"max_stack_size": 8, "creative_group": "equipment"},
             "rules": {
                 "smokeRadius": 6, "smokeLife": 18, "smokeVoxelSize": 0.5,
-                "smokeHeight": 3.5, "smokeVoxels": 4096, "smokeActive": 8,
+                "smokeHeight": 5, "smokeVoxels": 4096, "smokeActive": 8,
             },
             "trigger": "impact",
             "effects": {"smoke": {"radius": 6, "duration": 18, "color": "#438AFF"}},

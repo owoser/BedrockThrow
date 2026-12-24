@@ -70,6 +70,7 @@ def exercise(mod):
     smoke = default_items["bedrock_throw:m18_smoke"]["rules"]
     assert smoke["smokeFollow"] == smoke["smokeRetain"] == smoke["smokeEmitter"] == 1
     assert smoke["smokeResidual"] == 3
+    assert (smoke["smokeRadius"], smoke["smokeHeight"], smoke["smokeVoxels"]) == (6, 5, 4096)
     for short, bounce, friction in [("m67_frag", .24, .38), ("m18_smoke", .12, .48), ("m84_flash", .18, .42)]:
         vals = default_items["bedrock_throw:" + short]["rules"]
         assert (vals["bounce"], vals["friction"], vals["waterBounce"]) == (bounce, friction, 0)
@@ -90,6 +91,7 @@ def exercise(mod):
     custom_item = items["test:blue_smoke"]
     assert custom_item["flight"] == "test:blue_smoke_flight"
     assert custom_item["rules"]["smokeLife"] == 18
+    assert custom_item["rules"]["smokeHeight"] == 5
     assert custom_item["rules"]["smokeFollow"] == 0
     assert items["bedrock_throw:m18_smoke"]["rules"]["smokeLife"] != 18
     assert custom_item["smoke_particle"].startswith("test:")
@@ -101,9 +103,14 @@ def exercise(mod):
     data["effects"]["smoke"]["duration"] = 17
     if "smokeLife" in data.get("rules", {}):
         data["rules"]["smokeLife"] = 17
+    if "smokeHeight" in data.get("rules", {}):
+        data["rules"]["smokeHeight"] = 3.5
     definition.write_text(json.dumps(data), encoding="utf8")
     run(mod, *compile_args)
-    assert check_output(output, ids)["test:blue_smoke"]["rules"]["smokeLife"] == 17
+    modified = check_output(output, ids)
+    assert modified["test:blue_smoke"]["rules"]["smokeLife"] == 17
+    assert modified["test:blue_smoke"]["rules"]["smokeHeight"] == 3.5
+    assert modified["bedrock_throw:m18_smoke"]["rules"]["smokeHeight"] == 5
     assert tree(output / "resource_pack") == {k[14:]: v for k, v in staged.items() if k.startswith("resource_pack/")}
     with ZipFile(mod / "packs/test.zip", "w", ZIP_DEFLATED) as archive:
         for file in custom.rglob("*"):

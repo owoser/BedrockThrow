@@ -101,6 +101,7 @@ for (const rel of requiredRepoFiles)
 
 const exampleItem = JSON.parse(readFileSync(join(repoRoot, 'examples/packs/test/data/test/throwables/blue_smoke.json'), 'utf8'))
 if (exampleItem.effects?.smoke?.color !== '#438AFF') errors.push('examples/packs/test smoke color drift')
+if (exampleItem.rules?.smokeHeight !== 5) errors.push('examples/packs/test smokeHeight drift')
 const exampleRecipe = JSON.parse(readFileSync(join(repoRoot, 'examples/packs/test/data/test/recipes/blue_smoke.json'), 'utf8'))
 const ingredients = exampleRecipe['minecraft:recipe_shapeless']?.ingredients?.map((entry) => entry.item) ?? []
 if (!ingredients.includes('bedrock_throw:m18_smoke') || !ingredients.includes('minecraft:blue_dye'))
@@ -124,6 +125,8 @@ if (data.fields.filter(f => f.module === 'M18' && f.key.startsWith('smokeCarve')
 if (data.fields.filter(f => f.key.startsWith('ceiling')).length !== 4) errors.push('ceiling controls incomplete')
 const back = data.fields.find(f => f.key === 'back')
 if (!back || back.initial !== 12 || back.step !== 1) errors.push('flash back default or step drifted')
+const height = data.fields.find(f => f.key === 'smokeHeight')
+if (!height || height.initial !== 5 || height.step !== 0.5) errors.push('smokeHeight default or step drifted')
 if (data.stats.properties !== data.fields.length) errors.push('property stats mismatch')
 for (const field of data.fields) {
   if (!field.key || !field.title || !field.module) errors.push(`invalid property row: ${JSON.stringify(field)}`)

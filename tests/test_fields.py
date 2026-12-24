@@ -96,7 +96,7 @@ class RuleValidationTests(unittest.TestCase):
         self.assertEqual(item["rules"]["smokeRadius"], 6)
         self.assertEqual(item["rules"]["smokeLife"], 18)
         self.assertEqual(item["rules"]["smokeVoxelSize"], 0.5)
-        self.assertEqual(item["rules"]["smokeHeight"], 3.5)
+        self.assertEqual(item["rules"]["smokeHeight"], 5.0)
         self.assertEqual(item["rules"]["smokeVoxels"], 4096)
         self.assertEqual(item["rules"]["smokeActive"], 8)
         self.assertEqual(item["physics"], {
@@ -112,6 +112,25 @@ class RuleValidationTests(unittest.TestCase):
         self.assertEqual(item["menu"]["fields"][0], {
             "key": "smokeRadius", "label": "半径", "control": "slider", "min": 1, "max": 12, "step": .5,
         })
+
+    def test_smoke_height_default_and_explicit_overrides(self) -> None:
+        item = base_item()
+        fields.normalize(item)
+        self.assertEqual(
+            (item["rules"]["smokeRadius"], item["rules"]["smokeHeight"], item["rules"]["smokeVoxels"]),
+            (6, 5, 4096),
+        )
+
+        explicit = base_item()
+        explicit["rules"] = {"smokeHeight": 3.5}
+        fields.normalize(explicit)
+        self.assertEqual(explicit["rules"]["smokeHeight"], 3.5)
+
+        custom_default = base_item()
+        custom_default["defaults"] = {"smokeHeight": 3.5}
+        fields.normalize(custom_default)
+        self.assertEqual(custom_default["rules"]["smokeHeight"], 5)
+        self.assertEqual(custom_default["defaults"]["smokeHeight"], 3.5)
 
     def test_rule_ranges_steps_and_relationships(self) -> None:
         cases = [

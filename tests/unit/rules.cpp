@@ -15,7 +15,10 @@ int main() {
     assert(Rules{}[back] == 12.f);
     assert(!Rules{}.error());
     assert(std::abs(Rules{}[smokeVoxelSize] - .5f) < .001f);
-    assert(Rules{}[smokeHeight] == 3.5f && Rules{}[smokeVoxels] == 4096.f && Rules{}[smokeActive] == 8.f);
+    assert(Rules{}[smokeRadius] == 6.f && Rules{}[smokeHeight] == 5.f && Rules{}[smokeVoxels] == 4096.f && Rules{}[smokeActive] == 8.f);
+    Rules explicitHeight;
+    explicitHeight[smokeHeight] = 3.5f;
+    assert(explicitHeight[smokeHeight] == 3.5f && !explicitHeight.error());
     assert(Rules{}[blindHold] == 1.8f && Rules{}[blindFade] == 2.f);
     assert(Rules{}[deafHold] == 2.f && Rules{}[deafRecover] == 3.5f);
     assert(std::abs(legacyBlindHold(4) - 1.8f) < .001f && std::abs(legacyBlindFade(4) - 2.2f) < .001f);

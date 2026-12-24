@@ -57,7 +57,7 @@ packs/test/
     "smokeRadius": 6,
     "smokeLife": 18,
     "smokeVoxelSize": 0.5,
-    "smokeHeight": 3.5,
+    "smokeHeight": 5,
     "smokeVoxels": 4096,
     "smokeActive": 8
   },
@@ -88,6 +88,8 @@ packs/test/
 ```
 
 继承定义只强制 `id` 与 `extends`。编译器会补齐名称、类型、规则默认值、飞行 ID、资源与菜单字段，禁止继承父 `id` 或父 `flight`。
+
+`smokeHeight` 的默认值为 5 格，半径 6 格与 4096 体素预算保持不变。继承时省略该字段会采用 5 格，显式写入 `3.5` 的旧包或存档会保留自己的覆盖。烟雾以落点地面为底向上覆盖，烟顶随扩散和烟冠相位起伏。
 
 ### 烟色与预设
 

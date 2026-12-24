@@ -20,7 +20,7 @@
     "selfSmoke": 1.0,
     "creativeSmoke": 1.0,
     "smokeVoxelSize": 0.5,
-    "smokeHeight": 3.5,
+    "smokeHeight": 5.0,
     "smokeVoxels": 4096,
     "smokeActive": 8,
     "smokeCarveRadius": 0.5,

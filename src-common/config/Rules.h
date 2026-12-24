@@ -108,7 +108,7 @@ enum Page { General, M67, M18, M84, Molotov, Debug, Physics, Perception };
  X(ceilingLife,Molotov,"底面燃烧时间（秒）",4,0.5,45,0.5) \
  X(ceilingLight,Molotov,"底面火光",1,0,1,1) \
  X(smokeVoxelSize,M18,"体素边长（格）",0.5,0.25,1,0.25) \
- X(smokeHeight,M18,"烟雾有效高度（格）",3.5,0.5,12,0.5) \
+ X(smokeHeight,M18,"烟雾有效高度（格）",5,0.5,12,0.5) \
  X(smokeVoxels,M18,"单烟团体素预算",4096,256,4096,256) \
  X(smokeActive,M18,"每维活跃烟团上限",8,1,32,1) \
  X(smokeCarveRadius,M18,"射线挖洞半径（格）",0.5,0.25,2,0.05) \

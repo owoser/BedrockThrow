@@ -61,7 +61,7 @@ packs/test/
     "smokeRadius": 6,
     "smokeLife": 18,
     "smokeVoxelSize": 0.5,
-    "smokeHeight": 3.5,
+    "smokeHeight": 5,
     "smokeVoxels": 4096,
     "smokeActive": 8,
     "smokeCarveRadius": 0.5,
@@ -96,6 +96,10 @@ packs/test/
 ### 烟色是保留还是自定义？
 
 上面的 `effects.smoke.color: "#438AFF"` 会让编译器生成固定彩色粒子并锁定 Alt+B 的烟色预设，面板显示“自定义色 #438AFF”与色块。如果删除 `color` 且不指定 `smoke_particle`，M18 的 `tint` 仍可在灰白、红、绿、紫之间切换。两种方式都合法，按你要的是固定钴蓝还是可调预设选择。
+
+### 烟雾高度怎么选？
+
+`smokeHeight` 的默认值为 5 格，烟体以落点地面为底向上覆盖，烟顶随扩散和烟冠相位起伏。半径 6 格与 4096 体素预算保持不变。继承时可以省略该字段沿用 5 格，也可以显式写入 `3.5` 保留旧包高度。旧存档中已经显式保存的 `3.5` 同样保留，不会因默认值更新被覆盖。
 
 ### 为什么不要写 `flight`？
 

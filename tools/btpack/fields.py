@@ -111,7 +111,7 @@ RULES: tuple[tuple[str, str, str, float, float, float, float], ...] = (
     ('ceilingLife', 'Molotov', '底面燃烧时间（秒）', 4.0, 0.5, 45.0, 0.5),
     ('ceilingLight', 'Molotov', '底面火光', 1.0, 0.0, 1.0, 1.0),
     ('smokeVoxelSize', 'M18', '体素边长（格）', 0.5, 0.25, 1.0, 0.25),
-    ('smokeHeight', 'M18', '烟雾有效高度（格）', 3.5, 0.5, 12.0, 0.5),
+    ('smokeHeight', 'M18', '烟雾有效高度（格）', 5.0, 0.5, 12.0, 0.5),
     ('smokeVoxels', 'M18', '单烟团体素预算', 4096.0, 256.0, 4096.0, 256.0),
     ('smokeActive', 'M18', '每维活跃烟团上限', 8.0, 1.0, 32.0, 1.0),
     ('smokeCarveRadius', 'M18', '射线挖洞半径（格）', 0.5, 0.25, 2.0, 0.05),

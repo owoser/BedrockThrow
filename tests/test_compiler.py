@@ -880,6 +880,7 @@ class CliAndCreateTests(unittest.TestCase):
         self.assertEqual(manifest["requires"], {"bedrock_throw": ">=0.4.0 <0.5.0"})
         self.assertEqual(item["id"], "sample:blue_smoke")
         self.assertEqual(item["rules"]["smokeVoxels"], 4096)
+        self.assertEqual(item["rules"]["smokeHeight"], 5)
         self.assertEqual(item["effects"]["smoke"]["color"], "#438AFF")
         self.assertEqual(display["extends"], "bedrock_throw:m18_smoke")
         again = cli.main(["create", str(target), "--id", "sample"])

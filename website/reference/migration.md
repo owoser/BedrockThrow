@@ -7,8 +7,9 @@
 3. 运行 `./btpack.exe validate --root . --json` 和 `./btpack.exe compile --root . --output .\cache\manual-migration --json`。需要新语义的包必须同步修改清单、Schema 和字段后重新编译。
 4. 世界配置从 Schema 1–6 迁到 schema 7，写入前保留 `.bak`。旧 `back` 等已保存的百分比原样保留，旧 `blind`/`ringing` 保持旧字段语义，并在缺少新曲线字段时按旧总时长派生 `blindHold`/`blindFade` 与 `deafHold`/`deafRecover`。新默认 `back` 为 12%，步长为 1。
 5. 旧 `flashRadius` 为 1–40 的合法小半径时，Schema 1–6 迁移和未显式写新半径的旧包会先协调 `flashFullRadius`、`flashConcussRadius`。Schema 7 显式写出的满效或震荡半径大于 `flashRadius` 时会直接报错，需要作者修正定义。
-6. 规则表从 89 项扩展到 138 项，旧 89 项顺序不变，新增体素烟雾、烟雾驱散、M84 三通道与 `Perception` 共享页。`Perception` 允许包和物品菜单配置，本机画质与无障碍选项不进入权威规则。
-7. 需要回退时先停服或关游戏，同时还原两端模组、原配置与世界备份。旧核心无法安全读取 Schema 7 与 0.4.0 字段布局。
+6. 烟雾有效高度 `smokeHeight` 的默认值调整为 5 格，半径 6 格与 4096 体素预算保持不变。烟雾以落点地形为底向上覆盖，烟顶随扩散和烟冠相位起伏。Schema 1–6 原本没有该字段，迁移后取 5。Schema 7 存档、预设或自制包中已经显式写入的 `3.5` 会原样保留，不因默认值调整被覆盖；若希望采用新高度，需要显式改为 `5` 或在 Alt+B 重置该项。
+7. 规则表从 89 项扩展到 138 项，旧 89 项顺序不变，新增体素烟雾、烟雾驱散、M84 三通道与 `Perception` 共享页。`Perception` 允许包和物品菜单配置，本机画质与无障碍选项不进入权威规则。
+8. 需要回退时先停服或关游戏，同时还原两端模组、原配置与世界备份。旧核心无法安全读取 Schema 7 与 0.4.0 字段布局。
 
 > 当前实现范围：0.4.0 规则表、Schema 7 迁移、Throw Pack 编译器、默认包和教学包已通过离线回归。体素烟雾、三通道闪光、生物感知、内部 TaCZ 适配与双端实机表现仍在集成验证，详见[构建与测试](/development/testing)。
 

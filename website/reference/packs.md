@@ -49,6 +49,8 @@
 
 旧 `blind` 和 `ringing` 仍保留旧总时长语义。缺少新曲线字段时，编译器按旧值派生 `blindHold`/`blindFade` 与 `deafHold`/`deafRecover` 并产生 `W_LEGACY_RULE_MIGRATION` 警告。`back` 的默认值改为 12%、步长为 1，显式旧值继续保留。旧 Schema 1–6 若只有合法小 `flashRadius`，迁移会先收敛新半径默认值再校验，Schema 7 的显式冲突值直接拒绝。
 
+M18 的 `smokeHeight` 默认值为 5 格，`smokeRadius` 6 格与 `smokeVoxels` 4096 体素预算保持不变。烟雾由落点地面向上覆盖，烟顶随扩散和烟冠相位起伏。旧存档、预设或第三方包已经显式写入的 `3.5` 会原样保留，不随默认值更新改写。
+
 ### 烟色与 `smoke_particle`
 
 | 物品声明 | 编译器/运行时行为 | Alt+B 烟色行 |
