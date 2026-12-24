@@ -2,82 +2,73 @@
 #include "compat/TaczProbe.h"
 #include "ll/api/mod/ModManagerRegistry.h"
 #include "ll/api/mod/Mod.h"
-#include <algorithm>
-#include <cctype>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace bt::compat::tacz {
 namespace {
-std::string lower(std::string_view value) {
-    std::string out(value);
-    for (auto& c : out)
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
-bool mentionsTacz(std::string_view value) {
-    auto lowered = lower(value);
-    return lowered.find("tacz") != std::string::npos || lowered.find("timeless and classics") != std::string::npos;
-}
-std::string trim(std::string_view value) {
-    while (!value.empty() && std::isspace(static_cast<unsigned char>(value.front())))
-        value.remove_prefix(1);
-    while (!value.empty() && std::isspace(static_cast<unsigned char>(value.back())))
-        value.remove_suffix(1);
-    return std::string(value);
-}
-std::string lipVersion(std::filesystem::path const& dir) {
+std::string readLip(std::filesystem::path const& dir) {
     std::ifstream input(dir / "lip.toml", std::ios::binary);
     if (!input) return {};
-    std::string line;
-    while (std::getline(input, line)) {
-        auto pos = line.find("version");
-        if (pos == std::string::npos) continue;
-        auto eq = line.find('=', pos);
-        if (eq == std::string::npos || line.find_first_not_of(" \t", eq + 1) == std::string::npos) continue;
-        auto value = trim(std::string_view(line).substr(eq + 1));
-        if (value.size() >= 2 && value.front() == '"' && value.back() == '"')
-            value = value.substr(1, value.size() - 2);
-        if (!value.empty()) return value;
-    }
-    return {};
+    std::string text((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+    if (text.size() > 64 * 1024) text.resize(64 * 1024);
+    return text;
+}
+
+struct Candidate {
+    std::string name;
+    std::string version;
+    bool enabled = false;
+};
+
+void setVersion(Probe& result, std::string const& version) {
+    result.version = version;
+    result.compatibility = trajectory::classifyTaczVersion(version);
 }
 } // namespace
 
 Probe probe() {
     Probe result;
-    bool found = false;
-    bool foundEnabled = false;
-    std::filesystem::path selectedDir;
+    std::vector<Candidate> candidates;
     for (auto& mod : ll::mod::ModManagerRegistry::getInstance().mods()) {
         auto const& manifest = mod.getManifest();
-        auto dirName = mod.getModDir().filename().string();
-        if (!mentionsTacz(mod.getName()) && !mentionsTacz(manifest.name) && !mentionsTacz(dirName)) continue;
-        if (!found || (mod.isEnabled() && !foundEnabled)) {
-            found = true;
-            foundEnabled = mod.isEnabled();
-            result.installed = true;
-            result.enabled = foundEnabled;
-            result.name = mod.getName();
-            result.version = manifest.version ? manifest.version->to_string() : std::string{};
-            selectedDir = mod.getModDir();
-        }
-        if (foundEnabled) break;
+        auto lip = parseLipIdentity(readLip(mod.getModDir()));
+        bool identity = !lip.id.empty() ? officialTaczIdentity(lip.id)
+                                        : exactTaczModuleName(mod.getName()) || exactTaczModuleName(manifest.name);
+        if (!identity) continue;
+        Candidate candidate;
+        candidate.name = mod.getName();
+        candidate.enabled = mod.isEnabled();
+        if (manifest.version) candidate.version = manifest.version->to_string();
+        if (candidate.version.empty()) candidate.version = lip.version;
+        candidates.push_back(std::move(candidate));
     }
-    if (!found) {
-        result.reason = "TaCZ module is not loaded";
+    if (candidates.empty()) {
+        result.reason = "official TaCZ module is not loaded";
         return result;
     }
-    if (result.version.empty()) result.version = lipVersion(selectedDir);
-    result.compatibility = trajectory::classifyTaczVersion(result.version);
+    result.installed = true;
+    std::vector<Candidate const*> active;
+    for (auto const& candidate : candidates)
+        if (candidate.enabled) active.push_back(&candidate);
+    if (active.size() > 1) {
+        result.enabled = true;
+        result.reason = "multiple enabled TaCZ candidates; refusing ambiguous entity-bullet adapter";
+        result.compatibility = trajectory::TaczCompatibility::UnsupportedVersion;
+        return result;
+    }
+    Candidate const* selected = active.empty() ? &candidates.front() : active.front();
+    result.enabled = selected->enabled;
+    result.name = selected->name;
+    setVersion(result, selected->version);
     if (!result.enabled) {
         result.reason = "TaCZ is loaded but disabled";
-        return result;
-    }
-    if (result.compatibility == trajectory::TaczCompatibility::Beta3) {
-        result.reason = "TaCZ 1.2.0-beta.3 entity bullets detected";
+    } else if (result.compatibility == trajectory::TaczCompatibility::Beta3) {
+        result.reason = "official TaCZ 1.2.0-beta.3 entity bullets detected";
     } else if (result.version.empty()) {
         result.reason = "TaCZ version is unavailable; entity bullets stay in fallback mode";
     } else {

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -18,8 +19,11 @@ struct Vec3f {
 };
 
 inline bool finite(Vec3f v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
+inline Vec3f operator+(Vec3f a, Vec3f b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
 inline Vec3f operator-(Vec3f a, Vec3f b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
-inline float length(Vec3f v) { return std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z); }
+inline Vec3f operator*(Vec3f v, float scale) { return {v.x * scale, v.y * scale, v.z * scale}; }
+inline float dot(Vec3f a, Vec3f b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+inline float length(Vec3f v) { return std::sqrt(dot(v, v)); }
 
 inline std::string lower(std::string_view value) {
     std::string result(value);
@@ -63,7 +67,36 @@ struct Segment {
     Vec3f to{};
 };
 
+struct ScanWindow {
+    std::size_t start = 0;
+    std::size_t count = 0;
+    std::size_t next = 0;
+};
+
+inline bool scanDue(std::uint64_t now, std::uint64_t last, std::uint64_t interval) {
+    return last == 0 || now < last || now - last >= interval;
+}
+
+inline bool shouldEnumerateEntities(bool anyActiveSmoke) { return anyActiveSmoke; }
+
+inline ScanWindow planScan(std::size_t cursor, std::size_t total, std::size_t budget) {
+    if (!total || !budget) return {};
+    std::size_t start = cursor % total;
+    std::size_t count = std::min(total - start, budget);
+    return {start, count, (start + count) % total};
+}
+
 class SegmentTracker {
+    struct Stored {
+        Vec3f from{};
+        Vec3f to{};
+    };
+    static constexpr std::size_t recentCapacity = 16;
+    struct Recent {
+        std::uint64_t tick = UINT64_MAX;
+        std::size_t count = 0;
+        std::array<Stored, recentCapacity> segments{};
+    };
     struct Track {
         int dimension = 0;
         std::uint64_t segment = 0;
@@ -72,18 +105,62 @@ class SegmentTracker {
         bool hasLast = false;
         Vec3f last{};
         Vec3f lastFrom{};
+        Recent recent{};
     };
     std::unordered_map<std::uint64_t, Track> tracks;
 
     static bool usable(Vec3f from, Vec3f to) {
         if (!finite(from) || !finite(to)) return false;
         float d = length(to - from);
-        return std::isfinite(d) && d >= 1e-4f && d <= maxSegment;
+        return std::isfinite(d) && d >= minSegment && d <= maxSegment;
+    }
+
+    struct Interval {
+        float lo = 0.f;
+        float hi = 0.f;
+    };
+
+    static std::optional<Stored> uncovered(Track const& track, Vec3f from, Vec3f to, std::uint64_t tick) {
+        float len = length(to - from);
+        if (!(len >= minSegment) || !std::isfinite(len)) return std::nullopt;
+        if (track.recent.tick != tick || track.recent.count == 0) return Stored{from, to};
+        Vec3f dir = (to - from) * (1.f / len);
+        std::array<Interval, recentCapacity> covered{};
+        std::size_t count = 0;
+        for (std::size_t i = 0; i < track.recent.count; ++i) {
+            Vec3f a = track.recent.segments[i].from - from;
+            Vec3f b = track.recent.segments[i].to - from;
+            float pa = dot(a, dir), pb = dot(b, dir);
+            float perpA = length(a - dir * pa), perpB = length(b - dir * pb);
+            if (perpA > overlapTolerance || perpB > overlapTolerance) continue;
+            float lo = std::clamp(std::min(pa, pb), 0.f, len);
+            float hi = std::clamp(std::max(pa, pb), 0.f, len);
+            if (hi - lo > minSegment) covered[count++] = {lo, hi};
+        }
+        if (count == 0) return Stored{from, to};
+        std::sort(covered.begin(), covered.begin() + count,
+                  [](Interval x, Interval y) { return x.lo < y.lo || (x.lo == y.lo && x.hi < y.hi); });
+        float cursor = 0.f;
+        float bestStart = 0.f, bestEnd = 0.f;
+        auto consider = [&](float start, float end) {
+            if (end - start > bestEnd - bestStart) {
+                bestStart = start;
+                bestEnd = end;
+            }
+        };
+        for (std::size_t i = 0; i < count; ++i) {
+            if (covered[i].lo > cursor) consider(cursor, covered[i].lo);
+            cursor = std::max(cursor, covered[i].hi);
+        }
+        if (cursor < len) consider(cursor, len);
+        if (bestEnd - bestStart < minSegment) return std::nullopt;
+        return Stored{from + dir * bestStart, from + dir * bestEnd};
     }
 
   public:
     static constexpr float minSegment = 1e-4f;
     static constexpr float maxSegment = 64.f;
+    static constexpr float overlapTolerance = .125f;
     static constexpr std::size_t maxSources = 4096;
     static constexpr std::uint64_t maxAge = 80;
 
@@ -101,16 +178,25 @@ class SegmentTracker {
             t = Track{};
             t.dimension = dimension;
         }
-        if (t.hasLast && t.lastTick == tick && t.lastFrom.x == from.x && t.lastFrom.y == from.y &&
-            t.lastFrom.z == from.z && t.last.x == to.x && t.last.y == to.y && t.last.z == to.z)
-            return std::nullopt;
+        if (t.recent.tick != tick) {
+            t.recent = Recent{};
+            t.recent.tick = tick;
+        }
+        auto fresh = uncovered(t, from, to, tick);
         t.seenTick = tick;
         t.lastTick = tick;
         t.lastFrom = from;
         t.last = to;
         t.hasLast = true;
+        if (!fresh) return std::nullopt;
+        if (t.recent.count < recentCapacity) {
+            t.recent.segments[t.recent.count++] = Stored{from, to};
+        } else {
+            std::move(t.recent.segments.begin() + 1, t.recent.segments.end(), t.recent.segments.begin());
+            t.recent.segments.back() = Stored{from, to};
+        }
         t.segment = t.segment == UINT64_MAX ? 1 : t.segment + 1;
-        return Segment{source, t.segment, dimension, from, to};
+        return Segment{source, t.segment, dimension, fresh->from, fresh->to};
     }
 
     // First observation only establishes an authoritative baseline. It never
@@ -164,4 +250,5 @@ class SegmentTracker {
     void clear() { tracks.clear(); }
     std::size_t size() const { return tracks.size(); }
 };
+;
 } // namespace bt::trajectory

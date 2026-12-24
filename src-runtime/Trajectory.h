@@ -18,6 +18,13 @@ struct Capabilities {
     bool motionHook = false;
     bool removeHook = false;
     bool collisionHook = false;
+    std::uint32_t scanIntervalTicks = 0;
+    std::uint64_t scanPasses = 0;
+    std::uint64_t scannedEntities = 0;
+    std::uint64_t lastScanMicros = 0;
+    std::uint64_t segments = 0;
+    std::uint64_t carved = 0;
+    std::size_t trackedSources = 0;
     std::string taczName;
     std::string taczVersion;
     std::string reason;
