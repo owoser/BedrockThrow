@@ -722,8 +722,13 @@ class Client {
     }
     void receive(Settings::Data const& data) {
         {
+            std::lock_guard lifecycle(lifecycleLock);
+            auto active = session.load(std::memory_order_relaxed);
+            if (!data.session || (active != data.session && pendingSession != data.session)) return;
+        }
+        {
             std::lock_guard guard(lock);
-            if (!session.load() || session.load() != data.session || data.rules.error()) return;
+            if (data.rules.error()) return;
             rules = data.rules;
             creativeEditor = (data.permissions & Creative) != 0;
         }
