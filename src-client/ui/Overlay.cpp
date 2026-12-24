@@ -1607,6 +1607,10 @@ bool capturesInput() {
 }
 bool mouse(ll::event::MouseInputEvent& e) {
     std::lock_guard lock(guard);
+    if (win.queued) {
+        e.cancel();
+        return true;
+    }
     if (!modal) return false;
     auto btn = e.actionButtonId();
     if (btn != MouseAction::ActionWheel && btn != MouseAction::ActionMoveRelative) {
@@ -1651,6 +1655,10 @@ bool mouse(ll::event::MouseInputEvent& e) {
 }
 bool key(ll::event::KeyInputEvent& e) {
     std::lock_guard lock(guard);
+    if (win.queued) {
+        e.cancel();
+        return true;
+    }
     if (!modal) return false;
     e.cancel();
     if (!e.isDown()) return true;
