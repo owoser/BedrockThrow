@@ -763,6 +763,7 @@ class PackSpec:
     tree: ScannedTree
     prefix: str
     manifest_rel: str
+    legacy_compat: bool = False
 
     def source_path(self, rel: str) -> str:
         inner = f"{self.prefix}/{rel}" if self.prefix and rel else (self.prefix or rel)
@@ -1150,6 +1151,13 @@ def order_packs(packs: Sequence[PackSpec], order: Sequence[str], bag: Diagnostic
     stack: list[str] = []
     result: list[PackSpec] = []
     for pack in packs:
+        if "bedrock_throw" not in pack.requires:
+            pack.legacy_compat = True
+            bag.warning(
+                "W_REQUIRES_MISSING",
+                "missing requires.bedrock_throw; compile in legacy 0.3.x compatibility mode and declare >=0.4.0 <0.5.0 before using 0.4.0 fields",
+                path=pack.manifest_location, pack=pack.id, field="requires.bedrock_throw",
+            )
         for required, expression in sorted(pack.requires.items()):
             if required != "bedrock_throw":
                 bag.warning("W_REQUIRE_UNKNOWN", f"unknown runtime requirement {required!r}", path=pack.manifest_location, pack=pack.id, field=f"requires.{required}")
@@ -1561,6 +1569,18 @@ def prepare_project(root: str | os.PathLike[str], *, base: str | os.PathLike[str
     resolved_displays = _resolve_catalog(display_by_id, "display", bag, is_item=False)
     working_items = {key: deepcopy(value) for key, value in resolved_items.items()}
     _attach_displays(working_items, raw_by_id, resolved_displays, bag)
+    for patch in patches:
+        if not patch.spec.legacy_compat:
+            continue
+        target = working_items.get(patch.target)
+        kind = target.get("kind") if isinstance(target, dict) and isinstance(target.get("kind"), str) else None
+        from .fields import introduced_040_patch_paths
+        for path_name in introduced_040_patch_paths(kind, patch.replace):
+            bag.error(
+                "E_LEGACY_040_FIELD",
+                f"{path_name} is a 0.4.0 field; declare requires.bedrock_throw >=0.4.0 before using it",
+                path=patch.location, pack=patch.spec.id, field=path_name,
+            )
     _apply_patches(working_items, patches, bag)
 
     normalize = normalize_fn or _load_normalize()
@@ -1574,9 +1594,20 @@ def prepare_project(root: str | os.PathLike[str], *, base: str | os.PathLike[str
         item["flight"] = flight_for(item_id)
         if item.get("kind") not in KINDS:
             bag.error("E_KIND", "compiled item must have kind frag, smoke, flash, or bottle", path=owner.location, pack=owner.spec.id, field="kind")
+        if owner.spec.legacy_compat:
+            from .fields import introduced_040_paths
+            new_paths = introduced_040_paths(owner.data)
+            if new_paths:
+                for path_name in new_paths:
+                    bag.error(
+                        "E_LEGACY_040_FIELD",
+                        f"{path_name} is a 0.4.0 field; declare requires.bedrock_throw >=0.4.0 before using it",
+                        path=owner.location, pack=owner.spec.id, field=path_name,
+                    )
+                continue
         try:
             from .fields import legacy_migration_warnings
-            for notice in legacy_migration_warnings(item):
+            for notice in legacy_migration_warnings(owner.data, legacy=owner.spec.legacy_compat):
                 bag.warning("W_LEGACY_RULE_MIGRATION", notice, path=owner.location,
                             pack=owner.spec.id, field="rules")
             normalize(item)
@@ -2394,11 +2425,17 @@ def build_pack_zip(pack: str | os.PathLike[str], output: str | os.PathLike[str],
                         parse_json_bytes(payload)
                     except JsonInputError as exc:
                         bag.error("E_JSON", f"{path}: {exc}", path=path, line=exc.line, column=exc.column, pack=spec.id)
-            if any(key in spec.requires for key in ("bedrock_throw",)):
+            if "bedrock_throw" in spec.requires:
                 version = Version(host_version or DEFAULT_CONTENT_VERSION)
                 for key, expression in spec.requires.items():
                     if key == "bedrock_throw" and not VersionRange.parse(expression).contains(version):
                         bag.error("E_RUNTIME_VERSION", f"requires bedrock_throw {expression}, host is {version}", path=rel_manifest, pack=spec.id, field=f"requires.{key}")
+            else:
+                bag.warning(
+                    "W_REQUIRES_MISSING",
+                    "missing requires.bedrock_throw; declare >=0.4.0 <0.5.0 before using 0.4.0 fields",
+                    path=rel_manifest, pack=spec.id, field="requires.bedrock_throw",
+                )
     diagnostics = bag.sorted()
     if any(d.is_error for d in diagnostics):
         return PackZipResult(False, pack_path, output_path, diagnostics, raw_manifest)

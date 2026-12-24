@@ -503,8 +503,12 @@ class CompileTests(unittest.TestCase):
                                  generate_fn=stub_generate)
         self.assertTrue(result.success, [d.format() for d in result.diagnostics])
         warnings = [d for d in result.diagnostics if d.code == "W_LEGACY_RULE_MIGRATION"]
-        self.assertEqual(len({d.message for d in warnings}), 2)
+        self.assertEqual(len({d.message for d in warnings}), 3)
         self.assertTrue(all(d.severity == "warning" for d in warnings))
+        joined = " | ".join(d.message for d in warnings)
+        self.assertIn("blind", joined)
+        self.assertIn("ringing", joined)
+        self.assertIn("back", joined)
         item = next(item for item in result.items if item["id"] == "bedrock_throw:m18_smoke")
         rules = item["rules"]
         self.assertEqual((rules["blind"], rules["blindHold"], rules["blindFade"]), (4, 1.8, 2.2))
@@ -512,6 +516,59 @@ class CompileTests(unittest.TestCase):
         self.assertEqual(rules["back"], 25)
         self.assertEqual(rules["flashFullRadius"], 4)
         self.assertEqual(rules["flashConcussRadius"], 6.5)
+
+    def test_missing_requires_runs_legacy_compat_with_warning(self) -> None:
+        pack_path = self.packs / "test" / "pack.json"
+        pack_data = json.loads(pack_path.read_text(encoding="utf-8"))
+        pack_data.pop("requires", None)
+        write_json(pack_path, pack_data)
+        item_path = self.packs / "test" / "data" / "test" / "throwables" / "blue_smoke.json"
+        item = json.loads(item_path.read_text(encoding="utf-8"))
+        item["rules"].update({"back": 25, "blind": 4, "ringing": 6})
+        write_json(item_path, item)
+        result = compile_project(self.root, self.output, base=self.base, host_version="0.4.0",
+                                 generate_fn=stub_generate)
+        self.assertTrue(result.success, [d.format() for d in result.diagnostics])
+        self.assertTrue(any(d.code == "W_REQUIRES_MISSING" and d.pack == "test"
+                            for d in result.diagnostics))
+        legacy = [d.message for d in result.diagnostics if d.code == "W_LEGACY_RULE_MIGRATION"]
+        self.assertTrue(any("back" in message for message in legacy))
+        compiled = next(item for item in result.items if item["id"] == "test:blue_smoke")
+        self.assertEqual(compiled["rules"]["back"], 25)
+        self.assertEqual((compiled["rules"]["blindHold"], compiled["rules"]["blindFade"]), (1.8, 2.2))
+
+    def test_missing_requires_rejects_explicit_040_fields(self) -> None:
+        pack_path = self.packs / "test" / "pack.json"
+        pack_data = json.loads(pack_path.read_text(encoding="utf-8"))
+        pack_data.pop("requires", None)
+        write_json(pack_path, pack_data)
+        item_path = self.packs / "test" / "data" / "test" / "throwables" / "blue_smoke.json"
+        item = json.loads(item_path.read_text(encoding="utf-8"))
+        item["rules"]["smokeVoxelSize"] = 0.5
+        write_json(item_path, item)
+        result = compile_project(self.root, self.output, base=self.base, host_version="0.4.0",
+                                 generate_fn=stub_generate)
+        self.assertFalse(result.success)
+        error = next(d for d in result.diagnostics if d.code == "E_LEGACY_040_FIELD")
+        self.assertIn("rules.smokeVoxelSize", error.message)
+        self.assertEqual(error.pack, "test")
+
+    def test_missing_requires_patch_rejects_explicit_040_fields(self) -> None:
+        patch = self.packs / "legacy_patch"
+        write_json(patch / "pack.json", {
+            "format_version": 1, "id": "legacy_patch", "name": "Legacy Patch",
+            "version": "1.0.0", "authors": ["T"], "type": "patch",
+            "dependencies": {"test": "^1.2.0"},
+        })
+        write_json(patch / "patches" / "legacy.json", {
+            "target": "test:blue_smoke", "replace": {"rules.perceptionThickness": 1.2},
+        })
+        result = compile_project(self.root, self.output, base=self.base, host_version="0.4.0",
+                                 generate_fn=stub_generate)
+        self.assertFalse(result.success)
+        error = next(d for d in result.diagnostics if d.code == "E_LEGACY_040_FIELD")
+        self.assertIn("rules.perceptionThickness", error.message)
+        self.assertEqual(error.pack, "legacy_patch")
 
     def test_legacy_flash_small_radius_survives_inheritance_and_patch(self) -> None:
         default_legacy = self.packs / "default" / "data" / "bedrock_throw" / "throwables" / "m84_legacy.json"

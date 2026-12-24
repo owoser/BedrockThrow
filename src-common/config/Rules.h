@@ -178,10 +178,30 @@ inline constexpr bool introducedInV2(Key k) {
            k == creativeFlash || k == selfBottle || k == creativeBottle || k == testShield;
 }
 inline constexpr bool introducedInV4(Key k) { return k >= smokeVoxelSize; }
-inline float legacyBlindHold(float total) { return std::round(std::max(0.f, total) * .45f * 10.f) / 10.f; }
-inline float legacyBlindFade(float total) { return std::max(0.f, total - legacyBlindHold(total)); }
-inline float legacyDeafHold(float total) { return std::round(std::max(0.f, total) * (2.f / 5.5f) * 10.f) / 10.f; }
-inline float legacyDeafRecover(float total) { return std::max(0.f, total - legacyDeafHold(total)); }
+// Legacy durations migrate in integer tenths of a second. Positive halves
+// round up, then the hold ratio is applied as exact rational arithmetic so
+// C++ and Python produce identical tenths for every old pack value.
+inline int legacyTenths(float total) {
+    if (!(total > 0.f) || !std::isfinite(total)) return 0;
+    return static_cast<int>(std::floor(double(total) * 10.0 + .5));
+}
+inline int legacyRatioTenths(int tenths, int numerator, int denominator) {
+    if (tenths <= 0 || numerator <= 0 || denominator <= 0) return 0;
+    auto const top = 2LL * tenths * numerator + denominator;
+    return static_cast<int>(top / (2LL * denominator));
+}
+inline int legacyBlindHoldTenths(int tenths) { return legacyRatioTenths(tenths, 9, 20); }
+inline int legacyDeafHoldTenths(int tenths) { return legacyRatioTenths(tenths, 4, 11); }
+inline float legacyBlindHold(float total) { return float(legacyBlindHoldTenths(legacyTenths(total))) / 10.f; }
+inline float legacyBlindFade(float total) {
+    int const tenths = legacyTenths(total);
+    return float(std::max(0, tenths - legacyBlindHoldTenths(tenths))) / 10.f;
+}
+inline float legacyDeafHold(float total) { return float(legacyDeafHoldTenths(legacyTenths(total))) / 10.f; }
+inline float legacyDeafRecover(float total) {
+    int const tenths = legacyTenths(total);
+    return float(std::max(0, tenths - legacyDeafHoldTenths(tenths))) / 10.f;
+}
 struct Rules {
     std::array<float, count> value{};
     Rules() {

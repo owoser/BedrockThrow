@@ -8,6 +8,7 @@ src-common/config/Rules.h.
 from __future__ import annotations
 
 from copy import deepcopy
+from fractions import Fraction
 import math
 from pathlib import Path
 import re
@@ -458,27 +459,57 @@ MODULE_PARAM_RULES: dict[str, dict[str, str | dict[str, str]]] = {
 
 _LOWER_KEYS = {key.lower(): key for key in RULE_KEYS}
 CURVE_RULE_KEYS = frozenset({"blindHold", "blindFade", "deafHold", "deafRecover"})
+LEGACY_RULE_COUNT = RULE_KEYS.index("smokeVoxelSize")
+INTRODUCED_040_KEYS = frozenset(RULE_KEYS[LEGACY_RULE_COUNT:])
+FLASH_NEW_CURVE_KEYS = frozenset({"hold", "blindhold", "blind_hold", "fade", "blindfade", "blind_fade"})
+TINNITUS_NEW_CURVE_KEYS = frozenset({"hold", "deafhold", "deaf_hold", "recover", "deafrecover", "deaf_recover"})
 
 
-def _legacy_curve_split(total: int | float, ratio: float) -> tuple[int | float, int | float]:
-    tenths = round(float(total) * 10)
-    hold = int(round(tenths * ratio)) / 10.0
-    fade = max(0.0, tenths / 10.0 - hold)
-    return _clean_number(hold), _clean_number(fade)
+def _positive_tenths(total: int | float) -> int:
+    try:
+        value = float(total)
+    except (TypeError, ValueError):
+        return 0
+    if not math.isfinite(value) or value <= 0.0:
+        return 0
+    return int(math.floor(value * 10.0 + 0.5))
 
 
-def _apply_legacy_curves(rules: dict[str, int | float], defaults: dict[str, int | float] | None,
+def _positive_ratio_round(tenths: int, numerator: int, denominator: int) -> int:
+    if tenths <= 0 or numerator <= 0 or denominator <= 0:
+        return 0
+    return (2 * tenths * numerator + denominator) // (2 * denominator)
+
+
+def _legacy_curve_split(total: int | float, numerator: int | float,
+                        denominator: int | None = None) -> tuple[int | float, int | float]:
+    """Split a legacy duration using integer tenths and an exact rational ratio.
+
+    When ``denominator`` is omitted, ``numerator`` is read as a ratio and
+    reduced to a small rational first so existing callers keep working.
+    Positive halves round up in both C++ and Python.
+    """
+    if denominator is None:
+        ratio = Fraction(str(float(numerator))).limit_denominator(1000)
+        num, den = ratio.numerator, ratio.denominator
+    else:
+        num, den = int(numerator), int(denominator)
+    tenths = _positive_tenths(total)
+    hold_tenths = _positive_ratio_round(tenths, num, den)
+    hold = _clean_number(hold_tenths / 10.0)
+    fade = _clean_number(max(0, tenths - hold_tenths) / 10.0)
+    return hold, fade
+
+
+def _apply_legacy_curves(table: dict[str, int | float], defaults: dict[str, int | float] | None = None,
                          *, flash: bool, hearing: bool) -> None:
-    if flash:
-        hold, fade = _legacy_curve_split(rules["blind"], 0.45)
-        rules["blindHold"], rules["blindFade"] = hold, fade
-        if defaults is not None:
-            defaults["blindHold"], defaults["blindFade"] = hold, fade
-    if hearing:
-        hold, recover = _legacy_curve_split(rules["ringing"], 2.0 / 5.5)
-        rules["deafHold"], rules["deafRecover"] = hold, recover
-        if defaults is not None:
-            defaults["deafHold"], defaults["deafRecover"] = hold, recover
+    for target in (table, defaults):
+        if target is None:
+            continue
+        if flash and "blind" in target:
+            target["blindHold"], target["blindFade"] = _legacy_curve_split(target["blind"], 9, 20)
+        if hearing and "ringing" in target:
+            target["deafHold"], target["deafRecover"] = _legacy_curve_split(target["ringing"], 4, 11)
 
 
 def _snap_rule(path: str, value: Any, spec: tuple[str, str, str, float, float, float, float]) -> int | float:
@@ -526,13 +557,9 @@ def normalize_rules(raw: Any, kind: str) -> dict[str, int | float]:
                 _fail(f"rules.{name}", "global and debug rules cannot be modified by packs")
         result[name] = normalized
     if "blind" in raw and "blindHold" not in raw and "blindFade" not in raw:
-        ordered = dict(result)
-        _apply_legacy_curves(ordered, None, flash=True, hearing=False)
-        result.update(ordered)
+        _apply_legacy_curves(result, flash=True, hearing=False)
     if "ringing" in raw and "deafHold" not in raw and "deafRecover" not in raw:
-        ordered = dict(result)
-        _apply_legacy_curves(ordered, None, flash=False, hearing=True)
-        result.update(ordered)
+        _apply_legacy_curves(result, flash=False, hearing=True)
     if "flashRadius" in raw:
         radius = float(result["flashRadius"])
         if "flashFullRadius" not in raw:
@@ -1202,22 +1229,115 @@ TOP_LEVEL_FIELDS = frozenset({
 })
 
 
-def legacy_migration_warnings(item: Mapping[str, Any]) -> list[str]:
-    """Describe legacy duration fields that will be mapped to 0.4.0 curves."""
+def legacy_migration_warnings(item: Mapping[str, Any], *, legacy: bool = False) -> list[str]:
+    """Describe legacy duration and semantic fields that map into 0.4.0."""
     raw_rules = item.get("rules") if isinstance(item.get("rules"), Mapping) else {}
     raw_effects = item.get("effects") if isinstance(item.get("effects"), Mapping) else {}
     flash = raw_effects.get("flash") if isinstance(raw_effects.get("flash"), Mapping) else {}
     tinnitus = raw_effects.get("tinnitus") if isinstance(raw_effects.get("tinnitus"), Mapping) else {}
+    smoke = raw_effects.get("smoke") if isinstance(raw_effects.get("smoke"), Mapping) else {}
+    flash_keys = {str(k).lower() for k in flash}
+    tinnitus_keys = {str(k).lower() for k in tinnitus}
+    smoke_keys = {str(k).lower() for k in smoke}
     notices: list[str] = []
-    legacy_flash = "blind" in raw_rules or any(str(k).lower() in {"duration", "blind"} for k in flash)
-    explicit_flash = "blindHold" in raw_rules or "blindFade" in raw_rules
+
+    legacy_flash = "blind" in raw_rules or bool(flash_keys & {"duration", "blind"})
+    explicit_flash = ("blindHold" in raw_rules or "blindFade" in raw_rules
+                      or bool(flash_keys & FLASH_NEW_CURVE_KEYS))
     if legacy_flash and not explicit_flash:
         notices.append("legacy blind duration maps to blindHold/blindFade; prefer the 0.4.0 curve fields")
-    legacy_hearing = "ringing" in raw_rules or any(str(k).lower() in {"duration", "seconds", "ringing"} for k in tinnitus)
-    explicit_hearing = "deafHold" in raw_rules or "deafRecover" in raw_rules
+
+    legacy_hearing = "ringing" in raw_rules or bool(tinnitus_keys & {"duration", "seconds", "ringing"})
+    explicit_hearing = ("deafHold" in raw_rules or "deafRecover" in raw_rules
+                        or bool(tinnitus_keys & TINNITUS_NEW_CURVE_KEYS))
     if legacy_hearing and not explicit_hearing:
         notices.append("legacy ringing duration maps to deafHold/deafRecover; prefer the 0.4.0 curve fields")
+
+    back_value: Any = None
+    if "back" in raw_rules:
+        back_value = raw_rules.get("back")
+    elif "back" in flash_keys:
+        back_value = next(value for key, value in flash.items() if str(key).lower() == "back")
+    elif "back" in tinnitus_keys:
+        back_value = next(value for key, value in tinnitus.items() if str(key).lower() == "back")
+    if back_value is not None:
+        numeric = float(back_value) if _is_number(back_value) and not isinstance(back_value, bool) else None
+        if numeric is None or abs(numeric - 12.0) > 1e-9:
+            notices.append("legacy back percentage is preserved as 0-100; the 0.4.0 default is 12")
+
+    if legacy and ("aiCover" in raw_rules or bool(smoke_keys & {"cover", "aicover", "ai_cover"})):
+        notices.append("legacy aiCover is migrated to 0.4.0 smoke perception coverage; verify the perception fields")
+
+    radius: float | None = None
+    if "flashRadius" in raw_rules and _is_number(raw_rules.get("flashRadius")):
+        radius = float(raw_rules["flashRadius"])
+    else:
+        for key, value in flash.items():
+            if str(key).lower() == "radius" and _is_number(value):
+                radius = float(value)
+                break
+    if radius is not None and math.isfinite(radius):
+        full_explicit = ("flashFullRadius" in raw_rules
+                         or bool(flash_keys & {"fullradius", "full_radius", "flashfullradius"}))
+        concuss_explicit = ("flashConcussRadius" in raw_rules
+                            or bool(flash_keys & {"concussradius", "concuss_radius", "flashconcussradius"}))
+        if not full_explicit and radius < 4.0:
+            notices.append(
+                f"legacy flashRadius {_clean_number(radius)} clamps implicit flashFullRadius 4 to {_clean_number(radius)}; set flashFullRadius explicitly"
+            )
+        if not concuss_explicit and radius < 6.5:
+            notices.append(
+                f"legacy flashRadius {_clean_number(radius)} clamps implicit flashConcussRadius 6.5 to {_clean_number(radius)}; set flashConcussRadius explicitly"
+            )
     return notices
+
+
+def _effect_rule_for_path(kind: str | None, module: str, param: str) -> str | None:
+    mapping = MODULE_PARAM_RULES.get(module, {}).get(param.lower())
+    if isinstance(mapping, Mapping):
+        value = mapping.get(kind or "")
+        return value if isinstance(value, str) else None
+    return mapping if isinstance(mapping, str) else None
+
+
+def introduced_040_paths(item: Mapping[str, Any]) -> list[str]:
+    """Return explicitly authored 0.4.0-only fields in a raw item definition."""
+    paths: list[str] = []
+    kind = item.get("kind") if isinstance(item.get("kind"), str) else None
+    for table_name in ("rules", "defaults"):
+        table = item.get(table_name)
+        if isinstance(table, Mapping):
+            for key in table:
+                if key in INTRODUCED_040_KEYS:
+                    paths.append(f"{table_name}.{key}")
+    effects = item.get("effects")
+    if isinstance(effects, Mapping):
+        for module, config in effects.items():
+            if not isinstance(config, Mapping):
+                continue
+            for param in config:
+                if _effect_rule_for_path(kind, str(module), str(param)) in INTRODUCED_040_KEYS:
+                    paths.append(f"effects.{module}.{param}")
+    return sorted(set(paths))
+
+
+def introduced_040_patch_paths(kind: str | None, replace: Mapping[str, Any]) -> list[str]:
+    paths: list[str] = []
+
+    def walk(prefix: list[str], value: Any) -> None:
+        if isinstance(value, Mapping) and value:
+            for key, child in value.items():
+                walk(prefix + str(key).split("."), child)
+            return
+        if len(prefix) >= 2 and prefix[0] in ("rules", "defaults") and prefix[1] in INTRODUCED_040_KEYS:
+            paths.append(".".join(prefix))
+        elif (len(prefix) >= 3 and prefix[0] == "effects"
+              and _effect_rule_for_path(kind, prefix[1], prefix[2]) in INTRODUCED_040_KEYS):
+            paths.append(".".join(prefix))
+
+    for raw_path, value in replace.items():
+        walk(str(raw_path).split("."), value)
+    return sorted(set(paths))
 
 
 def normalize(item: dict[str, Any]) -> None:
@@ -1248,6 +1368,7 @@ def normalize(item: dict[str, Any]) -> None:
     if not isinstance(flight, str) or len(flight) > 127 or not ITEM_ID_RE.fullmatch(flight):
         _fail("flight", "must be a namespaced lowercase identifier")
     raw_rules = item.get("rules") if isinstance(item.get("rules"), dict) else {}
+    raw_defaults = item.get("defaults") if isinstance(item.get("defaults"), dict) else {}
     raw_effects = item.get("effects") if isinstance(item.get("effects"), dict) else {}
     rules = normalize_rules(item.get("rules"), kind)
     defaults = normalize_rules(item["defaults"], kind) if "defaults" in item else None
@@ -1255,12 +1376,22 @@ def normalize(item: dict[str, Any]) -> None:
     _sync_effect_rules(effects, rules, defaults, kind)
     raw_flash = raw_effects.get("flash") if isinstance(raw_effects.get("flash"), dict) else {}
     raw_tinnitus = raw_effects.get("tinnitus") if isinstance(raw_effects.get("tinnitus"), dict) else {}
-    flash_legacy = any(str(k).lower() in {"duration", "blind"} for k in raw_flash)
-    deaf_legacy = any(str(k).lower() in {"duration", "seconds", "ringing"} for k in raw_tinnitus)
-    if flash_legacy and "blindHold" not in raw_rules and "blindFade" not in raw_rules:
-        _apply_legacy_curves(rules, defaults, flash=True, hearing=False)
-    if deaf_legacy and "deafHold" not in raw_rules and "deafRecover" not in raw_rules:
-        _apply_legacy_curves(rules, defaults, flash=False, hearing=True)
+    flash_keys = {str(k).lower() for k in raw_flash}
+    tinnitus_keys = {str(k).lower() for k in raw_tinnitus}
+    flash_legacy = bool(flash_keys & {"duration", "blind"})
+    deaf_legacy = bool(tinnitus_keys & {"duration", "seconds", "ringing"})
+    flash_effect_explicit = bool(flash_keys & FLASH_NEW_CURVE_KEYS)
+    deaf_effect_explicit = bool(tinnitus_keys & TINNITUS_NEW_CURVE_KEYS)
+    if flash_legacy:
+        if not (flash_effect_explicit or "blindHold" in raw_rules or "blindFade" in raw_rules):
+            _apply_legacy_curves(rules, flash=True, hearing=False)
+        if defaults is not None and not (flash_effect_explicit or "blindHold" in raw_defaults or "blindFade" in raw_defaults):
+            _apply_legacy_curves(defaults, flash=True, hearing=False)
+    if deaf_legacy:
+        if not (deaf_effect_explicit or "deafHold" in raw_rules or "deafRecover" in raw_rules):
+            _apply_legacy_curves(rules, flash=False, hearing=True)
+        if defaults is not None and not (deaf_effect_explicit or "deafHold" in raw_defaults or "deafRecover" in raw_defaults):
+            _apply_legacy_curves(defaults, flash=False, hearing=True)
     flash_keys = {str(k).lower() for k in raw_flash}
     flash_radius_touched = "flashRadius" in raw_rules or bool(flash_keys & {"radius"})
     explicit_full = ("flashFullRadius" in raw_rules or "flashFullRadius" in raw_flash
@@ -1316,6 +1447,7 @@ __all__ = [
     "DEFAULT_EFFECTS", "DEFAULT_PHYSICS", "DEFAULT_RULES", "EFFECT_ORDER", "EFFECT_NUMBER_PARAMS",
     "EFFECT_BOOL_PARAMS", "EFFECT_STRING_PARAMS", "FORMAT_VERSION", "KINDS", "MODULE_PARAM_RULES",
     "PAGE_BY_KIND", "RULES", "RULES_BY_KEY", "RULES_SOURCE", "RULE_KEYS", "STATUS_EFFECTS",
-    "default_rules", "legacy_migration_warnings", "normalize", "normalize_display", "normalize_effects", "normalize_item_config",
+    "default_rules", "introduced_040_paths", "introduced_040_patch_paths", "legacy_migration_warnings",
+    "normalize", "normalize_display", "normalize_effects", "normalize_item_config",
     "normalize_menu", "normalize_physics", "normalize_rules", "normalize_trigger",
 ]

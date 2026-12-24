@@ -20,6 +20,18 @@ int main() {
     assert(Rules{}[deafHold] == 2.f && Rules{}[deafRecover] == 3.5f);
     assert(std::abs(legacyBlindHold(4) - 1.8f) < .001f && std::abs(legacyBlindFade(4) - 2.2f) < .001f);
     assert(std::abs(legacyDeafHold(6) - 2.2f) < .001f && std::abs(legacyDeafRecover(6) - 3.8f) < .001f);
+    for (float total : {1.f, 3.f, 5.f, 7.f}) {
+        int const tenths = legacyTenths(total);
+        int const hold = legacyBlindHoldTenths(tenths);
+        int const fade = tenths - hold;
+        assert(std::abs(legacyBlindHold(total) - float(hold) / 10.f) < .001f);
+        assert(std::abs(legacyBlindFade(total) - float(fade) / 10.f) < .001f);
+    }
+    assert(legacyTenths(1.f) == 10 && legacyBlindHoldTenths(10) == 5);
+    assert(legacyTenths(3.f) == 30 && legacyBlindHoldTenths(30) == 14);
+    assert(legacyTenths(5.f) == 50 && legacyBlindHoldTenths(50) == 23);
+    assert(legacyTenths(7.f) == 70 && legacyBlindHoldTenths(70) == 32);
+    assert(legacyDeafHoldTenths(60) == 22);
     Rules legacy;
     legacy[blind] = 4;
     legacy[ringing] = 6;

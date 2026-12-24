@@ -194,6 +194,63 @@ class RuleValidationTests(unittest.TestCase):
         self.assertEqual(explicit["rules"]["deafHold"], 1.4)
         self.assertEqual(explicit["rules"]["deafRecover"], 3.5)
 
+    def test_legacy_curve_split_matches_cpp_integer_rounding(self) -> None:
+        cases = [(1.0, 0.5, 0.5), (3.0, 1.4, 1.6), (5.0, 2.3, 2.7), (7.0, 3.2, 3.8)]
+        for total, hold, fade in cases:
+            with self.subTest(total=total):
+                self.assertEqual(fields._legacy_curve_split(total, 0.45), (hold, fade))
+                item = base_item("flash", "test:flash")
+                item["rules"] = {"blind": total}
+                fields.normalize(item)
+                self.assertEqual(item["rules"]["blindHold"], hold)
+                self.assertEqual(item["rules"]["blindFade"], fade)
+        self.assertEqual(fields._legacy_curve_split(6, 2.0 / 5.5), (2.2, 3.8))
+
+    def test_explicit_effect_curves_win_over_legacy_duration(self) -> None:
+        item = base_item("flash", "test:flash")
+        item["effects"] = {
+            "flash": {"duration": 4, "hold": 1.2},
+            "tinnitus": {"duration": 6, "hold": 1.1},
+        }
+        fields.normalize(item)
+        self.assertEqual(
+            (item["rules"]["blind"], item["rules"]["blindHold"], item["rules"]["blindFade"]),
+            (4, 1.2, 2.0),
+        )
+        self.assertEqual(
+            (item["rules"]["ringing"], item["rules"]["deafHold"], item["rules"]["deafRecover"]),
+            (6, 1.1, 3.5),
+        )
+        fade_only = base_item("flash", "test:flash")
+        fade_only["effects"] = {"flash": {"blind": 4, "fade": 1.0}}
+        fields.normalize(fade_only)
+        self.assertEqual((fade_only["rules"]["blindFade"], fade_only["rules"]["blindHold"]), (1.0, 1.8))
+        defaults_explicit = base_item("flash", "test:flash")
+        defaults_explicit["rules"] = {"blind": 4}
+        defaults_explicit["defaults"] = {"blind": 8, "blindHold": 1.1, "blindFade": 0.9}
+        defaults_explicit["effects"] = {"flash": {"duration": 4}}
+        fields.normalize(defaults_explicit)
+        self.assertEqual(
+            (defaults_explicit["defaults"]["blindHold"], defaults_explicit["defaults"]["blindFade"]),
+            (1.1, 0.9),
+        )
+
+    def test_defaults_legacy_curves_use_own_totals(self) -> None:
+        rules = {"blind": 4, "ringing": 6}
+        defaults = {"blind": 8, "ringing": 9}
+        fields._apply_legacy_curves(rules, defaults, flash=True, hearing=True)
+        self.assertEqual((rules["blindHold"], rules["blindFade"]), (1.8, 2.2))
+        self.assertEqual((rules["deafHold"], rules["deafRecover"]), (2.2, 3.8))
+        self.assertEqual((defaults["blindHold"], defaults["blindFade"]), (3.6, 4.4))
+        self.assertEqual((defaults["deafHold"], defaults["deafRecover"]), (3.3, 5.7))
+        item = base_item("flash", "test:flash")
+        item["rules"] = {"blind": 4, "ringing": 6}
+        item["defaults"] = {"blind": 8, "ringing": 9}
+        item["effects"] = {"flash": {"duration": 4}}
+        fields.normalize(item)
+        self.assertEqual((item["defaults"]["blindHold"], item["defaults"]["blindFade"]), (1.8, 2.2))
+        self.assertEqual((item["defaults"]["deafHold"], item["defaults"]["deafRecover"]), (3.3, 5.7))
+
     def test_flash_radius_relations_and_legacy_clamp(self) -> None:
         legacy = base_item("flash", "test:flash")
         legacy["rules"] = {"flashRadius": 1}
@@ -216,6 +273,23 @@ class RuleValidationTests(unittest.TestCase):
         self.assertEqual(len(notices), 2)
         item["rules"].update({"blindHold": 1.8, "deafHold": 2.0})
         self.assertEqual(fields.legacy_migration_warnings(item), [])
+        explicit = base_item("flash", "test:flash")
+        explicit["effects"] = {
+            "flash": {"duration": 4, "hold": 1.2},
+            "tinnitus": {"duration": 6, "hold": 1.1},
+        }
+        self.assertEqual(fields.legacy_migration_warnings(explicit), [])
+        back = base_item("flash", "test:flash")
+        back["rules"] = {"back": 25}
+        self.assertTrue(any("back" in notice for notice in fields.legacy_migration_warnings(back)))
+        radius = base_item("flash", "test:flash")
+        radius["rules"] = {"flashRadius": 2}
+        radius_notices = fields.legacy_migration_warnings(radius)
+        self.assertTrue(any("flashFullRadius" in notice for notice in radius_notices))
+        self.assertTrue(any("flashConcussRadius" in notice for notice in radius_notices))
+        legacy_smoke = base_item("smoke")
+        legacy_smoke["rules"] = {"aiCover": 1}
+        self.assertTrue(any("aiCover" in notice for notice in fields.legacy_migration_warnings(legacy_smoke, legacy=True)))
 
 
 class MenuTests(unittest.TestCase):
