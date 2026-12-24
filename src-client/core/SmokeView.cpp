@@ -1,0 +1,389 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#include "SmokeView.h"
+#include "SmokeRender.h"
+#include "protocol/Smoke.h"
+#include "state/SmokeReplica.h"
+#include "ll/api/memory/Hook.h"
+#include "ll/api/service/TargetedBedrock.h"
+#include "mc/client/game/ClientInstance.h"
+#include "mc/client/player/LocalPlayer.h"
+#include "mc/client/renderer/game/LevelRenderer.h"
+#include "mc/deps/minecraft_renderer/objects/FrameRenderObject.h"
+#include "mc/deps/core/string/HashedString.h"
+#include "mc/deps/minecraft_renderer/objects/NameTagRenderObject.h"
+#include "mc/deps/minecraft_renderer/objects/ViewRenderObject.h"
+#include "mc/network/NetEventCallback.h"
+#include "mc/network/NetworkIdentifier.h"
+#include "mc/world/actor/Actor.h"
+#include "mc/world/level/Level.h"
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cstdint>
+#include <deque>
+#include <mutex>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace bt::smokeview {
+namespace {
+constexpr std::size_t maxInbox = 256;
+
+struct Incoming {
+    enum class Kind : std::uint8_t { Snapshot, Delta, Event, Remove } kind = Kind::Snapshot;
+    bt::smoke::SnapshotHeader snapshot{};
+    bt::smoke::DeltaHeader delta{};
+    bt::smoke::EventHeader event{};
+    bt::smoke::RemoveHeader remove{};
+    std::vector<bt::smoke::Cell> cells;
+};
+struct Target {
+    bt::smoke::Vec3f pos{};
+    std::string name;
+};
+struct OutgoingRequest {
+    std::uint32_t session = 0;
+    std::int32_t dimension = 0;
+    std::uint32_t volumeId = 0, knownRevision = 0;
+    std::uint16_t flags = 0;
+};
+
+std::mutex guard;
+bt::smoke::Replica replica;
+std::deque<Incoming> inbox;
+std::vector<Target> targets;
+std::uint32_t activeSession = 0;
+std::int32_t activeDimension = -1;
+std::uint32_t tickCounter = 0;
+std::uint32_t nextFullResync = 0;
+std::size_t lastSamples = 0;
+bool hookInstalled = false;
+bool overflowed = false;
+std::uint32_t nextRequestId = 1;
+std::unordered_map<std::uint32_t, std::uint32_t> nextResync;
+std::atomic_bool enabledFlag{false};
+std::atomic_int qualityPref{2};
+std::atomic_bool particlesOnlyPref{false};
+std::atomic_bool hideNamesPref{true};
+
+bool push(Incoming&& packet) {
+    std::lock_guard lock(guard);
+    if (inbox.size() >= maxInbox) {
+        overflowed = true;
+        return false;
+    }
+    inbox.push_back(std::move(packet));
+    return true;
+}
+
+struct SnapshotHandler final
+    : ll::network::PacketHandlerBase<SnapshotHandler, bt::smoke::SmokeSnapshot, ll::network::PacketSide::Client> {
+    void handlePacket(NetworkIdentifier const&, NetEventCallback&, ll::network::PacketSide,
+                      bt::smoke::SmokeSnapshot const& packet) const {
+        if (!packet.valid()) return;
+        Incoming item;
+        item.kind = Incoming::Kind::Snapshot;
+        item.snapshot = packet.header;
+        item.cells.assign(packet.cells.begin(), packet.cells.begin() + packet.header.cellCount);
+        push(std::move(item));
+    }
+};
+struct DeltaHandler final
+    : ll::network::PacketHandlerBase<DeltaHandler, bt::smoke::SmokeDelta, ll::network::PacketSide::Client> {
+    void handlePacket(NetworkIdentifier const&, NetEventCallback&, ll::network::PacketSide,
+                      bt::smoke::SmokeDelta const& packet) const {
+        if (!packet.valid()) return;
+        Incoming item;
+        item.kind = Incoming::Kind::Delta;
+        item.delta = packet.header;
+        if (packet.header.cellCount)
+            item.cells.assign(packet.cells.begin(), packet.cells.begin() + packet.header.cellCount);
+        push(std::move(item));
+    }
+};
+struct EventHandler final
+    : ll::network::PacketHandlerBase<EventHandler, bt::smoke::SmokeEvent, ll::network::PacketSide::Client> {
+    void handlePacket(NetworkIdentifier const&, NetEventCallback&, ll::network::PacketSide,
+                      bt::smoke::SmokeEvent const& packet) const {
+        if (!packet.valid()) return;
+        Incoming item;
+        item.kind = Incoming::Kind::Event;
+        item.event = packet.header;
+        push(std::move(item));
+    }
+};
+struct RemoveHandler final
+    : ll::network::PacketHandlerBase<RemoveHandler, bt::smoke::SmokeRemove, ll::network::PacketSide::Client> {
+    void handlePacket(NetworkIdentifier const&, NetEventCallback&, ll::network::PacketSide,
+                      bt::smoke::SmokeRemove const& packet) const {
+        if (!packet.valid()) return;
+        Incoming item;
+        item.kind = Incoming::Kind::Remove;
+        item.remove = packet.header;
+        push(std::move(item));
+    }
+};
+
+char const* effectName(Layer layer, std::uint8_t tint) {
+    static constexpr char const* names[3][4] = {
+        {"bedrock_throw:smoke_cloud_white", "bedrock_throw:smoke_cloud_red",
+         "bedrock_throw:smoke_cloud_green", "bedrock_throw:smoke_cloud_purple"},
+        {"bedrock_throw:smoke_inner_white", "bedrock_throw:smoke_inner_red",
+         "bedrock_throw:smoke_inner_green", "bedrock_throw:smoke_inner_purple"},
+        {"bedrock_throw:smoke_edge_white", "bedrock_throw:smoke_edge_red",
+         "bedrock_throw:smoke_edge_green", "bedrock_throw:smoke_edge_purple"},
+    };
+    return names[std::clamp(int(layer), 0, 2)][tint & 3u];
+}
+
+void queueResync(std::vector<OutgoingRequest>& requests, std::uint32_t session, std::int32_t dimension,
+                 std::uint32_t volumeId, std::uint32_t knownRevision, std::uint16_t flags, std::uint32_t now) {
+    if (!session) return;
+    if (volumeId) {
+        auto it = nextResync.find(volumeId);
+        if (it != nextResync.end() && now < it->second) return;
+        nextResync[volumeId] = now + 12;
+    } else {
+        if (now < nextFullResync) return;
+        nextFullResync = now + 20;
+    }
+    requests.push_back({session, dimension, volumeId, knownRevision, flags});
+}
+
+void applyInbox(std::uint32_t session, std::int32_t dimension, std::uint32_t now,
+                std::vector<OutgoingRequest>& requests) {
+    if (overflowed) {
+        overflowed = false;
+        inbox.clear();
+        nextResync.clear();
+        queueResync(requests, session, dimension, 0, 0, bt::smoke::RequestAll, now);
+        return;
+    }
+    while (!inbox.empty()) {
+        Incoming packet = std::move(inbox.front());
+        inbox.pop_front();
+        bt::smoke::ApplyResult result = bt::smoke::ApplyResult::Invalid;
+        std::uint32_t volumeId = 0;
+        std::uint32_t known = 0;
+        switch (packet.kind) {
+        case Incoming::Kind::Snapshot:
+            volumeId = packet.snapshot.volumeId;
+            known = packet.snapshot.revision;
+            result = replica.applySnapshot(packet.snapshot, packet.cells);
+            break;
+        case Incoming::Kind::Delta:
+            volumeId = packet.delta.volumeId;
+            if (auto* current = replica.find(volumeId)) known = current->revision;
+            result = replica.applyDelta(packet.delta, packet.cells);
+            break;
+        case Incoming::Kind::Event:
+            volumeId = packet.event.volumeId;
+            if (auto* current = replica.find(volumeId)) known = current->revision;
+            result = replica.applyEvent(packet.event);
+            break;
+        case Incoming::Kind::Remove:
+            volumeId = packet.remove.volumeId;
+            if (auto* current = replica.find(volumeId)) known = current->revision;
+            result = replica.applyRemove(packet.remove);
+            break;
+        }
+        if (result == bt::smoke::ApplyResult::Gap || result == bt::smoke::ApplyResult::Invalid)
+            queueResync(requests, session, dimension, volumeId, known, volumeId ? 0 : bt::smoke::RequestAll, now);
+    }
+}
+
+void sendRequest(OutgoingRequest const& request) {
+    bt::smoke::SmokeRequest packet;
+    packet.header.session = request.session;
+    packet.header.requestId = nextRequestId++;
+    if (!nextRequestId) nextRequestId = 1;
+    packet.header.dimension = request.dimension;
+    packet.header.volumeId = request.volumeId;
+    packet.header.knownRevision = request.knownRevision;
+    packet.header.flags = request.flags;
+    if (packet.header.valid()) packet.sendToServer();
+}
+
+void refreshTargets(Player& player, std::int32_t dimension) {
+    std::vector<Target> found;
+    if (auto actors = player.getLevel().getRuntimeActorList(); !actors.empty()) {
+        found.reserve(16);
+        for (auto* actor : actors) {
+            if (!actor || actor == &player || !actor->isAlive() || !actor->isPlayer() ||
+                std::int32_t(actor->getDimensionId()) != dimension)
+                continue;
+            auto head = actor->getHeadPos();
+            std::string name = actor->getNameTag();
+            found.push_back({{head.x, head.y + .35f, head.z}, std::move(name)});
+        }
+    }
+    std::lock_guard lock(guard);
+    targets.swap(found);
+}
+
+void filterNameTags(ViewRenderObject const& constObj) {
+    if (!enabledFlag.load(std::memory_order_relaxed) || !hideNamesPref.load(std::memory_order_relaxed)) return;
+    auto const& view = constObj.mViewData.get();
+    auto cameraGlm = view.mCameraPos.get();
+    bt::smoke::Vec3f camera{cameraGlm.x, cameraGlm.y, cameraGlm.z};
+    auto& renderObj = const_cast<ViewRenderObject&>(constObj);
+    auto& tags = renderObj.mNameTagState.get().mNameTags.get();
+    if (tags.empty()) return;
+    std::lock_guard lock(guard);
+    if (!replica.active() || targets.empty()) return;
+    for (auto& tag : tags) {
+        auto posGlm = tag.mPos.get();
+        bt::smoke::Vec3f tagPos{posGlm.x, posGlm.y, posGlm.z};
+        auto const& text = tag.mNameTag.get();
+        for (auto const& target : targets) {
+            auto direct = target.pos - tagPos;
+            auto relative = (target.pos - camera) - tagPos;
+            bool located = bt::smoke::dot(direct, direct) <= 2.25f ||
+                           bt::smoke::dot(relative, relative) <= 2.25f;
+            if (!located) continue;
+            if (!text.empty() && !target.name.empty() && text.find(target.name) == std::string::npos) continue;
+            if (!replica.occluded(camera, target.pos, 1.f)) continue;
+            // NameTagRenderObject has no available move assignment in this
+            // MCNAPI revision and its LinearAllocator cannot be reconstructed.
+            // This collection belongs to the current frame, so suppress the
+            // entry in place without moving or allocating render objects.
+            tag.mNameTag.get().clear();
+            tag.mScale = 0.f;
+            tag.mTagColor.get().a = 0.f;
+            tag.mTextColor.get().a = 0.f;
+            tag.mLineHeight = 0.f;
+            break;
+        }
+    }
+}
+LL_TYPE_INSTANCE_HOOK(NameTagFilter, ll::memory::HookPriority::High, LevelRenderer,
+                      &LevelRenderer::renderLevel, void, ScreenContext& context,
+                      FrameRenderObject const& frame) {
+    for (auto& view : const_cast<FrameRenderObject&>(frame).mViews.get()) filterNameTags(view);
+    origin(context, frame);
+}
+} // namespace
+
+bool enable() {
+    if (!hookInstalled) {
+        if (NameTagFilter::hook() != 0) return false;
+        hookInstalled = true;
+    }
+    enabledFlag.store(true, std::memory_order_relaxed);
+    return true;
+}
+
+void disable() {
+    enabledFlag.store(false, std::memory_order_relaxed);
+    if (hookInstalled) {
+        NameTagFilter::unhook();
+        hookInstalled = false;
+    }
+    clear();
+}
+
+void clear() {
+    std::lock_guard lock(guard);
+    inbox.clear();
+    replica.clear();
+    targets.clear();
+    activeSession = 0;
+    activeDimension = -1;
+    tickCounter = 0;
+    nextFullResync = 0;
+    lastSamples = 0;
+    overflowed = false;
+    nextResync.clear();
+}
+
+void prefs(int quality, bool particlesOnly) {
+    qualityPref.store(std::clamp(quality, 0, 2), std::memory_order_relaxed);
+    particlesOnlyPref.store(particlesOnly, std::memory_order_relaxed);
+}
+
+void names(bool enabled) { hideNamesPref.store(enabled, std::memory_order_relaxed); }
+
+void tick(Player& player, std::uint32_t session) {
+    if (!enabledFlag.load(std::memory_order_relaxed)) return;
+    if (!session) {
+        clear();
+        return;
+    }
+    auto& level = player.getLevel();
+    if (!level.isClientSide()) return;
+    std::int32_t dimension = std::int32_t(player.getDimensionId());
+    std::vector<Sample> samples;
+    std::vector<OutgoingRequest> requests;
+    bool active = false;
+    {
+        std::lock_guard lock(guard);
+        if (activeSession != session || activeDimension != dimension) {
+            replica.reset(session, dimension);
+            targets.clear();
+            nextResync.clear();
+            activeSession = session;
+            activeDimension = dimension;
+            tickCounter = 0;
+            nextFullResync = 0;
+            overflowed = false;
+        }
+        auto now = ++tickCounter;
+        applyInbox(session, dimension, now, requests);
+        replica.step(1);
+        active = replica.active();
+        if (active) {
+            auto eye = player.getEyePos();
+            bt::smoke::Vec3f at{eye.x, eye.y, eye.z};
+            int quality = qualityPref.load(std::memory_order_relaxed);
+            bool particlesOnly = particlesOnlyPref.load(std::memory_order_relaxed);
+            SampleOptions options;
+            options.quality = quality;
+            options.tick = now;
+            options.budget = budgetForQuality(quality, particlesOnly);
+            options.viewDistance = quality == 0 ? 32.f : quality == 1 ? 42.f : 56.f;
+            samples = sample(replica.volumes(), dimension, at, options);
+            lastSamples = samples.size();
+        } else {
+            targets.clear();
+            lastSamples = 0;
+        }
+    }
+    for (auto const& request : requests) sendRequest(request);
+    if (!active) return;
+    auto eye = player.getEyePos();
+    bt::smoke::Vec3f eyePos{eye.x, eye.y, eye.z};
+    auto& world = static_cast<ILevel&>(level);
+    for (auto const& sample : samples) {
+        auto delta = sample.at - eyePos;
+        if (bt::smoke::dot(delta, delta) < .36f) continue; // local wisps never become a screen wash
+        std::uint8_t tint = sample.tint & 3u;
+        world.addParticleEffect(HashedString(effectName(sample.layer, tint)),
+                                Vec3{sample.at.x, sample.at.y, sample.at.z});
+    }
+    if (hideNamesPref.load(std::memory_order_relaxed)) refreshTargets(player, dimension);
+    else {
+        std::lock_guard lock(guard);
+        targets.clear();
+    }
+}
+
+Status status() {
+    Status result;
+    result.enabled = enabledFlag.load(std::memory_order_relaxed);
+    result.quality = qualityPref.load(std::memory_order_relaxed);
+    result.particlesOnly = particlesOnlyPref.load(std::memory_order_relaxed);
+    result.hideNames = hideNamesPref.load(std::memory_order_relaxed);
+    std::lock_guard lock(guard);
+    result.active = replica.active();
+    result.session = activeSession;
+    result.dimension = activeDimension;
+    result.volumes = replica.volumes().size();
+    result.cells = 0;
+    for (auto const& volume : replica.volumes()) result.cells += volume.cells.size();
+    result.samples = lastSamples;
+    return result;
+}
+} // namespace bt::smokeview
+
+
