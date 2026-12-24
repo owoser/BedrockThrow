@@ -334,7 +334,8 @@ inline Result evaluate(Memory& memory, Input const& raw, Policy const& policy) {
     result.targetVisible = result.sightAllowed || view.contactAllowed;
 
     bool warden = has(input.traits, Warden);
-    bool deafHigh = std::clamp(sanitize(input.deaf), 0.f, 1.f) >= policy.hearingMuteThreshold;
+    bool deafHigh = warden && view.effectiveDeaf >= policy.hearingMuteThreshold;
+    if (now >= memory.wardenOverloadUntil) memory.wardenOverloadUntil = 0;
     if (warden && deafHigh && !memory.deafHigh && now >= memory.wardenCooldownUntil) {
         memory.wardenOverloadUntil = addTicks(now, policy.wardenOverload);
         memory.wardenCooldownUntil = addTicks(now, policy.wardenCooldown);

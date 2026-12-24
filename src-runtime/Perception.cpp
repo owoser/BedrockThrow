@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "Perception.h"
 #include "Flash.h"
+#include "Smoke.h"
+#ifndef BT_PERCEPTION_UNIT_TEST
 #include "ll/api/memory/Hook.h"
 #include "ll/api/service/Bedrock.h"
 #include "mc/deps/core/math/Vec3.h"
@@ -23,6 +25,7 @@
 #include "mc/world/level/ILevel.h"
 #include "mc/world/level/Level.h"
 #include "mc/world/level/pathfinder/Path.h"
+#endif
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -31,16 +34,6 @@
 #include <unordered_map>
 #include <utility>
 #include <vector>
-
-#if __has_include("Smoke.h")
-#include "Smoke.h"
-#else
-namespace bt::smoke {
-float thickness(int dimension, Vec3 const& from, Vec3 const& to);
-bool active(int dimension);
-bool anyActive();
-} // namespace bt::smoke
-#endif
 
 namespace bt::perception {
 namespace {
@@ -86,17 +79,20 @@ bool setTargetHookAvailable = false;
 
 bool recovering(Memory const& memory) { return memory.blocked || memory.reopening; }
 
+// An overload can outlast the flash envelope. Keep hooks live until the observer recovers.
+bool gatesTarget(Memory const& memory) { return recovering(memory) || memory.wardenOverloadUntil != 0; }
+
 void recountRecoveryLocked() {
     unsigned count = 0;
     for (auto const& [id, memory] : memories)
-        if (recovering(memory)) ++count;
+        if (gatesTarget(memory)) ++count;
     recoveryCount.store(count, std::memory_order_relaxed);
 }
 
 void storeMemoryLocked(std::uint64_t observer, Memory const& memory) {
     auto it = memories.find(observer);
-    bool const wasRecovering = it != memories.end() && recovering(it->second);
-    bool const nowRecovering = recovering(memory);
+    bool const wasRecovering = it != memories.end() && gatesTarget(it->second);
+    bool const nowRecovering = gatesTarget(memory);
     if (it == memories.end())
         memories.emplace(observer, memory);
     else
@@ -113,8 +109,21 @@ void storeMemoryLocked(std::uint64_t observer, Memory const& memory) {
 void eraseMemoryLocked(std::uint64_t observer) {
     auto it = memories.find(observer);
     if (it == memories.end()) return;
-    if (recovering(it->second)) recoveryCount.fetch_sub(1, std::memory_order_relaxed);
+    if (gatesTarget(it->second)) recoveryCount.fetch_sub(1, std::memory_order_relaxed);
     memories.erase(it);
+}
+
+// Target loss must not reset the observer's overload latch or resistance timer.
+// Keep the observer scheduled while that state still needs sampling or expiry.
+bool releaseTargetLocked(std::uint64_t observer, Memory memory, Ticks now) {
+    resetTargetMemory(memory);
+    observations.erase(observer);
+    if (memory.deafHigh || now < memory.wardenOverloadUntil || now < memory.wardenCooldownUntil) {
+        storeMemoryLocked(observer, memory);
+        return true;
+    }
+    eraseMemoryLocked(observer);
+    return false;
 }
 
 bool validId(ActorUniqueID const& id) { return !(id == ActorUniqueID::INVALID_ID()); }
@@ -219,22 +228,19 @@ Policy prepareEffects(Actor const& observer, Traits traits, Vec3 const& viewTarg
     Policy chosen = basePolicy();
     bool smokePolicySelected = false;
     int dimension = static_cast<int>(observer.getDimensionId());
-#if __has_include("Smoke.h")
     if (bt::smoke::anyActive() && smokeActive(dimension)) {
         bt::smoke::SegmentInfluence influence =
             bt::smoke::segmentInfluence(dimension, observer.getEyePos(), viewTarget);
-        float allThickness = 0.f;
-        float coverThickness = 0.f;
+        float coverSum = 0.f;
         float normalizedLoad = 0.f;
         float best = -1.f;
         bool anyCover = false;
         bool hideNames = false;
         for (auto const& volume : influence.volumes) {
             if (!(volume.thickness > 0.f) || !std::isfinite(volume.thickness)) continue;
-            allThickness += volume.thickness;
             if (!volume.aiCover) continue;
             anyCover = true;
-            coverThickness += volume.thickness;
+            coverSum += volume.thickness;
             Policy policy = Policy::fromRules(volume.rules);
             if (volume.occlusionMilli >= 250 && volume.occlusionMilli <= 8000)
                 policy.minThickness = std::clamp(float(volume.occlusionMilli) * .001f, .25f, 8.f);
@@ -247,18 +253,14 @@ Policy prepareEffects(Actor const& observer, Traits traits, Vec3 const& viewTarg
                 chosen = policy;
             }
         }
-        input.smokeThickness = anyCover
-                                   ? combinedSmokeThickness(influence.thickness, allThickness, coverThickness)
-                                   : 0.f;
-        input.smokeLoad = anyCover
-                              ? combinedSmokeLoad(influence.thickness, allThickness, normalizedLoad)
-                              : 0.f;
+        // Decoration must affect neither side of the overlap ratio.
+        input.smokeThickness = anyCover ? sanitize(influence.coverThickness) : 0.f;
+        input.smokeLoad = combinedSmokeLoad(input.smokeThickness, coverSum, normalizedLoad);
         if (anyCover) {
             chosen.hidePvpNames = hideNames;
             smokePolicySelected = true;
         }
     }
-#endif
     auto id = actorId(observer);
     bt::flash::Status status{};
     if (id && bt::flash::query(decodeId(id), status, now)) {
@@ -314,7 +316,6 @@ void remember(Actor const& actor) {
     auto id = actorId(actor);
     if (!id || actor.isPlayer() || actor.isClientSide()) return;
     auto weak = actor.getEntityContext().getWeakRef();
-    int dimension = static_cast<int>(actor.getDimensionId());
     std::lock_guard lock(stateMutex);
     tracked.insert_or_assign(id, weak);
     maintenancePending.store(true, std::memory_order_relaxed);
@@ -433,6 +434,7 @@ void advanceIdleRecovery(Ticks now, Ticks recoveryTicks) {
             memory.reopenedAt = 0;
         }
         memory.deafHigh = false;
+        if (now >= memory.wardenOverloadUntil) memory.wardenOverloadUntil = 0;
     }
     recountRecoveryLocked();
 }
@@ -542,7 +544,7 @@ LL_TYPE_INSTANCE_HOOK(PerceptionSetTarget, ll::memory::HookPriority::High, Mob, 
     {
         std::lock_guard lock(stateMutex);
         auto it = memories.find(observerId);
-        recovery = it != memories.end() && (it->second.blocked || it->second.reopening);
+        recovery = it != memories.end() && gatesTarget(it->second);
     }
     if (!effect && !recovery) {
         origin(target);
@@ -557,9 +559,7 @@ LL_TYPE_INSTANCE_HOOK(PerceptionSetTarget, ll::memory::HookPriority::High, Mob, 
         if (it != memories.end()) memory = it->second;
         result = evaluate(memory, input, policy);
         if (result.clearTarget) {
-            eraseMemoryLocked(observerId);
-            observations.erase(observerId);
-            tracked.erase(observerId);
+            releaseTargetLocked(observerId, memory, now);
         } else {
             storeMemoryLocked(observerId, memory);
             observations[observerId] =
@@ -573,7 +573,7 @@ LL_TYPE_INSTANCE_HOOK(PerceptionSetTarget, ll::memory::HookPriority::High, Mob, 
             followMemory(*this, observerId, result.lastKnown, now, result.controlStrength);
         else
             stopNavigation(*this, observerId, true);
-        if (!result.clearTarget) remember(*this);
+        if (!result.clearTarget || has(traits, Warden)) remember(*this);
         return;
     }
     origin(target);
@@ -627,7 +627,7 @@ void discoverTargets(Level& level, Ticks now) {
         if (!active && recoveryPresent) {
             std::lock_guard lock(stateMutex);
             auto it = memories.find(id);
-            active = it != memories.end() && recovering(it->second);
+            active = it != memories.end() && gatesTarget(it->second);
         }
         if (!active) continue;
         found.push_back({id, dimension, actor->getEntityContext().getWeakRef()});
@@ -754,7 +754,7 @@ void tick(Level& level, std::uint64_t now) {
         std::vector<std::uint64_t> finishedNavigation;
         {
             std::lock_guard lock(stateMutex);
-            if (anyRecovery()) advanceIdleRecovery(now, base.recoveryTicks);
+            advanceIdleRecovery(now, base.recoveryTicks);
             if (!navPlans.empty()) {
                 finishedNavigation.reserve(navPlans.size());
                 for (auto const& [id, plan] : navPlans) {
@@ -860,14 +860,14 @@ void tick(Level& level, std::uint64_t now) {
             input.targetAlive = true;
             Memory current = memory;
             Result result = evaluate(current, input, policy);
-            if (known && !result.lastKnownValid && current.lastTarget != 0) {
+            if ((known && !result.lastKnownValid && current.lastTarget != 0) ||
+                (warden && !current.lastTarget && !current.deafHigh && now >= current.wardenOverloadUntil &&
+                 now >= current.wardenCooldownUntil)) {
                 {
                     std::lock_guard lock(stateMutex);
-                    eraseMemoryLocked(observer);
-                    observations.erase(observer);
+                    if (!releaseTargetLocked(observer, current, now)) expired.push_back(observer);
                 }
-                stopNavigation(*actor, observer, true);
-                expired.push_back(observer);
+                stopNavigation(*actor, observer, false);
                 continue;
             }
             {
@@ -887,29 +887,15 @@ void tick(Level& level, std::uint64_t now) {
         std::uint64_t targetId = encodeId(targetUnique);
         Actor* target = level.fetchEntity(targetUnique, false);
         if (!target || !target->isAlive() || target->getDimensionId() != actor->getDimensionId()) {
-            Memory memory;
+            // No synthetic deaf=0 sample on target death, despawn or dimension change.
             {
                 std::lock_guard lock(stateMutex);
                 auto it = memories.find(observer);
-                if (it != memories.end()) memory = it->second;
-            }
-            Input input{};
-            input.now = now;
-            input.targetId = targetId;
-            input.traits = traits;
-            input.position = point(actor->getPosition());
-            input.eye = point(actor->getEyePos());
-            input.target = input.position;
-            input.targetAlive = false;
-            (void)evaluate(memory, input, basePolicy());
-            {
-                std::lock_guard lock(stateMutex);
-                eraseMemoryLocked(observer);
-                observations.erase(observer);
+                if (!releaseTargetLocked(observer, it == memories.end() ? Memory{} : it->second, now))
+                    expired.push_back(observer);
             }
             stopNavigation(*actor, observer, true);
             actor->setTarget(nullptr);
-            expired.push_back(observer);
             continue;
         }
 
@@ -923,8 +909,7 @@ void tick(Level& level, std::uint64_t now) {
             if (it != memories.end()) memory = it->second;
             result = evaluate(memory, input, policy);
             if (result.clearTarget) {
-                eraseMemoryLocked(observer);
-                observations.erase(observer);
+                if (!releaseTargetLocked(observer, memory, now)) expired.push_back(observer);
             } else {
                 storeMemoryLocked(observer, memory);
                 observations[observer] = observationFor(observer, targetId, dimension, now, input, result);
@@ -941,7 +926,6 @@ void tick(Level& level, std::uint64_t now) {
         } else if (result.targetVisible || result.clearTarget) {
             stopNavigation(*actor, observer, result.clearTarget);
         }
-        if (result.clearTarget) expired.push_back(observer);
     }
     {
         std::lock_guard lock(stateMutex);
