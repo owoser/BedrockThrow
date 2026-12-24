@@ -68,6 +68,7 @@ constexpr float MinSlowChange = .005f;
 
 struct Record {
     State state;
+    Rules rules{};
     int dimension = 0;
     std::uint32_t panelSession = 0;
     bool player = false;
@@ -364,8 +365,44 @@ void sendClear(Player& player, int dimension, Tick now, std::uint32_t revision) 
 
 } // namespace
 
+bool componentEnabled(detail::Part const& part, std::initializer_list<char const*> keys) {
+    if (!part.enabled) return false;
+    if (part.cfg && part.cfg->is_object() && !detail::flag(part.cfg, keys, true)) return false;
+    return true;
+}
+
 Options normalize(effects::Payload const& payload) {
-    return normalizeJson(payload.rules, payload.def.kind, payload.def.effects);
+    // Rule-backed flash/tinnitus numbers come from the effective Rules table.
+    // Raw effects JSON is only used for channel switches and non-rule tinnitus data.
+    Options opt = optionsFromRules(payload.rules, payload.def.kind);
+    auto const& effects = payload.def.effects;
+    if (!effects.is_object() || effects.empty()) return opt;
+
+    auto flashPart = detail::component(effects, "flash", false);
+    auto tinnitusPart = detail::component(effects, "tinnitus", false);
+    auto concussPart = effects.contains("concuss")
+                           ? detail::component(effects, "concuss", payload.def.kind == Flash)
+                           : detail::Part{payload.def.kind == Flash, true, nullptr};
+    opt.visual = componentEnabled(flashPart, {"enabled", "visual"});
+    opt.hearing = componentEnabled(tinnitusPart, {"enabled", "hearing"});
+    opt.concuss = componentEnabled(concussPart, {"enabled"});
+
+    if (opt.hearing && tinnitusPart.cfg) {
+        auto const* cfg = tinnitusPart.cfg;
+        if (cfg->is_string()) {
+            detail::setCustomEvent(opt, cfg->get<std::string>());
+        } else if (cfg->is_object()) {
+            auto event = detail::text(cfg, {"event", "sound", "id", "name"});
+            if (!event.empty()) detail::setCustomEvent(opt, event);
+            if (detail::containsAny(cfg, {"gain", "volume"}))
+                opt.tinnitusGain =
+                    std::clamp(detail::number(cfg, {"gain", "volume"}, opt.tinnitusGain), 0.f, 4.f);
+        }
+    }
+    if ((!opt.visual || opt.config.visualRadius <= 0.f) && (!opt.hearing || opt.config.hearingRadius <= 0.f) &&
+        (!opt.concuss || opt.config.concussRadius <= 0.f))
+        opt.visual = opt.hearing = opt.concuss = false;
+    return opt;
 }
 
 bool trigger(Level& level, Dimension& dim, Vec3 const& origin, ActorUniqueID owner, Rules const& rules,
@@ -428,6 +465,7 @@ bool trigger(Level& level, Dimension& dim, Vec3 const& origin, ActorUniqueID own
         rec.panelSession = actorSession;
         rec.maxSlowdown = clamp01(cfg.maxSlowdown);
         if (bt::flash::apply(rec.state, exposure, cfg, now)) {
+            rec.rules = rules;
             rec.state.revision = nextRevision();
             if (exposure.strength[Hearing] > 0.f) {
                 rec.tinnitusGain = std::clamp(options.tinnitusGain, 0.f, 4.f);
@@ -575,6 +613,7 @@ bool query(ActorUniqueID id, Status& out, Tick now) {
     out.dimension = it->second.dimension;
     out.revision = it->second.state.revision;
     out.sample = bt::flash::sample(it->second.state, now);
+    out.rules = it->second.rules;
     return true;
 }
 

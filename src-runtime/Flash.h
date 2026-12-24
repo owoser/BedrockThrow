@@ -21,6 +21,8 @@ struct Status {
     int dimension = 0;
     std::uint32_t revision = 0;
     Sample sample{};
+    // Effective item rules that produced the currently active flash state.
+    Rules rules{};
 };
 
 Options normalize(effects::Payload const&);

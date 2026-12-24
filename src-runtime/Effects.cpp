@@ -912,9 +912,6 @@ void trigger(Level& level, Dimension& dim, Payload const& item, Vec3 const& pos,
                           component(item, "flash", defaultFlash(item.def.kind)).enabled ||
                           component(item, "tinnitus", defaultTinnitus(item.def.kind)).enabled ||
                           component(item, "concuss", item.def.kind == Flash).enabled;
-    // Smoke carries its rules on each authoritative volume. Flash status has no
-    // per-source rules yet, so the triggering flash supplies the baseline policy.
-    if (hasFlash) bt::perception::configure(item.rules);
     if (item.debug && r[rule::range]) {
         float rad = r[radius];
         if (component(item, "flash", defaultFlash(item.def.kind)).enabled) rad = r[flashRadius];

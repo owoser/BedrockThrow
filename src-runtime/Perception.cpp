@@ -217,6 +217,7 @@ Policy prepareEffects(Actor const& observer, Traits traits, Vec3 const& viewTarg
     input.targetAlive = true;
 
     Policy chosen = basePolicy();
+    bool smokePolicySelected = false;
     int dimension = static_cast<int>(observer.getDimensionId());
 #if __has_include("Smoke.h")
     if (bt::smoke::anyActive() && smokeActive(dimension)) {
@@ -252,7 +253,10 @@ Policy prepareEffects(Actor const& observer, Traits traits, Vec3 const& viewTarg
         input.smokeLoad = anyCover
                               ? combinedSmokeLoad(influence.thickness, allThickness, normalizedLoad)
                               : 0.f;
-        if (anyCover) chosen.hidePvpNames = hideNames;
+        if (anyCover) {
+            chosen.hidePvpNames = hideNames;
+            smokePolicySelected = true;
+        }
     }
 #endif
     auto id = actorId(observer);
@@ -261,6 +265,8 @@ Policy prepareEffects(Actor const& observer, Traits traits, Vec3 const& viewTarg
         input.blind = flashChannel(status, bt::flash::Visual);
         input.deaf = flashChannel(status, bt::flash::Hearing);
         input.concuss = flashChannel(status, bt::flash::Concuss);
+        if (!smokePolicySelected && (input.blind > 0.f || input.deaf > 0.f || input.concuss > 0.f))
+            chosen = Policy::fromRules(status.rules);
     }
     return chosen;
 }
@@ -607,6 +613,7 @@ void discoverTargets(Level& level, Ticks now) {
     bool const smokePresent = bt::smoke::anyActive();
     bool const flashPresent = bt::flash::size() != 0;
     bool const recoveryPresent = anyRecovery();
+    bt::flash::Status flashStatus{};
     for (std::size_t i = 0; i < count; ++i) {
         Actor* actor = actors[(start + i) % actors.size()];
         if (!actor || !actorBound(*actor) || actor->isClientSide() || actor->isPlayer() ||
@@ -616,10 +623,7 @@ void discoverTargets(Level& level, Ticks now) {
         if (!id) continue;
         int dimension = static_cast<int>(actor->getDimensionId());
         bool active = smokePresent && smokeActive(dimension);
-        if (!active && flashPresent) {
-            bt::flash::Status status{};
-            active = bt::flash::query(decodeId(id), status, now);
-        }
+        if (!active && flashPresent) active = bt::flash::query(decodeId(id), flashStatus, now);
         if (!active && recoveryPresent) {
             std::lock_guard lock(stateMutex);
             auto it = memories.find(id);

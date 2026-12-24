@@ -842,6 +842,80 @@ void testInvalidSnapshotAndTinnitusClear() {
            (kept.tinnitusFlags & CustomTinnitusEvent) != 0 && kept.tinnitus() == "bt:ring" && kept.valid());
 }
 
+void testNormalizeUsesEffectiveRules() {
+    bt::effects::Payload payload;
+    payload.def.kind = Flash;
+    payload.def.effects = {
+        {"flash", {{"enabled", true}, {"radius", 2.f}, {"hold", 9.f}, {"fade", 9.f}, {"walls", false}, {"back", 80}}},
+        {"tinnitus",
+         {{"enabled", true}, {"radius", 2.f}, {"hold", 9.f}, {"recover", 9.f}, {"gain", .75f},
+          {"event", "custom:ring"}}},
+    };
+    payload.rules[rule::flashRadius] = 12.f;
+    payload.rules[rule::flashFullRadius] = 5.f;
+    payload.rules[rule::flashConcussRadius] = 7.f;
+    payload.rules[rule::blindHold] = 1.2f;
+    payload.rules[rule::blindFade] = 1.8f;
+    payload.rules[rule::deafHold] = 2.2f;
+    payload.rules[rule::deafRecover] = 3.3f;
+    payload.rules[rule::walls] = 1.f;
+    payload.rules[rule::back] = 25.f;
+    auto opt = normalize(payload);
+    assert(opt.visual && opt.hearing && opt.concuss);
+    assert(near(opt.config.maxRadius, 12.f) && near(opt.config.visualRadius, 12.f) &&
+           near(opt.config.hearingRadius, 12.f));
+    assert(near(opt.config.fullRadius, 5.f) && near(opt.config.concussRadius, 7.f));
+    assert(near(opt.config.visualHold, 1.2f) && near(opt.config.visualRecover, 1.8f));
+    assert(near(opt.config.hearingHold, 2.2f) && near(opt.config.hearingRecover, 3.3f));
+    assert(opt.config.walls && near(opt.config.backScale, .25f));
+    assert(near(opt.tinnitusGain, .75f) && opt.customTinnitus);
+    assert(std::string_view(opt.tinnitusEvent.data()) == "custom:ring");
+
+    payload.def.effects = {{"flash", false}, {"tinnitus", false}, {"particle", true}, {"sound", true}};
+    auto switches = normalize(payload);
+    assert(!switches.visual && !switches.hearing && switches.concuss && !switches.customTinnitus &&
+           near(switches.tinnitusGain, .38f));
+}
+
+void testPerEntityRulesStayBound() {
+    World world;
+    begin(world);
+    auto& first = world.level.addMob(ActorUniqueID{601}, {1.f, 1.f, 0.f}, {1.f, 1.f, 0.f}, {-1.f, 0.f, 0.f});
+    auto& second = world.level.addMob(ActorUniqueID{602}, {101.f, 1.f, 0.f}, {101.f, 1.f, 0.f}, {-1.f, 0.f, 0.f});
+    world.region.entities.push_back(&first);
+    world.region.entities.push_back(&second);
+
+    Rules a;
+    a[rule::mobs] = 1.f;
+    a[rule::flashRadius] = 4.f;
+    a[rule::flashFullRadius] = 2.f;
+    a[rule::flashConcussRadius] = 2.f;
+    a[rule::blindHold] = .6f;
+    a[rule::perceptionVision] = 70.f;
+    Rules b = a;
+    b[rule::blindHold] = 1.4f;
+    b[rule::perceptionVision] = 130.f;
+    assert(trigger(world.level, world.dimension, {0.f, 1.f, 0.f}, ActorUniqueID{998}, a, optionsFromRules(a, Flash), 100));
+    assert(trigger(world.level, world.dimension, {100.f, 1.f, 0.f}, ActorUniqueID{998}, b,
+                   optionsFromRules(b, Flash), 100));
+
+    Status firstStatus{};
+    Status secondStatus{};
+    assert(query(first.id, firstStatus, 100) && query(second.id, secondStatus, 100));
+    assert(near(firstStatus.rules[rule::blindHold], .6f) && near(firstStatus.rules[rule::perceptionVision], 70.f));
+    assert(near(secondStatus.rules[rule::blindHold], 1.4f) && near(secondStatus.rules[rule::perceptionVision], 130.f));
+
+    Rules c = b;
+    c[rule::blindHold] = 2.5f;
+    c[rule::perceptionVision] = 150.f;
+    assert(trigger(world.level, world.dimension, {101.f, 1.f, 0.f}, ActorUniqueID{998}, c,
+                   optionsFromRules(c, Flash), 101));
+    assert(query(first.id, firstStatus, 101));
+    assert(near(firstStatus.rules[rule::blindHold], .6f) && near(firstStatus.rules[rule::perceptionVision], 70.f));
+    assert(query(second.id, secondStatus, 101));
+    assert(near(secondStatus.rules[rule::blindHold], 2.5f) && near(secondStatus.rules[rule::perceptionVision], 150.f));
+}
+
 } // namespace bt::flash
 
 int main() {
@@ -854,6 +928,8 @@ int main() {
     bt::flash::testQueryAdmissionAndDrain();
     bt::flash::testQueryRevisionAndExpiry();
     bt::flash::testInvalidSnapshotAndTinnitusClear();
-    std::puts("PASS: Flash runtime occlusion, eligibility, slow cleanup, query limits, revisions, invalid snapshots and tinnitus clear");
+    bt::flash::testNormalizeUsesEffectiveRules();
+    bt::flash::testPerEntityRulesStayBound();
+    std::puts("PASS: Flash runtime occlusion, eligibility, slow cleanup, query limits, revisions, invalid snapshots, tinnitus clear, Rules authority and per-entity source");
     return 0;
 }
