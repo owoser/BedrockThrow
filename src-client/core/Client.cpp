@@ -48,6 +48,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdlib>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -64,6 +65,124 @@ bool defer(PlayerInventory&, int);
 // Limit deferral to a local HUD keyboard/wheel intent on the input thread.
 // Network inventory updates, containers and the integrated server pass through.
 thread_local uint64_t hotbarIntent = 0;
+
+bool debugEnabled() {
+    static bool const enabled = [] {
+        char* value = nullptr;
+        if (_dupenv_s(&value, nullptr, "BT_SMOKE_DEBUG") != 0) return false;
+        bool result = value && *value && *value != '0';
+        std::free(value);
+        return result;
+    }();
+    return enabled;
+}
+
+char const* networkType(NetworkIdentifier const& id) noexcept {
+    switch (id.mType) {
+    case NetworkIdentifier::Type::RakNet: return "raknet";
+    case NetworkIdentifier::Type::Address: return "address";
+    case NetworkIdentifier::Type::Address6: return "address6";
+    case NetworkIdentifier::Type::NetherNet: return "nether";
+    case NetworkIdentifier::Type::Invalid: return "invalid";
+    default: return "unknown";
+    }
+}
+
+char const* phaseName(clientlifecycle::Phase phase) noexcept {
+    switch (phase) {
+    case clientlifecycle::Phase::Idle: return "idle";
+    case clientlifecycle::Phase::Joining: return "joining";
+    case clientlifecycle::Phase::InLevel: return "in_level";
+    default: return "unknown";
+    }
+}
+
+char const* greetingName(clientlifecycle::Greeting greeting) noexcept {
+    switch (greeting) {
+    case clientlifecycle::Greeting::Rejected: return "rejected";
+    case clientlifecycle::Greeting::Staged: return "staged";
+    case clientlifecycle::Greeting::Duplicate: return "duplicate";
+    case clientlifecycle::Greeting::Renewed: return "renewed";
+    default: return "unknown";
+    }
+}
+
+char const* greetingReasonName(clientlifecycle::GreetingReason reason) noexcept {
+    switch (reason) {
+    case clientlifecycle::GreetingReason::None: return "none";
+    case clientlifecycle::GreetingReason::NoSerial: return "no_serial";
+    case clientlifecycle::GreetingReason::Idle: return "idle";
+    case clientlifecycle::GreetingReason::Retired: return "retired";
+    case clientlifecycle::GreetingReason::WrongSource: return "wrong_source";
+    case clientlifecycle::GreetingReason::Superseded: return "superseded";
+    case clientlifecycle::GreetingReason::Capacity: return "capacity";
+    default: return "unknown";
+    }
+}
+
+char const* packetStatusName(clientlifecycle::PacketStatus status) noexcept {
+    switch (status) {
+    case clientlifecycle::PacketStatus::AcceptedActive: return "accepted_active";
+    case clientlifecycle::PacketStatus::AcceptedPending: return "accepted_pending";
+    case clientlifecycle::PacketStatus::NoSerial: return "no_serial";
+    case clientlifecycle::PacketStatus::Idle: return "idle";
+    case clientlifecycle::PacketStatus::Retired: return "retired";
+    case clientlifecycle::PacketStatus::WrongSource: return "wrong_source";
+    case clientlifecycle::PacketStatus::WrongSession: return "wrong_session";
+    case clientlifecycle::PacketStatus::NoCandidate: return "no_candidate";
+    default: return "unknown";
+    }
+}
+
+char const* opName(Op op) noexcept {
+    switch (op) {
+    case Op::Begin: return "begin";
+    case Op::Arm: return "arm";
+    case Op::Release: return "release";
+    case Op::Cancel: return "cancel";
+    default: return "unknown";
+    }
+}
+
+struct DebugRate {
+    std::atomic<uint64_t> next{0};
+    bool ready(uint64_t now, uint64_t gap) noexcept {
+        auto expected = next.load(std::memory_order_relaxed);
+        if (expected && now < expected) return false;
+        return next.compare_exchange_strong(expected, now + gap, std::memory_order_relaxed);
+    }
+};
+
+// Main-thread only. The client packet handlers read a cached copy under Client::lock.
+std::optional<NetworkIdentifier> remoteNetworkId() {
+    auto ci = ll::service::getClientInstance();
+    if (!ci) return std::nullopt;
+    auto& network = ci->getClientNetworkSystem();
+    auto* connector = network.mRemoteConnector.get();
+    if (!connector) return std::nullopt;
+    auto id = connector->getNetworkIdentifier();
+    switch (id.mType) {
+    case NetworkIdentifier::Type::RakNet:
+    case NetworkIdentifier::Type::Address:
+    case NetworkIdentifier::Type::Address6:
+    case NetworkIdentifier::Type::NetherNet:
+        return id;
+    default:
+        return std::nullopt;
+    }
+}
+
+// Main-thread diagnostic only. Never used for handshake activation.
+std::optional<NetworkIdentifier> localNetworkForDebug() {
+    auto ci = ll::service::getClientInstance();
+    if (!ci) return std::nullopt;
+    return ci->getClientNetworkSystem().tryGetLocalNetworkId();
+}
+
+std::size_t catalogItems() {
+    auto catalog = pack::view();
+    return catalog ? catalog->items.size() : 0;
+}
 
 Rules effectiveRules(Rules global, pack::Item const& def) {
     Rules result = def.rules;
@@ -204,20 +323,29 @@ class Client {
     unsigned appliedPreferences = 0;
     bool hasAppliedPreferences = false;
     clientlifecycle::SerializedState<NetworkIdentifier> lifecycle;
-    std::optional<NetworkIdentifier> localNetwork() {
-        auto ci = ll::service::getClientInstance();
-        if (!ci) return std::nullopt;
-        return ci->getClientNetworkSystem().tryGetLocalNetworkId();
+    clientlifecycle::CatalogSync catalogSync;
+    std::optional<NetworkIdentifier> cachedRemoteSource;
+    DebugRate debugGreetingRate, debugJoinRate, debugPromoteRate, debugSettingsRate, debugResyncRate,
+        debugClickRate, debugActionRate;
+    std::optional<NetworkIdentifier> cachedRemoteNetworkId() {
+        std::lock_guard guard(lock);
+        return cachedRemoteSource;
+    }
+    void cacheRemoteNetworkId(std::optional<NetworkIdentifier> const& id) {
+        std::lock_guard guard(lock);
+        cachedRemoteSource = id;
     }
     void resetWorldState() {
         readyAt = 0;
         creativeEditor = false;
+        catalogSync.reset();
         {
             std::lock_guard guard(lock);
             rules = {};
             pending.clear();
             observers.clear();
             cancelAt = 0;
+            cachedRemoteSource.reset();
         }
         pack::clearView();
         applySmokeRules();
@@ -544,6 +672,51 @@ class Client {
         equipped = active;
     }
 
+    void traceClick(char const* result, uint64_t now, char const* detail = nullptr) {
+        if (!debugEnabled() || !debugClickRate.ready(now, 400)) return;
+        ll::mod::NativeMod::current()->getLogger().info(
+            "BT input debug click result={} detail={} session={} viewItems={} holding={}", result,
+            detail ? detail : "none", lifecycle.session(), catalogItems(), holding);
+    }
+
+    void traceNotPlayable(IClientInstance& ci, uint64_t now) {
+        if (!debugEnabled() || !debugClickRate.ready(now, 400)) return;
+        bool overlayCapture = overlay::capturesInput();
+        bool focusOk = focused.load(std::memory_order_relaxed);
+        bool enabled = ci.isInGameInputEnabled();
+        bool grabbed = ci.getMouseGrabbed();
+        bool menu = ci.isShowingMenu();
+        bool hud = ci.getTopScreenName() == "hud_screen";
+        char const* detail = overlayCapture ? "overlay"
+                             : !focusOk      ? "focus"
+                             : !enabled      ? "enabled"
+                             : !grabbed      ? "grabbed"
+                             : menu          ? "menu"
+                             : !hud          ? "hud"
+                                             : "ready";
+        ll::mod::NativeMod::current()->getLogger().info(
+            "BT input debug click result=not-playable detail={} focus={} enabled={} grabbed={} menu={} hud={} "
+            "overlay={} session={} viewItems={} holding={}",
+            detail, focusOk, enabled, grabbed, menu, hud, overlayCapture, lifecycle.session(), catalogItems(),
+            holding);
+    }
+
+    void maybeRequestCatalog(std::uint32_t session, uint64_t now) {
+        if (!session) return;
+        if (!catalogSync.due(session, now)) return;
+        Change packet;
+        packet.data = {};
+        packet.data.session = session;
+        packet.data.op = EditOp::Refresh;
+        packet.sendToServer();
+        if (debugEnabled() && debugResyncRate.ready(now, 500)) {
+            ll::mod::NativeMod::current()->getLogger().info(
+                "BT input debug resync session={} attempt={} viewItems={} syncedSession={} sourceType=none "
+                "expected=none",
+                session, catalogSync.attempts(), catalogItems(), catalogSync.syncedSession());
+        }
+    }
+
     void send(Op op) {
         current.held = static_cast<unsigned>(std::min<uint64_t>(65535, millis() - press));
         if (op == Op::Begin) displayFrames = 0;
@@ -560,9 +733,17 @@ class Client {
         Request pkt;
         pkt.encode(current);
         pkt.sendToServer();
+        auto now = millis();
+        if (debugEnabled() && debugActionRate.ready(now, 100)) {
+            ll::mod::NativeMod::current()->getLogger().info(
+                "BT input debug action op={} session={} action={} slot={} held={} viewItems={}",
+                opName(op), current.session, current.action, current.slot, current.held, catalogItems());
+        }
     }
     void click(ll::event::MouseInputEvent& e) {
+        auto now = millis();
         if (overlay::mouse(e)) {
+            traceClick("overlay", now);
             if (holding) interrupt();
             return;
         }
@@ -574,11 +755,27 @@ class Client {
                     if (p && clientworld::usable(*p, *ci)) completeSwitch(*p);
                 }
             }
-            if (holding) hotbarIntent = millis() + 130;
+            if (holding) hotbarIntent = now + 130;
         }
         if (e.actionButtonId() != 1) return;
         auto client = ll::service::getClientInstance();
-        if (e.isCancelled() || !client || !playable(*client) || focusInterrupted.exchange(false)) {
+        if (e.isCancelled()) {
+            traceClick("cancelled", now);
+            if (holding) interrupt();
+            return;
+        }
+        if (!client) {
+            traceClick("no-client", now);
+            if (holding) interrupt();
+            return;
+        }
+        if (!playable(*client)) {
+            if (debugEnabled()) traceNotPlayable(*client, now);
+            if (holding) interrupt();
+            return;
+        }
+        if (focusInterrupted.exchange(false)) {
+            traceClick("focus-interrupt", now);
             if (holding) interrupt();
             return;
         }
@@ -592,29 +789,52 @@ class Client {
                     auto cooldown =
                         creativeEditor && heldRules[rule::noCooldown] ? 0u : heldRules.ticks(rule::cooldown);
                     readyAt = releaseAt + recoveryDelay(cooldown);
+                    traceClick("release", now);
+                } else {
+                    traceClick("release-stale", now);
                 }
                 e.cancel();
+            } else {
+                traceClick("release-noop", now);
             }
             return;
         }
         if (holding) {
             e.cancel();
+            traceClick("holding", now);
             return;
         }
         auto id = lifecycle.session();
-        if (!id || e.isCancelled()) return;
+        if (!id) {
+            traceClick("no-session", now);
+            return;
+        }
+        if (e.isCancelled()) {
+            traceClick("cancelled", now);
+            return;
+        }
         auto* p = client->getLocalPlayer();
-        if (!p || !clientworld::usable(*p, *client)) return;
+        if (!p || !clientworld::usable(*p, *client)) {
+            traceClick("bad-world", now);
+            return;
+        }
         if (switchTo >= 0) completeSwitch(*p);
         auto global = snapshot();
         auto chosen = choose(*p, global);
-        if (!chosen) return;
-        // Survives slot changes and focus interrupts. Never queue a buffered throw.
-        if (millis() < readyAt && global[rule::enabled]) {
-            e.cancel();
+        if (!chosen) {
+            traceClick("no-selection", now);
             return;
         }
-        if (!global[rule::enabled]) return;
+        // Survives slot changes and focus interrupts. Never queue a buffered throw.
+        if (now < readyAt && global[rule::enabled]) {
+            e.cancel();
+            traceClick("cooldown", now);
+            return;
+        }
+        if (!global[rule::enabled]) {
+            traceClick("disabled", now);
+            return;
+        }
         kind = chosen.item->kind;
         itemId = chosen.item->id;
         heldItem = *chosen.item;
@@ -628,23 +848,83 @@ class Client {
         armAt = releaseAt = 0;
         send(Op::Begin);
         e.cancel();
+        traceClick("begin", now);
     }
 
   public:
     void beginJoin(bool localServer = false) {
+        auto now = millis();
         lifecycle.beginJoin(localServer, [this] { resetWorldState(); });
+        if (!localServer) cacheRemoteNetworkId(remoteNetworkId());
+        if (debugEnabled() && debugJoinRate.ready(now, 250)) {
+            ll::mod::NativeMod::current()->getLogger().info(
+                "BT input debug lifecycle kind=begin local={} phase={} session={} pending={} gen={}",
+                localServer, phaseName(lifecycle.currentPhase()), lifecycle.session(), lifecycle.pendingCount(),
+                lifecycle.currentGeneration());
+        }
     }
     void joinLevel(std::optional<NetworkIdentifier> const& expected, bool localHint = false) {
-        (void)lifecycle.joinLevel(expected, localHint, [this] { resetWorldState(); });
+        auto now = millis();
+        bool local = localHint || lifecycle.localServerJoin();
+        auto currentExpected = local ? std::optional<NetworkIdentifier>{} : remoteNetworkId();
+        if (!local && !currentExpected) currentExpected = expected;
+        if (!local) cacheRemoteNetworkId(currentExpected);
+        auto result = lifecycle.joinLevel(currentExpected, localHint, [this] { resetWorldState(); }, !local);
+        if (debugEnabled() && debugJoinRate.ready(now, 250)) {
+            auto localId = localNetworkForDebug();
+            auto active = lifecycle.activeNetworkId();
+            auto source = active ? active : lifecycle.pendingNetworkId();
+            bool expectedSet = currentExpected.has_value();
+            int sourceEqExpected = source && expectedSet ? int(*source == *currentExpected) : -1;
+            int localEqSource = localId && source ? int(*localId == *source) : -1;
+            ll::mod::NativeMod::current()->getLogger().info(
+                "BT input debug lifecycle kind=join result={} implicit={} session={} phase={} pending={} gen={} "
+                "local={} expected={} expectedType={} sourceType={} sourceEqExpected={} localAvailable={} "
+                "localType={} localEqSource={} requireExpected={}",
+                result.session, result.implicitBegin, lifecycle.session(), phaseName(lifecycle.currentPhase()),
+                lifecycle.pendingCount(), lifecycle.currentGeneration(), local, expectedSet,
+                expectedSet ? networkType(*currentExpected) : "none", source ? networkType(*source) : "none",
+                sourceEqExpected, localId.has_value(), localId ? networkType(*localId) : "none", localEqSource,
+                !local);
+        }
     }
     void leaveWorld() { lifecycle.leave([this] { resetWorldState(); }); }
     bool stageGreeting(uint32_t serial, NetworkIdentifier const& source) {
-        return lifecycle.stage(serial, source) != clientlifecycle::Greeting::Rejected;
+        auto now = millis();
+        auto expected = debugEnabled() ? cachedRemoteNetworkId() : std::optional<NetworkIdentifier>{};
+        auto result = lifecycle.stageDetailed(serial, source);
+        if (debugEnabled() && debugGreetingRate.ready(now, 250)) {
+            int sourceEqExpected = expected ? int(*expected == source) : -1;
+            ll::mod::NativeMod::current()->getLogger().info(
+                "BT input debug greeting result={} reason={} serial={} sourceType={} expectedType={} "
+                "sourceEqExpected={} session={} pending={} gen={}",
+                greetingName(result.greeting), greetingReasonName(result.reason), serial, networkType(source),
+                expected ? networkType(*expected) : "none", sourceEqExpected, lifecycle.session(),
+                lifecycle.pendingCount(), lifecycle.currentGeneration());
+        }
+        return result.greeting != clientlifecycle::Greeting::Rejected;
     }
     void promoteGreeting() {
         if (!lifecycle.needsPromotion()) return;
-        auto expected = localNetwork();
-        (void)lifecycle.promote(expected);
+        auto now = millis();
+        bool local = lifecycle.localServerJoin();
+        auto expected = local ? std::optional<NetworkIdentifier>{} : remoteNetworkId();
+        if (!local) cacheRemoteNetworkId(expected);
+        auto session = lifecycle.promote(expected, !local);
+        if (debugEnabled() && debugPromoteRate.ready(now, 250)) {
+            auto localId = localNetworkForDebug();
+            auto promotedSource = lifecycle.activeNetworkId();
+            if (!promotedSource) promotedSource = lifecycle.pendingNetworkId();
+            int sourceEqExpected = expected && promotedSource ? int(*expected == *promotedSource) : -1;
+            int localEqSource = localId && promotedSource ? int(*localId == *promotedSource) : -1;
+            ll::mod::NativeMod::current()->getLogger().info(
+                "BT input debug promotion result={} session={} sourceType={} expectedType={} "
+                "sourceEqExpected={} localAvailable={} localType={} localEqSource={} local={} pending={} gen={}",
+                session, lifecycle.session(), promotedSource ? networkType(*promotedSource) : "none",
+                expected ? networkType(*expected) : "none", sourceEqExpected, localId.has_value(),
+                localId ? networkType(*localId) : "none", localEqSource, local, lifecycle.pendingCount(),
+                lifecycle.currentGeneration());
+        }
     }
     bool deferSwitch(PlayerInventory& inventory, int slot) {
         auto ci = ll::service::getClientInstance();
@@ -681,17 +961,57 @@ class Client {
         });
     }
     void receive(Settings::Data const& data, NetworkIdentifier const& source) {
-        if (data.rules.error()) return;
-        (void)lifecycle.applyPacket(data.session, source, [&] {
-            {
-                std::lock_guard guard(lock);
-                rules = data.rules;
-                creativeEditor = (data.permissions & Creative) != 0;
+        auto now = millis();
+        bool local = lifecycle.localServerJoin();
+        auto expected = local ? std::optional<NetworkIdentifier>{} : cachedRemoteNetworkId();
+        if (data.rules.error()) {
+            if (debugEnabled() && debugSettingsRate.ready(now, 500)) {
+                auto active = lifecycle.activeNetworkId();
+                auto pending = lifecycle.pendingNetworkId();
+                ll::mod::NativeMod::current()->getLogger().info(
+                    "BT input debug settings result=rejected reason=invalid_rules session={} sourceType={} "
+                    "sourceEqExpected={} sourceEqActive={} sourceEqPending={} activeType={} pendingType={} "
+                    "viewItems={} catalogBytes={} revision={} expectedType={}",
+                    data.session, networkType(source), expected && *expected == source,
+                    active && *active == source, pending && *pending == source,
+                    active ? networkType(*active) : "none", pending ? networkType(*pending) : "none", catalogItems(),
+                    data.catalog.size(), data.registryRevision, expected ? networkType(*expected) : "none");
             }
-            pack::receive(data);
-            applySmokeRules();
-            overlay::receive(data);
-        });
+            return;
+        }
+        auto status = clientlifecycle::PacketStatus::NoCandidate;
+        bool accepted = false;
+        if (!local && !expected && !lifecycle.session()) {
+            status = clientlifecycle::PacketStatus::WrongSource;
+        } else {
+            accepted = lifecycle.applyPacket(
+                data.session, source,
+                [&] {
+                    {
+                        std::lock_guard guard(lock);
+                        rules = data.rules;
+                        creativeEditor = (data.permissions & Creative) != 0;
+                    }
+                    pack::receive(data);
+                    applySmokeRules();
+                    overlay::receive(data);
+                },
+                &status, expected);
+        }
+        auto items = catalogItems();
+        if (accepted) catalogSync.accepted(data.session, !data.catalog.empty() && items != 0);
+        if (debugEnabled() && debugSettingsRate.ready(now, 500)) {
+            auto active = lifecycle.activeNetworkId();
+            auto pending = lifecycle.pendingNetworkId();
+            ll::mod::NativeMod::current()->getLogger().info(
+                "BT input debug settings result={} reason={} session={} sourceType={} sourceEqExpected={} "
+                "sourceEqActive={} sourceEqPending={} expectedType={} activeType={} pendingType={} viewItems={} "
+                "catalogBytes={} revision={}",
+                accepted, packetStatusName(status), data.session, networkType(source),
+                expected && *expected == source, active && *active == source, pending && *pending == source,
+                expected ? networkType(*expected) : "none", active ? networkType(*active) : "none",
+                pending ? networkType(*pending) : "none", items, data.catalog.size(), data.registryRevision);
+        }
     }
     bool load() {
         if (!host::prepare()) {
@@ -736,6 +1056,7 @@ class Client {
             promoteGreeting();
             auto id = lifecycle.session();
             if (!id) return;
+            maybeRequestCatalog(id, millis());
             auto& level = e.level();
             if (!level.isClientSide()) return;
             auto ci = ll::service::getClientInstance();
@@ -795,8 +1116,7 @@ class Client {
         startJoin = bus.emplaceListener<ll::event::ClientStartJoinLevelEvent>(
             [this](ll::event::ClientStartJoinLevelEvent& e) { beginJoin(e.isJoiningLocalServer()); });
         joined = bus.emplaceListener<ll::event::ClientJoinLevelEvent>([this](ll::event::ClientJoinLevelEvent& e) {
-            auto expected = e.self().getClientNetworkSystem().tryGetLocalNetworkId();
-            joinLevel(expected, e.player().mIsHostingPlayer);
+            joinLevel(std::nullopt, e.player().mIsHostingPlayer);
         });
         cancelJoin = bus.emplaceListener<ll::event::ClientCancelJoinLevelEvent>([this](auto&) { leaveWorld(); });
         exit = bus.emplaceListener<ll::event::ClientExitLevelEvent>([this](auto&) { leaveWorld(); });
