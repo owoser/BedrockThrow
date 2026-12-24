@@ -2,8 +2,9 @@
 
 面向 Minecraft 基岩版 Windows x64 的双端投掷物模组。内置四件道具以 **Throw Pack** 提供，客户端、独立服、规则编辑和资源生成共用同一套声明。
 
-> **开发版 0.3.1 · 2026-12-23**
-> 双端核心版本必须一致。已验证范围和待测场景见[测试记录](docs/TESTING.md)。
+> **开发版 0.4.0 · 2026-12-24**
+>
+> 双端核心版本必须一致。0.4.0 的规则、配置迁移与数据包层已完成离线回归，体素烟雾、三通道闪光、生物感知、内部 TaCZ 适配和双端实机表现仍以[测试记录](docs/TESTING.md)的实际验证范围为准。
 
 ## 怎么玩
 
@@ -20,18 +21,19 @@
 | M84 闪光震撼弹 | `/give @s bedrock_throw:m84_flash 8` | 铁锭、荧石粉、红石粉 |
 | 燃烧瓶 | `/give @s bedrock_throw:molotov 8` | 玻璃瓶、煤炭、线 |
 
-## Throw Pack 0.3.1
+## Throw Pack 0.4.0
 
 默认四件道具位于 `packs/default/data/bedrock_throw/throwables/`，资源引用位于 `packs/default/assets/bedrock_throw/display/`。自定义包放在 `packs/<包 ID>/`，继承已有定义后只需写差异，也可以编写独立定义。
 
 - 每件物品有真实物品 ID 与独立飞行 ID；`kind` 只能是 `frag`、`smoke`、`flash`、`bottle`，用来说明基础页面和默认效果预设。
 - 声明包含 `rules`、`physics`、`trigger` 和可组合的 `effects`。效果键包括 `damage`、`explosion`、`smoke`、`flash`、`tinnitus`、`fire_area`、`status_effect`、`particle`、`sound`、`light`、`knockback`。
+- 0.4.0 规范规则共 138 项，保留旧 89 项顺序后追加体素烟雾、烟雾挖洞与穿行、M67 驱散、M84 三通道、玻璃衰减和通用 `Perception` 感知参数。`Perception` 允许包与物品菜单配置，纯本机画质与无障碍选项不进入权威规则。
 - 运行时按真实物品 ID 查询注册表，飞行实体按定义中的 `flight` 生成。动作开始时保存物品定义与有效规则快照，后续规则更改只影响新动作。
 - 可在 Alt+B 调整的规则字段在运行时只读权威有效规则；颜色、独立粒子、声音事件和状态效果等非规则字段保存在物品效果配置中。
 - 物品里的全局/Debug 规则不能改写；测试免伤仍是当前连接的个人状态，不进入包定义或世界配置。
 - 物品总数上限 64，注册表网络快照上限 256 KiB，单件菜单字段上限 256，物品声音映射上限 128。禁止本机绝对路径、密钥和个人数据进入公开包。
 
-M67、M18、M84 的反弹系数分别为 0.24、0.12、0.18，摩擦分别为 0.38、0.48、0.42。三者入水减速，默认水下碰底不反弹。官方 M18 默认跟随弹体放烟，可在 Alt+B 切到固定爆点。M67 按地面、空中和水下切换粒子。燃烧瓶可附着方块底面，撞击伤害仍独立于 M67。完整字段与示例见[投掷物包参考](website/reference/packs.md)。
+M67、M18、M84 的反弹系数分别为 0.24、0.12、0.18，摩擦分别为 0.38、0.48、0.42。三者入水减速，默认水下碰底不反弹。官方 M18 默认跟随弹体放烟，可在 Alt+B 切到固定爆点。M84 背对最低强度默认 12%，按整数百分比配置。M67 按地面、空中和水下切换粒子。燃烧瓶可附着方块底面，撞击伤害仍独立于 M67。完整字段与示例见[投掷物包参考](website/reference/packs.md)。
 
 ## 声音、动作与燃烧瓶
 
@@ -77,7 +79,7 @@ npm run check     # 重新生成属性数据、构建并运行站点检查
 - [第一个 Throw Pack：蓝色烟雾弹](website/development/tutorial-first-pack.md)
 - [属性与自动控件](website/development/properties.md)
 - [覆盖、补丁与优先级](website/reference/overrides.md)
-- [0.2.5 → 0.3.1 迁移](website/reference/migration.md)
+- [0.3.1 → 0.4.0 迁移与历史升级](website/reference/migration.md)
 
 可运行示例包括：官方 `packs/default` 四件完整定义、`python -m tools.btpack create` 生成的 `test:blue_smoke` 脚手架，以及 [客户端菜单接口示例](sdk/examples/menu.c)。[完整示例](examples/packs/README.md)还提供独立贴图、合成配方、属性补丁及资源覆盖包。
 
@@ -99,7 +101,7 @@ python -B -m tools.btpack create --root . --id test --name "测试投掷包" --f
 1. 安装匹配的 LeviLamina 26.60.14，退出游戏或停服并备份世界、`mods/BedrockThrow`、包源目录与配置。
 2. 将客户端归档解压到 `mods/BedrockThrow/`，保留 DLL、清单、`base/` 模板、`packs/` 与可选 `config/packs.json`。客户端启动时编译并缓存本机投掷物包。
 3. 独立服安装同版本服务端，将内容包放在服务端 `mods/BedrockThrow/packs/`。启动时自动合并到目标世界，客户端连接时接受资源下载。
-4. 本地存档配置写入 `config/worlds/<世界 ID 十六进制>.json`，独立服写入 `config/server.json`；0.3.1 配置 schema 为 6，可读取旧 schema 并备份后迁移 1–5。全局规则、每件物品规则、预设在 `Alt+B` 中编辑；音效、快捷键及「火焰与爆炸」偏好保存在本机。
+4. 本地存档配置写入 `config/worlds/<世界 ID 十六进制>.json`，独立服写入 `config/server.json`。0.4.0 配置 schema 为 7，可读取旧 schema 1–6，写入前备份。旧 `back` 等已保存值保留，旧 `blind`/`ringing` 在缺少新曲线字段时按旧总时长迁移。全局规则、每件物品规则、预设在 `Alt+B` 中编辑；音效、快捷键及「火焰与爆炸」偏好保存在本机。
 5. 服主可创建 `mods/BedrockThrow/config/disable-remote-edit` 禁止玩家通过面板和修改类命令改规则；控制台仍按服务器权限处理。
 
 ## 本地构建与离线检查
@@ -134,7 +136,7 @@ python -B tests/check_audio.py
 | 模块责任、注册表快照、物理与热重载边界 | [架构与构建](docs/ARCHITECTURE.md) |
 | 当前线格式、校验边界与同步语义 | [网络协议](docs/PROTOCOL.md) |
 | 客户端 C 接口、Throw Pack 入口和示例 | [C SDK 与扩展](docs/SDK.md) |
-| 0.3.1 设计与证据边界 | [进度与决策](docs/PROGRESS.md) |
+| 当前设计与证据边界 | [进度与决策](docs/PROGRESS.md) |
 | 实机与隔离服验证范围 | [测试计划](docs/TESTING.md) |
 | 美术、动画与模型工作流 | [美术规范](docs/MODELING.md) |
 | 仓库、版本与发行约定 | [仓库与发行](docs/REPOSITORY.md) |

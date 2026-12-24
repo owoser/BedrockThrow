@@ -68,7 +68,8 @@ const contentExpectations = {
   'guide/faq.md': ['未指定烟色的 M18 还能切换颜色吗', '仅安装默认 `default` 包', '完全退出并重启客户端进程'],
   'development/tutorial-first-pack.md': ['钴蓝烟雾弹', 'minecraft:blue_dye', '完全退出并重启客户端'],
   'development/resources.md': ['geometry.test.blue_smoke', 'animation.test.blue_smoke.first', 'test.blue_smoke.vent', '完全重启客户端'],
-  'reference/packs.md': ['16 位', '钴蓝烟雾弹', 'blue_dye', '不能被停用']
+  'reference/packs.md': ['16 位', '钴蓝烟雾弹', 'blue_dye', '不能被停用', '0.4.0'],
+  'reference/migration.md': ['schema 7', '0.4.0', '>=0.4.0 <0.5.0']
 }
 for (const [rel, needles] of Object.entries(contentExpectations)) {
   const text = readFileSync(join(siteRoot, rel), 'utf8')
@@ -113,11 +114,16 @@ for (const file of markdown) {
 }
 
 const data = JSON.parse(readFileSync(join(siteRoot, 'data/properties.json'), 'utf8'))
-if (!Array.isArray(data.fields) || data.fields.length < 50) errors.push('property data is incomplete')
+if (data.version !== '0.4.0') errors.push(`property data version drifted: ${data.version}`)
+if (!Array.isArray(data.fields) || data.fields.length !== 138) errors.push(`expected 138 property rows, found ${data.fields?.length}`)
 const mode = data.fields.find(f => f.key === 'smokeFollow')
 if (!mode?.choice || mode.toggle || mode.options.join('/') !== '固定爆点/跟随弹体') errors.push('smoke mode must be a choice')
 if (data.fields.filter(f => f.module === 'Physics').length !== 6) errors.push('physics controls incomplete')
+if (data.fields.filter(f => f.module === 'Perception').length !== 18) errors.push('perception controls incomplete')
+if (data.fields.filter(f => f.module === 'M18' && f.key.startsWith('smokeCarve')).length !== 3) errors.push('smoke carve controls incomplete')
 if (data.fields.filter(f => f.key.startsWith('ceiling')).length !== 4) errors.push('ceiling controls incomplete')
+const back = data.fields.find(f => f.key === 'back')
+if (!back || back.initial !== 12 || back.step !== 1) errors.push('flash back default or step drifted')
 if (data.stats.properties !== data.fields.length) errors.push('property stats mismatch')
 for (const field of data.fields) {
   if (!field.key || !field.title || !field.module) errors.push(`invalid property row: ${JSON.stringify(field)}`)

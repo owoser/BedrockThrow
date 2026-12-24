@@ -4,8 +4,12 @@
 
 - Minecraft 基岩版 **Windows x64**。
 - 匹配版本的 **LeviLamina 26.60.14** 及对应原生模组运行环境。
-- 客户端与独立服必须使用同一完整 `BedrockThrow` 核心版本。Throw Pack 自身通过 `requires.bedrock_throw` 检查宿主范围，例如 `>=0.3.0 <0.4.0`。
+- 客户端与独立服必须使用同一完整 `BedrockThrow` 核心版本。Throw Pack 自身通过 `requires.bedrock_throw` 检查宿主范围，0.4.0 官方与教学包使用 `>=0.4.0 <0.5.0`。
 - 正式替换前关闭游戏/服务器，并备份世界、`mods/BedrockThrow`、包源目录和配置文件。
+
+::: info 0.4.0 验证边界
+规则表、Schema 7 迁移、编译器、默认包和教学包已完成离线回归。体素烟雾、三通道闪光、生物感知、内部 TaCZ 适配和双端实机联调仍在推进，实际验证范围见[构建与测试](/development/testing)。
+:::
 
 ::: tip 两种运行方式不要混淆
 **本地存档**的包由本机客户端 `mods/BedrockThrow/packs/` 提供，安装、启用、停用或扫描后必须完全重启客户端。**独立服**的包只安装在服务端，客户端只需同版核心并在重启服务端后重新连接，由服务端下发目录与资源包。
@@ -43,7 +47,7 @@ mods/BedrockThrow/
 3. **本地存档要使用额外 Throw Pack 时**，把包目录或受支持的 ZIP 放到 `mods/BedrockThrow/packs/<包 ID>/`。客户端模块加载时会执行 `host::prepare()`，用归档内 `btpack.exe` 编译并缓存到 `cache/compiled`，再部署本地兼容包。
 4. 本地包的**新增、删除、启用、停用、`config/packs.json` 修改或重新扫描缓存**都只在下次模组加载时生效，因此必须**完全退出并重启客户端进程**。只退出存档再重新进入世界不会重新执行客户端 `load()`，不足以生效。
 5. 客户端只安装默认 `default` 包也可以连接独立服。进入世界后按 `Alt+B` 打开面板；服务端同步的投掷物会出现在注册表中并可正常投掷。
-6. 本地存档规则写入 `config/worlds/<世界 ID 十六进制>.json`，本机快捷键、音量及「火焰与爆炸」偏好写入 `controls.txt`。0.3.1 配置 schema 为 6，可读取 schema 1–5 并在备份后迁移。
+6. 本地存档规则写入 `config/worlds/<世界 ID 十六进制>.json`，本机快捷键、音量及「火焰与爆炸」偏好写入 `controls.txt`。0.4.0 配置 schema 为 7，可读取 schema 1–6 并在备份后迁移。旧 `back` 已保存值原样保留，旧 `blind`/`ringing` 在缺少新曲线字段时按旧总时长迁移。
 
 ## 独立服安装
 
@@ -102,5 +106,5 @@ Set-Location .\mods\BedrockThrow
 
 - 备份 `config/`、`config/worlds/`、`config/server.json`、世界包目录与 `packs/` 源目录。
 - 确认客户端与服务端核心同版，且 `btpack.exe` 与分发资源来自同一版本归档。
-- 确认新包的最低 `bedrock_throw` 版本与依赖满足，并检查 schema 6 迁移备份。
+- 确认新包的 `requires.bedrock_throw` 与依赖满足，0.4.0 新包使用 `>=0.4.0 <0.5.0`，并检查 schema 7 迁移备份。
 - 从 0.2.5 升级时，阅读[迁移说明](/reference/migration)。

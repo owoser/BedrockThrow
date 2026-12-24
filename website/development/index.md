@@ -18,7 +18,7 @@ BedrockThrow 采用双端共享源码 + 独立运行适配的结构。文档站�
 | `sdk/` | C ABI 头文件与示例 |
 | `tests/` | 纯逻辑、资源和集成验收 |
 
-## 0.3.1 数据流
+## 0.4.0 数据流
 
 ```text
 packs/* (pack.json + data + assets + patches)
@@ -42,6 +42,8 @@ authority Catalog ──► Settings 编码同步 ──► client view Catalog
 发行归档自带单文件 `btpack.exe`，作者不需要 Python。源码仓库仅维护者可运行 `scripts/build-btpack.ps1` 构建到 `build/v30/bin/btpack.exe`，或直接运行 Python 实现做开发测试。
 
 `/bt packs reload` 只走 `preview → sameResources → panel::reload`，资源或物品结构一旦变化就拒绝。客户端本地包需完全重启客户端；独立服只需更新服务端包并重启服务端，客户端保持同版核心并重新连接接收资源。
+
+0.4.0 的规则表、Schema 7 迁移和编译器数据层已通过离线回归。烟雾、闪光、感知等新运行时与实机表现需在[构建与测试](/development/testing)中单独记录，离线通过不等于双端实机通过。
 
 ## 修改原则
 

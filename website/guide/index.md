@@ -3,7 +3,7 @@
 BedrockThrow 是面向 Minecraft 基岩版 Windows x64 的开源投掷物模组。它把“短按快投、长按蓄力、引信与脱手”做成双端共享动作，并把道具行为、显示资源与菜单字段统一描述为 **Throw Pack**。
 
 <div class="bt-badge-row">
-  <span class="bt-badge">目标版本 0.3.1</span>
+  <span class="bt-badge">目标版本 0.4.0</span>
   <span class="bt-badge">Windows x64</span>
   <span class="bt-badge">LeviLamina 26.60.14</span>
   <span class="bt-badge">客户端 + 独立服</span>
@@ -11,9 +11,11 @@ BedrockThrow 是面向 Minecraft 基岩版 Windows x64 的开源投掷物模组�
 
 ## 文档版本说明
 
-本站面向 0.3.1。属性表读取仓库的 `src-common/config/Rules.h`。安装时请核对双端模组清单中的版本号，内容包有自己的版本号。
+本站面向 0.4.0 数据基线。属性表读取仓库的 `src-common/config/Rules.h`。安装时请核对双端模组清单中的版本号，内容包有自己的版本号。
 
-0.3.0 引入了投掷物包、目录同步和动态菜单。0.3.1 新增材质反弹与水阻、可切换的烟源、底面燃烧和分场景爆炸。升级步骤参见[迁移说明](/reference/migration)。
+0.4.0 的规则表、Schema 7 配置迁移、Throw Pack 编译器、默认包与教学包已通过离线回归。体素烟雾、三通道闪光、生物感知、内部 TaCZ 适配以及双端实机表现仍以[构建与测试](/development/testing)记录的验证范围为准，未验收能力不按已交付描述。
+
+0.3.0 引入投掷物包、目录同步和动态菜单，0.3.1 增加材质反弹、水阻、可切换烟源、底面燃烧和分场景爆炸。升级步骤参见[迁移说明](/reference/migration)。
 
 ## 适合谁
 

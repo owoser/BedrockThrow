@@ -1,8 +1,8 @@
 # 属性参考（真实数据）
 
-本页的属性表在构建时自动解析 `src-common/config/Rules.h`，因此字段名称、默认值、范围、步长与当前源码保持一致。搜索框按显示名、JSON Key 与模块匹配。
+本页的属性表在构建时自动解析 `src-common/config/Rules.h`，0.4.0 当前共 **138 项规则、8 个模块**。字段名称、默认值、范围、步长与源码保持一致，搜索框按显示名、JSON Key 与模块匹配。
 
-表中显示框架初值，物品定义可以另设默认值。例如 `smokeFollow` 的兼容初值是 0（固定爆点），官方 M18 使用 1（跟随弹体）。`bounce` 和 `friction` 也随物品变化。见[物理和烟源示例](/reference/packs#弹跳与水阻)。
+表中显示框架初值，物品定义可以另设默认值。例如 `smokeFollow` 的兼容初值是 0（固定爆点），官方 M18 使用 1（跟随弹体）。`back` 在 0.4.0 的默认值为 12%，步长 1，旧存档或旧包的显式值保持原值。`bounce` 和 `friction` 也随物品变化。见[物理和烟源示例](/reference/packs#弹跳与水阻)。
 
 <PropertyTable />
 
@@ -16,6 +16,7 @@
 | `M84` | `kind=flash` 的闪光震撼弹属性 | 允许 |
 | `Molotov` | `kind=bottle` 的燃烧瓶属性 | 允许 |
 | `Physics` | 可弹跳物品共用的反弹、摩擦和水阻 | 允许，首选写入 `physics` |
+| `Perception` | 生物视觉/听觉权重、遮挡厚度、近战接触、记忆、恢复与类别缩放 | 允许，所有 `kind` 共享 |
 | `Debug` | 创造测试、轨迹/范围显示、测试保护、实际扣血提示 | 禁止 |
 
 ## 单位与步长约定
@@ -25,6 +26,7 @@
 - `curve` 是 0–2 的枚举：`0 线性`、`1 平方`、`2 固定`。
 - `tint` 是 0–3 的枚举：`0 灰白`、`1 红色`、`2 绿色`、`3 紫色`。未指定烟色且 `smoke_particle` 为空时（例如普通 M18）可切换这些预设；配置 `effects.smoke.color` 或显式粒子后，`smoke_particle` 决定颜色，Alt+B 显示真实自定义/粒子色状态并锁定该预设行。
 - `testShield` 只存在于当前连接快照，不写盘、不广播持久化。
+- 纯本机画质、无障碍与展示选项保存在本机设置，不写入 `Rules` 或服务端公平规则。
 
 ## 跨字段约束
 
@@ -33,6 +35,8 @@
 - `minDamage <= maxDamage`。
 - 开启近距离必杀时 `killRadius <= radius`。
 - 烟雾 `grow + fade <= smokeLife`。
+- `flashFullRadius <= flashRadius`，`flashConcussRadius <= flashRadius`。旧 Schema 1–6 或未写新半径字段的旧包会在迁移时把新默认值收敛到合法的 `flashRadius`，Schema 7 显式写出的冲突值直接拒绝。
+- `back` 的步长为 1，支持 12、13 等任意整数百分比。
 - 数值必须有限、在允许范围内并符合步长。六个 Physics 字段保留范围内的浮点值，0.01 仅是面板调整步长。
 
 若输入框值无效，面板保留当前编辑状态并显示允许范围与步长；不会把非法值发送给服务器。

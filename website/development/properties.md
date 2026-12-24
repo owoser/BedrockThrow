@@ -21,7 +21,7 @@ X(smokeRadius, M18, "烟雾半径（格）", 6, 1, 12, .5)
 | Min / Max | `1` / `12` | 允许范围 |
 | Step | `.5` | 离散步长；`0–1 / 1` 自动识别为开关 |
 
-`Rules::error()` 还负责跨字段约束，例如最小/最大伤害关系、必杀半径不大于爆炸半径、烟雾扩散与消散之和不超过总时长。
+`Rules::error()` 还负责跨字段约束，包括最小/最大伤害、必杀半径、烟雾扩散与消散总时长，以及 `flashFullRadius`、`flashConcussRadius` 不得大于 `flashRadius`。所有默认值与上下界都必须对齐各自的 `step`。
 
 ## kind 到模块
 
@@ -31,8 +31,9 @@ X(smokeRadius, M18, "烟雾半径（格）", 6, 1, 12, .5)
 | `smoke` | `M18` |
 | `flash` | `M84` |
 | `bottle` | `Molotov` |
+| 全部 `kind` | 共享 `Perception` 页，可同时出现在物品菜单中 |
 
-通用规则、创造测试与 Debug 不显示在单个投掷物页；包也不能覆盖它们。M18 的历史 `selfSmoke` / `creativeSmoke` 仍保留在协议字段顺序中以兼容旧存档，但在新 UI 中隐藏。
+通用规则、创造测试与 Debug 不显示在单个投掷物页，包也不能覆盖。M18 的历史 `selfSmoke` / `creativeSmoke` 仍保留在协议字段顺序中以兼容旧存档。纯本机画质、无障碍与展示参数由本机 UI 管理，不进入权威 `Rules`。
 
 ## menu.fields 与自动合并
 

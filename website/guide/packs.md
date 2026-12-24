@@ -1,6 +1,6 @@
 # Throw Pack 入门
 
-Throw Pack 是 0.3.1 的内容扩展格式：一个目录或安全展开的 ZIP，根下是 `pack.json`、`data/`、`assets/` 与可选的 `patches/`。它既描述玩法规则，也描述资源和菜单展示。
+Throw Pack 是 0.4.0 的内容扩展格式：一个目录或安全展开的 ZIP，根下是 `pack.json`、`data/`、`assets/` 与可选的 `patches/`。它既描述玩法规则，也描述资源和菜单展示。
 
 ## 目录结构
 
@@ -35,8 +35,8 @@ packs/test/
   "authors": ["示例作者"],
   "description": "示例内容包",
   "type": "content",
-  "requires": { "bedrock_throw": ">=0.3.0 <0.4.0" },
-  "dependencies": { "default": "^1.0.0" }
+  "requires": { "bedrock_throw": ">=0.4.0 <0.5.0" },
+  "dependencies": { "default": "^1.1.0" }
 }
 ```
 
@@ -55,7 +55,11 @@ packs/test/
   "kind": "smoke",
   "rules": {
     "smokeRadius": 6,
-    "smokeLife": 18
+    "smokeLife": 18,
+    "smokeVoxelSize": 0.5,
+    "smokeHeight": 3.5,
+    "smokeVoxels": 4096,
+    "smokeActive": 8
   },
   "trigger": "impact",
   "effects": {
@@ -102,7 +106,11 @@ packs/test/
 | `flash` | M84 闪光震撼弹 | `timer` |
 | `bottle` | 燃烧瓶 | `impact` |
 
-编译器规范化后，`menu.fields[].key` 使用 `Rules.h` 中的规范 Key。包不能修改通用全局或 Debug 规则，也不能沿用父飞行实体 ID。
+0.4.0 的规范规则共 138 项。旧 89 项保持原顺序，新增字段涵盖 M18 体素尺寸、有效高度、体素预算、活跃烟团、射线挖洞和穿行动作，M67 烟雾驱散，M84 满效与震荡半径、保持恢复时间、玻璃透射、烟雾衰减，以及 18 项通用 `Perception` 感知参数。
+
+`Perception` 是允许所有 `kind` 使用的共享物品页，其余模块仍按物品类别约束。编译器规范化后，`menu.fields[].key` 使用 `Rules.h` 中的规范 Key。包不能修改通用全局或 Debug 规则，也不能沿用父飞行实体 ID。
+
+旧包若只写 `blind` 或 `ringing`，编译器会保留原字段并按旧总时长派生 0.4.0 曲线字段，同时给出 `W_LEGACY_RULE_MIGRATION` 警告。`back` 默认改为 12%，步长为 1，旧包或旧配置中已保存的百分比保持原值。
 
 ## 示例包与脚手架的区别
 

@@ -83,7 +83,7 @@ export default defineConfig({
           items: [
             { text: 'C SDK 函数表', link: '/reference/api' },
             { text: '网络包与版本协商', link: '/reference/protocol' },
-            { text: '0.2.5 → 0.3.1 迁移', link: '/reference/migration' },
+            { text: '0.3.1 → 0.4.0 迁移', link: '/reference/migration' },
             { text: '许可与来源', link: '/reference/license' }
           ]
         }

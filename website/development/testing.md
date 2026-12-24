@@ -8,7 +8,7 @@
 python -m pip install pyinstaller
 pwsh -NoProfile -File scripts/build.ps1
 python -B -m unittest discover -s tests -p "test_*.py"
-python -B tests/check_distribution.py ../Artifacts/BedrockThrow/client/BedrockThrow-client-v0.3.1.mcmod ../Artifacts/BedrockThrow/server/BedrockThrow-server-v0.3.1.zip
+python -B tests/check_distribution.py ../Artifacts/BedrockThrow/client/BedrockThrow-client-v0.4.0.mcmod ../Artifacts/BedrockThrow/server/BedrockThrow-server-v0.4.0.zip
 ```
 
 安装包已附带独立编译器。制作内容包时无需安装上述开发环境。
@@ -49,6 +49,9 @@ python -B tests/check_audio.py
 - 64 项上限与容量错误。
 - `extends`、非法父 ID/飞行 ID、依赖版本、ZIP 安全展开。
 - 字段规范化、越界/步长错误、通用/Debug 防篡改。
+- 138 项规则与 `Rules.h`/`schemas/rules.json`/`item.schema.json` 同步，默认值与边界均对齐步长。
+- Schema 1–6 旧配置、旧小半径闪光弹、继承与补丁迁移通过，Schema 7 显式冲突值被拒绝。
+- 64 物品各含 138 项规则时仍满足 256 KiB 目录快照上限，第 65 件被拒绝。
 - 资源生成回写 `smoke_particle` / `sounds`、图标与声音路径。
 - 编译失败不替换上次完整输出。
 - 行为包/资源包 manifest 内容版本指纹为 16 位安全分段，模块与依赖版本同步，规则单改不误改资源版本。
@@ -89,6 +92,17 @@ pwsh -NoProfile -File scripts/build.ps1
 | 资源 | 自定义烟色粒子、声音映射、模型与透明排序 |
 | 玩法 | 本地与独立服动作、库存消耗、伤害/免伤、清场与重连 |
 | 性能 | 64 项目录加载、菜单滚动、粒子上限、实例清理 |
+
+## 0.4.0 当前验证边界
+
+截至 0.4.0 数据层提交，以下项目已有离线回归证据：
+
+- `Rules.h`、`rules.json` 与编译器内嵌字段同为 138 项。
+- 旧字段顺序保持，`back` 支持 12 与任意整数百分比，旧存档值保留。
+- Schema 1–6 迁移、Schema 7 严格校验、旧包继承与补丁、预设导入路径。
+- 64 物品目录容量与规则步长取整。
+
+体素烟雾、三通道闪光、生物感知、内部 TaCZ 适配及双端实机表现仍在集成验证。上述数据层测试不替代双端构建、客户端实机、独立服联调和性能采样。
 
 ## 报告纪律
 

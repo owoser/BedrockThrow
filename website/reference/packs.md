@@ -1,6 +1,6 @@
 # Throw Pack 清单参考
 
-本页汇总 0.3.1 Throw Pack 的输入、输出与运行时结构。字段较多时，优先从[入门](/guide/packs)和[教程](/development/tutorial-first-pack)开始。
+本页汇总 0.4.0 Throw Pack 的输入、输出与运行时结构。规则表、Schema 7 迁移和编译器已完成离线回归，运行时新能力与实机状态见[构建与测试](/development/testing)。字段较多时，优先从[入门](/guide/packs)和[教程](/development/tutorial-first-pack)开始。
 
 ## pack.json
 
@@ -13,8 +13,8 @@
 | `authors` | string[] | 是 | 1–32 个作者名；不要写本机路径 |
 | `description` | string | 否 | 包说明，最长 4096 字符 |
 | `type` | enum | 是 | `content`、`patch`、`resource` |
-| `requires` | object | 是 | 宿主版本范围；通常为 `{"bedrock_throw": ">=0.3.0 <0.4.0"}` |
-| `dependencies` | object | 否 | 包间依赖，如 `{"default": "^1.0.0"}` |
+| `requires` | object | 是 | 宿主版本范围；0.4.0 包使用 `{"bedrock_throw": ">=0.4.0 <0.5.0"}` |
+| `dependencies` | object | 否 | 包间依赖，如 `{"default": "^1.1.0"}` |
 
 官方 `default` 包使用命名空间 `bedrock_throw`；其他包默认用自己的 `id` 作为命名空间。
 
@@ -27,7 +27,7 @@
 | `name` | 中文显示名称 |
 | `kind` | `frag`、`smoke`、`flash`、`bottle` 之一 |
 | `item` | 原版物品属性，如 `max_stack_size`、`creative_group` |
-| `rules` | 扁平规范规则字段；只允许当前 kind 模块字段 |
+| `rules` | 138 项规范规则字段；允许当前 kind 模块与共享 `Perception` 页 |
 | `trigger` | `timer`、`impact`、`rest` |
 | `physics` | 速度、重力缩放、阻力、弹跳、摩擦等有限数值对象 |
 | `effects` | `damage` / `explosion` / `smoke` / `flash` / `tinnitus` / `fire_area` / `status_effect` / `particle` / `sound` / `light` / `knockback` 等对象，可复合 |
@@ -35,6 +35,19 @@
 | `menu` | `visible`、`order`、`fields` |
 
 编译结果会为每个物品增加 `pack` 与 `flight`。`default` 四件保留历史飞行 ID；自定义默认生成 `<id>_flight`。
+
+### 0.4.0 规则扩展与兼容
+
+规范规则从 89 项扩展到 138 项，旧字段顺序不变，新字段全部追加在后面。
+
+| 模块 | 0.4.0 新增范围 |
+| --- | --- |
+| M18 | `smokeVoxelSize`、`smokeHeight`、`smokeVoxels`、`smokeActive`、`smokeCarve*` 射线挖洞、`smokeWalk*` 穿行扰动 |
+| M67 | `dispelRadius`、`dispelStrength`、`dispelHold`、`dispelRefill` |
+| M84 | `flashFullRadius`、`flashConcussRadius`、`blind*`、`deaf*`、`concuss*`、玻璃透射、烟雾视觉衰减、玩家与友军控制缩放 |
+| Perception | 18 项共享感知规则，供所有 `kind` 的物品菜单与包配置使用 |
+
+旧 `blind` 和 `ringing` 仍保留旧总时长语义。缺少新曲线字段时，编译器按旧值派生 `blindHold`/`blindFade` 与 `deafHold`/`deafRecover` 并产生 `W_LEGACY_RULE_MIGRATION` 警告。`back` 的默认值改为 12%、步长为 1，显式旧值继续保留。旧 Schema 1–6 若只有合法小 `flashRadius`，迁移会先收敛新半径默认值再校验，Schema 7 的显式冲突值直接拒绝。
 
 ### 烟色与 `smoke_particle`
 
@@ -62,7 +75,7 @@
 - 规范化后使用 `key`（规范 Rule Key）；作者输入中的路径字段在编译阶段解析。
 - 编译器为未填写的 `label`、`control`、`min`、`max`、`step` 补默认值。
 - 规范控件为 `toggle`、`slider`、`number`、`choice`；作者可写 `switch`、`bool`、`range`、`input`、`select`、`color` 等别名，规范化时会转换为对应的规范值，UI 再按范围与枚举做回退推导。
-- 关键约束：`step > 0`、`min <= max`、范围/步长有限；Key 必须属于该 `kind` 模块。
+- 关键约束：`step > 0`、`min <= max`、范围/步长有限；Key 必须属于该 `kind` 模块或共享 `Perception` 页。
 
 ## 目录与资源
 
@@ -171,12 +184,12 @@ ZIP 包会被安全展开；拒绝越界路径与危险条目。绝对路径、�
 
 基岩版清单的每个版本段都是单段 **16 位**整数（`0–65535`）。编译器在导出后对规范的 `behavior_pack/` 与 `resource_pack/` 载荷计算稳定摘要，并同步行为包与资源包的清单版本：
 
-- 若导出内容与基础模板一致，版本保持基线 `[0, 3, 0]`。
+- 若导出内容与基础模板一致，版本保持当前基线 `[0, 4, 0]`。
 - 若导出内容发生变化，取摘要前 32 位编码为三个安全段：
   `[0, 4 + (high16 % 65531), low16]`，其中 `high16` 与 `low16` 是 16 位片段，三段都严格位于 `0–65535`。
 - 相同的版本列表会写入两个清单的 `header.version`、各 `modules[].version` 以及匹配对端 UUID 的 `dependencies[].version`。
 - 指纹只描述导出的行为包/资源包内容；仅修改规则且导出资源未变化不会误改资源版本。不要手工编辑该版本号。
-- 编译器缓存键包含编译器标签（当前 `btpack-compiler-v3`）、规范化输入、宿主版本与工具输入，不复用不相容版本缓存。
+- 编译器缓存键包含编译器标签（当前 `btpack-compiler-v5`）、规范化输入、宿主版本与工具输入，不复用不相容版本缓存。
 
 ## 运行配置
 
@@ -196,6 +209,7 @@ ZIP 包会被安全展开；拒绝越界路径与危险条目。绝对路径、�
 | 项目 | 上限 / 约束 |
 | --- | --- |
 | 物品总数 | 64 |
+| 规范规则 | 138 项，旧 89 项顺序不变 |
 | 目录/包数量 | 64（运行时快照） |
 | 物品菜单字段 | 256 |
 | 物品声音映射 | 128 |
@@ -227,7 +241,7 @@ ZIP 包会被安全展开；拒绝越界路径与危险条目。绝对路径、�
 
 ## 弹跳与水阻
 
-新字段建议将宿主下限设为 0.3.1。下表的值放入物品的 `physics` 对象。已有包里的重力、空气阻力和速度仍生效。若 `rules` 中也写了同名物理参数，以 `physics` 为准。Alt+B 给可弹跳的非瓶类物品显示这些选项，碰撞触发的物品不显示这一组。
+0.4.0 新字段要求宿主下限 `>=0.4.0`。下表的值放入物品的 `physics` 对象。已有包里的重力、空气阻力和速度仍生效。若 `rules` 中也写了同名物理参数，以 `physics` 为准。Alt+B 给可弹跳的非瓶类物品显示这些选项，碰撞触发的物品不显示这一组。
 
 | 字段 | 默认值 | 范围及含义 |
 | --- | --- | --- |

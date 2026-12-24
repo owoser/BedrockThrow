@@ -35,8 +35,8 @@ packs/test/
   "version": "1.0.0",
   "authors": ["BedrockThrow"],
   "type": "content",
-  "requires": { "bedrock_throw": ">=0.3.0 <0.4.0" },
-  "dependencies": { "default": "^1.0.0" }
+  "requires": { "bedrock_throw": ">=0.4.0 <0.5.0" },
+  "dependencies": { "default": "^1.1.0" }
 }
 ```
 
@@ -59,7 +59,13 @@ packs/test/
   },
   "rules": {
     "smokeRadius": 6,
-    "smokeLife": 18
+    "smokeLife": 18,
+    "smokeVoxelSize": 0.5,
+    "smokeHeight": 3.5,
+    "smokeVoxels": 4096,
+    "smokeActive": 8,
+    "smokeCarveRadius": 0.5,
+    "perceptionThickness": 1.0
   },
   "trigger": "impact",
   "effects": {
@@ -97,7 +103,7 @@ packs/test/
 
 ### 为什么不能覆盖全局规则？
 
-`rules` 只允许当前 `kind` 模块字段。通用全局、Debug 与测试保护字段由权威端设置控制，包规则会拒绝篡改。
+`rules` 允许当前 `kind` 模块字段与共享的 `Perception` 页字段。通用全局、Debug 与测试保护字段由权威端设置控制，包规则会拒绝篡改。0.4.0 新包使用宿主范围 `>=0.4.0 <0.5.0`，旧范围不会被静默提升为新语义。
 
 ## 4. 声明显示与资源
 
@@ -155,6 +161,6 @@ packs/test/
 
 ## 对照实验：固定爆点和跟随弹体
 
-完整示例 `test:blue_smoke` 故意省略释放模式，沿用旧包的固定爆点。先单独装它，与官方 M18 对比。想让蓝烟也边滚边喷，可在它的 `effects.smoke` 内添加 `"releaseMode": "follow_projectile"`。保留原来的 `color`，并把清单最低核心版本改为 0.3.1。若希望在空中提前开始喷烟，另将 `trigger` 改为 `"timer"` 并检查 `smokeFuse`。两种修改相互独立。
+完整示例 `test:blue_smoke` 故意省略释放模式，沿用旧包的固定爆点。先单独装它，与官方 M18 对比。想让蓝烟也边滚边喷，可在它的 `effects.smoke` 内添加 `"releaseMode": "follow_projectile"` 并保留原来的 `color`。若希望在空中提前开始喷烟，另将 `trigger` 改为 `"timer"` 并检查 `smokeFuse`。两种修改相互独立。示例清单已经要求 `>=0.4.0 <0.5.0`，修改后直接校验并编译即可。
 
 编译后查 `registry.json` 中该物品的 `rules.smokeFollow` 是否为 1。已保存过该物品的世界还需要在 Alt+B 核对当前生效值。更多设置见[烟源和罐体](/reference/packs#烟源和罐体)。

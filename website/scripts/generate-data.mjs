@@ -33,6 +33,7 @@ function parseProperties() {
     M84: { id: 'M84', label: 'M84 闪光震撼弹', kind: 'flash' },
     Molotov: { id: 'Molotov', label: '燃烧瓶', kind: 'bottle' },
     Physics: { id: 'Physics', label: '弹跳与水阻', kind: 'physics' },
+    Perception: { id: 'Perception', label: '生物感知', kind: 'shared' },
     Debug: { id: 'Debug', label: '创造测试与调试', kind: 'debug' }
   }
   const fields = []
@@ -64,7 +65,7 @@ function parseProperties() {
 
 function parseVersion() {
   const match = read('version.lua').match(/BT_VERSION\s*=\s*"([^"]+)"/)
-  return match?.[1] ?? '0.3.1'
+  return match?.[1] ?? '0.4.0'
 }
 
 function parseCommands() {

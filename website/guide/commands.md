@@ -103,7 +103,7 @@ Set-Location .\mods\BedrockThrow
 游客:     只接收状态 ──► Alt+B 本机表现 ──► controls.txt
 ```
 
-0.3.1 世界规则文件使用 schema 6；读取 schema 1–5 时按迁移规则转换，写入前会保留旧文件备份。快捷键、音量及「火焰与爆炸」偏好仍在 `controls.txt`。
+0.4.0 世界规则文件使用 schema 7；读取 schema 1–6 时按迁移规则转换，写入前会保留旧文件备份。旧 `back` 保存值继续保留，旧 `blind`/`ringing` 会映射到 0.4.0 曲线字段。快捷键、音量及「火焰与爆炸」偏好仍在 `controls.txt`。
 
 ## 编译器诊断与排错
 

@@ -19,7 +19,7 @@ Copy-Item -Recurse examples/packs/resource_override MOD/packs/resource_override
 python -m tools.btpack compile --root MOD --output build/example
 ```
 
-`rule_override` 和 `resource_override` 都依赖 `default ^1.0.0` 与 `test ^1.0.0`。可以只复制 `test`，得到不带覆盖的蓝色烟雾弹。在 `MOD/config/packs.json` 中可调整加载顺序，例如：
+`rule_override` 和 `resource_override` 都依赖 `default ^1.1.0` 与 `test ^1.1.0`，并声明宿主范围 `>=0.4.0 <0.5.0`。可以只复制 `test`，得到不带覆盖的蓝色烟雾弹。在 `MOD/config/packs.json` 中可调整加载顺序，例如：
 
 ```json
 {
@@ -47,4 +47,4 @@ python -m unittest tests.test_pack_resources -v
 
 发布单个包为 ZIP 时可运行 `python -m tools.btpack build --pack examples/packs/test --output build/test.zip`。编译或打包失败不会替换上一次完整产物。
 
-0.3.1 的官方 M18 跟随弹体放烟。蓝烟示例保留固定爆点，便于对比和验证旧包兼容性。想改为跟随时，在物品的 `effects.smoke` 添加 `"releaseMode": "follow_projectile"`，将最低核心版本调整为 0.3.1，再校验并编译。触发时机由 `trigger` 单独控制。
+0.4.0 的官方 M18 跟随弹体放烟。蓝烟示例保留固定爆点，便于对比和验证旧包兼容性。想改为跟随时，在物品的 `effects.smoke` 添加 `"releaseMode": "follow_projectile"`，再校验并编译；清单已经声明 `>=0.4.0 <0.5.0`。触发时机由 `trigger` 单独控制。示例还展示了 `smokeVoxelSize`、`smokeHeight`、`smokeVoxels`、`smokeActive` 与 `perceptionThickness` 的 0.4.0 写法。
