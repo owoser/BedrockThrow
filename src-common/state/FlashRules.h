@@ -128,9 +128,8 @@ inline bool containsAny(Json const* cfg, std::initializer_list<char const*> keys
 inline Options optionsFromRules(Rules const& r, Kind kind = Flash) {
     Options opt;
     auto& c = opt.config;
-    c.fullRadius = clampValue(r[flashFullRadius], 4.f, 40.f);
+    c.fullRadius = std::min(clampValue(r[flashFullRadius], 0.f, 40.f), clampValue(r[flashRadius], 1.f, 40.f));
     c.maxRadius = clampValue(r[flashRadius], 1.f, 40.f);
-    c.fullRadius = std::min(c.fullRadius, c.maxRadius);
     c.visualRadius = c.maxRadius;
     c.hearingRadius = c.maxRadius;
     c.concussRadius = std::min(clampValue(r[flashConcussRadius], 0.f, 40.f), c.maxRadius);
@@ -273,7 +272,7 @@ inline void applyConcussPart(Options& opt, Part const& part) {
         opt.config.concussRecover = clampValue(
             number(cfg, {"recover", "concussRecover", "concuss_recover"}, opt.config.concussRecover), 0.f, 10.f);
     if (containsAny(cfg, {"slow", "concussSlow", "concuss_slow"}))
-        opt.config.maxSlowdown = clamp01(number(cfg, {"slow", "concussSlow", "concuss_slow"}, 40.f) * .01f);
+        opt.config.maxSlowdown = fraction(number(cfg, {"slow", "concussSlow", "concuss_slow"}, 40.f), .4f);
     if (containsAny(cfg, {"cap", "concussCap", "concuss_cap"}))
         opt.config.concussCap =
             clampValue(number(cfg, {"cap", "concussCap", "concuss_cap"}, opt.config.concussCap), 0.f, 15.f);

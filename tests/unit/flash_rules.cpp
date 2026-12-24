@@ -11,6 +11,20 @@ int main() {
     using namespace bt;
     using namespace bt::flash;
     Rules r;
+    for (float full : {0.f, 1.f, 2.f}) {
+        Rules edge;
+        edge[rule::flashRadius] = 16.f;
+        edge[rule::flashFullRadius] = full;
+        auto mappedEdge = optionsFromRules(edge, Flash);
+        assert(mappedEdge.config.fullRadius == full);
+    }
+    r[rule::flashRadius] = 2.f;
+    r[rule::flashFullRadius] = 1.f;
+    r[rule::flashConcussRadius] = 0.f;
+    auto packOverride = optionsFromRules(r, Flash);
+    assert(packOverride.config.maxRadius == 2.f && packOverride.config.fullRadius == 1.f);
+    assert(packOverride.config.concussRadius == 0.f);
+    r = Rules{};
     auto def = optionsFromRules(r, Flash);
     assert(def.visual && def.hearing && def.concuss);
     assert(def.config.fullRadius == 4.f && def.config.maxRadius == 16.f);
@@ -77,6 +91,8 @@ int main() {
     assert(mapped.config.concussRadius == 7.f && near(mapped.config.concussHold, .4f));
     assert(near(mapped.config.concussRecover, 1.6f) && near(mapped.config.maxSlowdown, .6f));
     assert(near(mapped.config.concussCap, 4.f));
+    auto fractionalSlow = normalizeJson(r, Flash, {{"concuss", {{"slow", .35f}}}});
+    assert(near(fractionalSlow.config.maxSlowdown, .35f));
 
     auto stringEvent = normalizeJson(r, Flash, {{"flash", true}, {"tinnitus", "custom.ring"}});
     assert(stringEvent.visual && stringEvent.hearing && stringEvent.concuss);

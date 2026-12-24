@@ -6,6 +6,7 @@
 #include "ll/api/mod/NativeMod.h"
 #include "ll/api/service/Bedrock.h"
 #include "mc/platform/UUID.h"
+#include "mc/network/NetworkIdentifier.h"
 #include "mc/world/actor/Actor.h"
 #include "mc/world/actor/ActorCategory.h"
 #include "mc/world/actor/player/Player.h"
@@ -32,6 +33,8 @@ float thickness(int dimension, Vec3 const& from, Vec3 const& to);
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
+#include <deque>
 #include <cmath>
 #include <cstdint>
 #include <limits>
@@ -68,6 +71,19 @@ std::mutex stateLock;
 std::unordered_map<ActorUniqueID, Record> states;
 std::atomic<std::uint32_t> revisionCounter{0};
 std::atomic_bool messagesReady{false};
+constexpr std::size_t maxPendingQueries = 64;
+constexpr std::size_t maxQueryConnections = 256;
+constexpr std::size_t queryDrainPerTick = 32;
+constexpr auto queryCooldown = std::chrono::milliseconds(250);
+struct PendingQuery {
+    NetworkIdentifier network;
+    std::uint32_t session = 0;
+    std::uint32_t revision = 0;
+};
+std::mutex queryLock;
+std::deque<PendingQuery> pendingQueries;
+std::unordered_map<NetworkIdentifier, std::chrono::steady_clock::time_point> queryNextAllowed;
+Tick lastServerTick = 0;
 
 std::uint32_t nextRevision() {
     auto value = revisionCounter.fetch_add(1, std::memory_order_relaxed) + 1;
@@ -215,6 +231,11 @@ void updateSlow(Actor& actor, Record& rec, float intensity) {
     rec.slowAmount = amount;
 }
 
+void resetSlow(Actor& actor, Record& rec) {
+    removeSlow(actor, rec);
+    rec = Record{};
+}
+
 Actor* actorFor(Level& level, ActorUniqueID id) { return level.fetchEntity(id, false); }
 
 void fillChannels(FlashSnapshot::Data& out, Sample const& sample) {
@@ -308,6 +329,7 @@ bool trigger(Level& level, Dimension& dim, Vec3 const& origin, ActorUniqueID own
     int dimension = int(dim.getDimensionId());
     bool changedAny = false;
     std::lock_guard lock(stateLock);
+    lastServerTick = now;
     for (auto id : ids) {
         auto* actor = actorFor(level, id);
         if (!actor || int(actor->getDimensionId()) != dimension || !eligible(level, *actor, owner, rules))
@@ -331,12 +353,10 @@ bool trigger(Level& level, Dimension& dim, Vec3 const& origin, ActorUniqueID own
 
         auto& rec = states[id];
         auto actorSession = actor->isPlayer() ? panel::sessionOf(static_cast<Player&>(*actor)) : 0;
-        if (rec.player && rec.panelSession != actorSession) rec = Record{};
+        if (rec.player && rec.panelSession != actorSession) resetSlow(*actor, rec);
         if (rec.dimension != dimension && (rec.state.channels[0].peak > 0.f || rec.state.channels[1].peak > 0.f ||
-                                           rec.state.channels[2].peak > 0.f)) {
-            if (auto* old = actorFor(level, id); old) removeSlow(*old, rec);
-            rec = Record{};
-        }
+                                           rec.state.channels[2].peak > 0.f))
+            resetSlow(*actor, rec);
         rec.dimension = dimension;
         rec.player = actor->isPlayer();
         rec.panelSession = actorSession;
@@ -368,7 +388,18 @@ bool trigger(Level& level, Dimension& dim, effects::Payload const& payload, Vec3
 }
 
 void tick(Level& level, Tick now) {
+    std::vector<PendingQuery> queries;
+    {
+        std::lock_guard queryGuard(queryLock);
+        auto limit = std::min(queryDrainPerTick, pendingQueries.size());
+        queries.reserve(limit);
+        for (std::size_t i = 0; i < limit; ++i) {
+            queries.push_back(std::move(pendingQueries.front()));
+            pendingQueries.pop_front();
+        }
+    }
     std::lock_guard lock(stateLock);
+    lastServerTick = now;
     for (auto it = states.begin(); it != states.end();) {
         auto id = it->first;
         auto& rec = it->second;
@@ -396,16 +427,43 @@ void tick(Level& level, Tick now) {
         updateSlow(*actor, rec, current.channels[Concuss].intensity);
         ++it;
     }
+    for (auto const& query : queries) {
+        if (!messagesReady.load(std::memory_order_relaxed) || !query.session) continue;
+        Player* target = nullptr;
+        level.forEachPlayer([&](Player& player) {
+            if (player.getNetworkIdentifier() == query.network) {
+                target = &player;
+                return false;
+            }
+            return true;
+        });
+        if (!target || panel::sessionOf(*target) != query.session) continue;
+        auto id = target->getOrCreateUniqueID();
+        auto found = states.find(id);
+        if (found == states.end() || !active(found->second.state, now) ||
+            (found->second.player && found->second.panelSession != query.session) ||
+            found->second.dimension != int(target->getDimensionId())) {
+            sendClear(*target, int(target->getDimensionId()), now, nextRevision());
+            continue;
+        }
+        sendSnapshot(*target, found->second, now);
+    }
 }
 
 void clear() {
     std::unordered_map<ActorUniqueID, Record> old;
+    Tick now = 0;
     {
         std::lock_guard lock(stateLock);
         old.swap(states);
+        now = lastServerTick;
+    }
+    {
+        std::lock_guard queryGuard(queryLock);
+        pendingQueries.clear();
+        queryNextAllowed.clear();
     }
     if (auto level = ll::service::getLevel()) {
-        auto now = Tick(level->getCurrentTick().tickID);
         for (auto& [id, rec] : old) {
             if (auto* actor = actorFor(*level, id)) {
                 if (rec.slowApplied) removeSlow(*actor, rec);
@@ -418,19 +476,20 @@ void clear() {
 
 bool forget(ActorUniqueID id) {
     Record rec;
+    Tick now = 0;
     {
         std::lock_guard lock(stateLock);
         auto it = states.find(id);
         if (it == states.end()) return false;
         rec = std::move(it->second);
+        now = lastServerTick;
         states.erase(it);
     }
     if (auto level = ll::service::getLevel()) {
         if (auto* actor = actorFor(*level, id)) {
             if (rec.slowApplied) removeSlow(*actor, rec);
             if (actor->isPlayer())
-                sendClear(static_cast<Player&>(*actor), int(actor->getDimensionId()),
-                          level->getCurrentTick().tickID, nextRevision());
+                sendClear(static_cast<Player&>(*actor), int(actor->getDimensionId()), now, nextRevision());
         }
     }
     return true;
@@ -470,25 +529,25 @@ struct QueryHandler final
     void handlePacket(NetworkIdentifier const& network, NetEventCallback&, ll::network::PacketSide,
                       FlashQuery const& packet) const {
         if (!packet.data.valid() || !messagesReady.load(std::memory_order_relaxed)) return;
-        auto level = ll::service::getLevel();
-        if (!level) return;
-        Player* target = nullptr;
-        level->forEachPlayer([&](Player& player) {
-            if (player.getNetworkIdentifier() == network) target = &player;
-            return !target;
-        });
-        if (!target || panel::sessionOf(*target) != packet.data.session) return;
-        Tick now = level->getCurrentTick().tickID;
-        auto id = target->getOrCreateUniqueID();
-        std::lock_guard lock(stateLock);
-        auto it = states.find(id);
-        if (it == states.end() || !active(it->second.state, now) ||
-            (it->second.player && it->second.panelSession != packet.data.session) ||
-            it->second.dimension != int(target->getDimensionId())) {
-            sendClear(*target, int(target->getDimensionId()), now, nextRevision());
-            return;
+        auto now = std::chrono::steady_clock::now();
+        std::lock_guard guard(queryLock);
+        auto next = queryNextAllowed.find(network);
+        if (next != queryNextAllowed.end()) {
+            if (now < next->second) return;
+            next->second = now + queryCooldown;
+        } else {
+            if (queryNextAllowed.size() >= maxQueryConnections) {
+                for (auto it = queryNextAllowed.begin(); it != queryNextAllowed.end();)
+                    if (it->second <= now)
+                        it = queryNextAllowed.erase(it);
+                    else
+                        ++it;
+                if (queryNextAllowed.size() >= maxQueryConnections) return;
+            }
+            queryNextAllowed.emplace(network, now + queryCooldown);
         }
-        sendSnapshot(*target, it->second, now);
+        if (pendingQueries.size() >= maxPendingQueries) return;
+        pendingQueries.push_back(PendingQuery{network, packet.data.session, packet.data.revision});
     }
 };
 } // namespace bt::flash

@@ -83,7 +83,7 @@ class SegmentTracker {
 
   public:
     static constexpr float minSegment = 1e-4f;
-    static constexpr float maxSegment = 128.f;
+    static constexpr float maxSegment = 64.f;
     static constexpr std::size_t maxSources = 4096;
     static constexpr std::uint64_t maxAge = 80;
 
@@ -113,8 +113,9 @@ class SegmentTracker {
         return Segment{source, t.segment, dimension, from, to};
     }
 
-    std::optional<Segment> scan(std::uint64_t source, int dimension, Vec3f current, Vec3f delta,
-                                std::uint64_t tick) {
+    // First observation only establishes an authoritative baseline. It never
+    // guesses a backwards segment from velocity or posDelta.
+    std::optional<Segment> scan(std::uint64_t source, int dimension, Vec3f current, std::uint64_t tick) {
         if (!source || !finite(current)) return std::nullopt;
         auto it = tracks.find(source);
         if (it != tracks.end() && it->second.dimension == dimension && it->second.hasLast) {
@@ -124,20 +125,27 @@ class SegmentTracker {
             if (!std::isfinite(d) || d < minSegment) return std::nullopt;
             return observe(source, dimension, t.last, current, tick);
         }
-        if (!finite(delta)) return std::nullopt;
-        return observe(source, dimension, current - delta, current, tick);
+        if (it == tracks.end()) {
+            if (tracks.size() >= maxSources) prune(tick);
+            if (tracks.size() >= maxSources) return std::nullopt;
+            it = tracks.emplace(source, Track{}).first;
+        }
+        auto& t = it->second;
+        t = Track{};
+        t.dimension = dimension;
+        t.seenTick = tick;
+        t.lastTick = tick;
+        t.last = current;
+        t.lastFrom = current;
+        t.hasLast = true;
+        return std::nullopt;
     }
 
-    std::optional<Segment> finish(std::uint64_t source, int dimension, Vec3f current, Vec3f delta,
-                                  std::uint64_t tick) {
+    std::optional<Segment> finish(std::uint64_t source, int dimension, Vec3f current, std::uint64_t tick) {
         std::optional<Segment> result;
         auto it = tracks.find(source);
-        if (it != tracks.end() && it->second.dimension == dimension && it->second.hasLast) {
-            Vec3f from = it->second.last;
-            result = observe(source, dimension, from, current, tick);
-        } else {
-            result = observe(source, dimension, current - delta, current, tick);
-        }
+        if (it != tracks.end() && it->second.dimension == dimension && it->second.hasLast)
+            result = observe(source, dimension, it->second.last, current, tick);
         tracks.erase(source);
         return result;
     }

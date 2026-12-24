@@ -26,40 +26,56 @@ int main() {
     assert(!tracker.observe(7, 0, {0, 0, 0}, {2, 0, 0}, 10));
     auto second = tracker.observe(7, 0, {2, 0, 0}, {3, 0, 0}, 11);
     assert(second && second->index == 2);
-    auto same = tracker.scan(7, 0, {3, 0, 0}, {0, 0, 0}, 12);
-    assert(!same);
+    assert(!tracker.scan(7, 0, {3, 0, 0}, 12));
 
-    auto scanned = tracker.scan(8, 0, {5, 0, 0}, {1.5f, 0, 0}, 12);
-    assert(scanned && scanned->index == 1);
-    assert(std::abs(scanned->from.x - 3.5f) < 1e-5f && std::abs(scanned->to.x - 5.f) < 1e-5f);
+    // First poll is baseline-only and must not run backwards from posDelta.
+    assert(!tracker.scan(8, 0, {0, 0, 10}, 12));
+    auto polled = tracker.scan(8, 0, {0, 0, 12}, 13);
+    assert(polled && polled->index == 1);
+    assert(std::abs(polled->from.z - 10.f) < 1e-5f && std::abs(polled->to.z - 12.f) < 1e-5f);
 
-    assert(!tracker.observe(9, 0, {0, 0, 0}, {0, 0, 0}, 12));
-    assert(!tracker.observe(9, 0, {0, 0, 0}, {200, 0, 0}, 12));
-    assert(!tracker.observe(9, 0, {std::numeric_limits<float>::quiet_NaN(), 0, 0}, {1, 0, 0}, 12));
-    assert(!tracker.observe(0, 0, {0, 0, 0}, {1, 0, 0}, 12));
+    // A same-tick projectile hit contributes the exact collision sweep start/end.
+    auto collision = tracker.observe(9, 0, {20, 0, 0}, {23, 0, 0}, 20);
+    assert(collision && collision->index == 1);
+    assert(std::abs(collision->from.x - 20.f) < 1e-5f && std::abs(collision->to.x - 23.f) < 1e-5f);
+    assert(!tracker.finish(9, 0, {23, 0, 0}, 20));
 
-    auto sameTick = tracker.finish(10, 0, {12, 0, 0}, {2, 0, 0}, 20);
-    assert(sameTick && sameTick->index == 1 && std::abs(sameTick->from.x - 10.f) < 1e-5f);
-    assert(tracker.finish(10, 0, {12, 0, 0}, {0, 0, 0}, 20) == std::nullopt);
+    // Removing an unseen actor must not synthesize a segment from delta.
+    assert(!tracker.finish(10, 0, {12, 0, 0}, 20));
+    assert(tracker.size() == 2);
 
-    tracker.observe(11, 0, {0, 0, 0}, {1, 0, 0}, 30);
-    auto finalSegment = tracker.finish(11, 0, {2, 0, 0}, {0, 0, 0}, 31);
+    // A tracked removal uses the real previous position only.
+    [[maybe_unused]] auto tracked = tracker.observe(11, 0, {0, 0, 0}, {1, 0, 0}, 30);
+    auto finalSegment = tracker.finish(11, 0, {2, 0, 0}, 31);
     assert(finalSegment && finalSegment->index == 2 && std::abs(finalSegment->from.x - 1.f) < 1e-5f);
 
-    tracker.observe(12, 0, {0, 0, 0}, {1, 0, 0}, 40);
-    auto changedDim = tracker.observe(12, 1, {0, 0, 0}, {1, 0, 0}, 41);
+    // Dimension change discards the old baseline and resets segment numbering.
+    tracker.clear();
+    assert(!tracker.scan(12, 0, {0, 0, 0}, 40));
+    assert(!tracker.scan(12, 1, {0, 0, 0}, 41));
+    auto changedDim = tracker.scan(12, 1, {1, 0, 0}, 42);
     assert(changedDim && changedDim->index == 1 && changedDim->dimension == 1);
 
+    // Long teleports and invalid/non-finite samples never carve.
+    assert(!tracker.observe(13, 0, {0, 0, 0}, {65, 0, 0}, 50));
+    assert(!tracker.observe(13, 0, {0, 0, 0}, {0, 0, 0}, 50));
+    assert(!tracker.observe(13, 0, {std::numeric_limits<float>::quiet_NaN(), 0, 0}, {1, 0, 0}, 50));
+    assert(!tracker.observe(0, 0, {0, 0, 0}, {1, 0, 0}, 50));
+
+    tracker.observe(14, 0, {0, 0, 0}, {1, 0, 0}, 60);
     tracker.prune(200);
     assert(tracker.size() == 0);
 
     for (std::uint64_t i = 1; i <= SegmentTracker::maxSources + 20; ++i)
         tracker.observe(i, 0, {0, 0, 0}, {1, 0, 0}, 300);
     assert(tracker.size() <= SegmentTracker::maxSources);
+
     tracker.clear();
     assert(tracker.size() == 0);
+    auto afterDisable = tracker.observe(1, 0, {0, 0, 0}, {1, 0, 0}, 301);
+    assert(afterDisable && afterDisable->index == 1);
 
-    std::puts("PASS: trajectory version/type classification, segment identity, sweep fallback, dedup, bounds and "
-              "lifecycle");
+    std::puts("PASS: trajectory classification, credible first segment, collision sweep, dedup, teleport guard "
+              "and reset");
     return 0;
 }

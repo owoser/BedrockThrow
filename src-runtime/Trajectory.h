@@ -17,6 +17,7 @@ struct Capabilities {
     bool taczEntityBulletSeen = false;
     bool motionHook = false;
     bool removeHook = false;
+    bool collisionHook = false;
     std::string taczName;
     std::string taczVersion;
     std::string reason;

@@ -7,9 +7,16 @@
 #include "mc/deps/core/math/Vec2.h"
 #include "mc/deps/core/math/Vec3.h"
 #include "mc/deps/ecs/gamerefs_entity/GameRefsEntity.h"
+#include "mc/entity/components_json_legacy/ProjectileComponent.h"
 #include "mc/world/actor/Actor.h"
 #include "mc/world/actor/player/Player.h"
+#include "mc/world/level/BlockSource.h"
 #include "mc/world/level/Level.h"
+#include "mc/world/level/ShapeType.h"
+#include "mc/world/level/block/Block.h"
+#include "mc/world/level/dimension/Dimension.h"
+#include "mc/world/phys/HitResult.h"
+#include "mc/world/phys/HitResultType.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -26,6 +33,7 @@ struct Runtime {
     bool hooks = false;
     bool motionHook = false;
     bool removeHook = false;
+    bool collisionHook = false;
     bool probed = false;
     bool taczEntityBulletSeen = false;
     std::uint64_t probeTick = 0;
@@ -55,11 +63,42 @@ void refreshProbeLocked(std::uint64_t now, bool force = false) {
     runtime.probeTick = now;
 }
 
-void carveLocked(Segment const& segment) {
-    if (!segment.source) return;
-    if (!bt::smoke::active(segment.dimension)) return;
-    bt::smoke::carve(segment.dimension, toNative(segment.from), toNative(segment.to), segment.source,
-                     segment.index);
+bool blockingForSmoke(BlockSource const&, Block const& block, bool) {
+    if (block.isAir()) return false;
+    using SharedTypes::v1_26_20::MaterialType;
+    auto material = block.getMaterial().mType;
+    return material != MaterialType::Plant && material != MaterialType::SolidPlant &&
+           material != MaterialType::Leaves && material != MaterialType::Water && material != MaterialType::Lava &&
+           material != MaterialType::Fire && material != MaterialType::Glass && material != MaterialType::Ice &&
+           material != MaterialType::Grate && material != MaterialType::Bubble &&
+           material != MaterialType::PowderSnow && material != MaterialType::Portal;
+}
+
+float distanceSquared(Vec3 const& a, Vec3 const& b) {
+    float x = a.x - b.x, y = a.y - b.y, z = a.z - b.z;
+    return x * x + y * y + z * z;
+}
+
+void carveLocked(Level& level, Segment const& segment) {
+    if (!segment.source || !bt::smoke::active(segment.dimension)) return;
+    auto dimension = level.getDimension(DimensionType(segment.dimension)).lock();
+    if (!dimension) return;
+    Vec3 from = toNative(segment.from);
+    Vec3 to = toNative(segment.to);
+    if (!std::isfinite(from.x) || !std::isfinite(from.y) || !std::isfinite(from.z) || !std::isfinite(to.x) ||
+        !std::isfinite(to.y) || !std::isfinite(to.z))
+        return;
+    auto& region = dimension->getBlockSourceFromMainChunkSource();
+    auto hit =
+        region.clip(from, to, false, ShapeType::Collision, 128, false, false, nullptr, blockingForSmoke, false);
+    if (hit.mType == HitResultType::Tile && std::isfinite(hit.mPos.x) && std::isfinite(hit.mPos.y) &&
+        std::isfinite(hit.mPos.z)) {
+        float hitDistance = distanceSquared(from, hit.mPos);
+        float endDistance = distanceSquared(from, to);
+        if (hitDistance + 1e-4f < endDistance) to = hit.mPos;
+    }
+    if (distanceSquared(from, to) < 1e-8f) return;
+    bt::smoke::carve(segment.dimension, from, to, segment.source, segment.index);
     ++runtime.segments;
     ++runtime.carved;
 }
@@ -83,7 +122,7 @@ void observeMotion(Actor& actor, Vec3 const& destination) {
     runtime.knownDimensions.insert(dimension);
     auto segment =
         runtime.tracker.observe(source, dimension, toModel(from), toModel(destination), runtime.lastTick);
-    if (segment) carveLocked(*segment);
+    if (segment) carveLocked(actor.getLevel(), *segment);
 }
 
 void finishActor(Actor& actor) {
@@ -93,8 +132,8 @@ void finishActor(Actor& actor) {
     if (!source) return;
     std::string type = actor.getTypeName();
     auto current = actor.getPosition();
-    auto delta = actor.getPosDelta();
     bool smokeActive = bt::smoke::active(dimension);
+    auto& level = actor.getLevel();
     std::lock_guard lock(runtime.guard);
     if (!runtime.enabled || !smokeActive) {
         runtime.tracker.erase(source);
@@ -107,8 +146,31 @@ void finishActor(Actor& actor) {
         return;
     }
     if (kind == ProjectileKind::TaczBullet) runtime.taczEntityBulletSeen = true;
-    auto segment = runtime.tracker.finish(source, dimension, toModel(current), toModel(delta), runtime.lastTick);
-    if (segment) carveLocked(*segment);
+    auto segment = runtime.tracker.finish(source, dimension, toModel(current), runtime.lastTick);
+    if (segment) carveLocked(level, *segment);
+}
+
+void observeCollision(Actor& actor, HitResult const& hit) {
+    if (!hit || actor.getLevel().isClientSide()) return;
+    int dimension = int(actor.getDimensionId());
+    if (!bt::smoke::active(dimension)) return;
+    std::uint64_t source = sourceOf(actor);
+    if (!source) return;
+    auto start = hit.mStartPos;
+    auto end = hit.mPos;
+    if (!std::isfinite(start.x) || !std::isfinite(start.y) || !std::isfinite(start.z) || !std::isfinite(end.x) ||
+        !std::isfinite(end.y) || !std::isfinite(end.z))
+        return;
+    std::string type = actor.getTypeName();
+    auto& level = actor.getLevel();
+    std::lock_guard lock(runtime.guard);
+    if (!runtime.enabled) return;
+    auto kind = classifyProjectile(type, taczReadyLocked());
+    if (kind == ProjectileKind::None) return;
+    if (kind == ProjectileKind::TaczBullet) runtime.taczEntityBulletSeen = true;
+    runtime.knownDimensions.insert(dimension);
+    auto segment = runtime.tracker.observe(source, dimension, toModel(start), toModel(end), runtime.lastTick);
+    if (segment) carveLocked(level, *segment);
 }
 
 bool scanActiveDimensions(Level& level) {
@@ -141,16 +203,14 @@ bool scanActiveDimensions(Level& level) {
         if (!candidates.contains(dimension)) continue;
         std::string type = target.getTypeName();
         Vec3 position = target.getPosition();
-        Vec3 delta = target.getPosDelta();
         std::uint64_t source = sourceOf(target);
         std::lock_guard lock(runtime.guard);
         if (!runtime.enabled) continue;
         auto kind = classifyProjectile(type, taczReadyLocked());
         if (kind == ProjectileKind::None) continue;
         if (kind == ProjectileKind::TaczBullet) runtime.taczEntityBulletSeen = true;
-        auto segment =
-            runtime.tracker.scan(source, dimension, toModel(position), toModel(delta), runtime.lastTick);
-        if (segment) carveLocked(*segment);
+        auto segment = runtime.tracker.scan(source, dimension, toModel(position), runtime.lastTick);
+        if (segment) carveLocked(level, *segment);
     }
     std::lock_guard lock(runtime.guard);
     runtime.tracker.prune(runtime.lastTick);
@@ -167,6 +227,12 @@ LL_TYPE_INSTANCE_HOOK(TrajectoryMoveHook, ll::memory::HookPriority::Normal, Acto
 LL_TYPE_INSTANCE_HOOK(TrajectoryRemoveHook, ll::memory::HookPriority::Normal, Actor, &Actor::$remove, void) {
     finishActor(*this);
     origin();
+}
+
+LL_TYPE_INSTANCE_HOOK(TrajectoryProjectileHitHook, ll::memory::HookPriority::High, ProjectileComponent,
+                      &ProjectileComponent::onHit, void, Actor& owner, HitResult const& hit) {
+    observeCollision(owner, hit);
+    origin(owner, hit);
 }
 
 void tick(Level& level, std::uint64_t now) {
@@ -200,7 +266,8 @@ bool enable() {
     if (!runtime.hooks) {
         runtime.motionHook = TrajectoryMoveHook::hook() == 0;
         runtime.removeHook = TrajectoryRemoveHook::hook() == 0;
-        runtime.hooks = runtime.motionHook || runtime.removeHook;
+        runtime.collisionHook = TrajectoryProjectileHitHook::hook() == 0;
+        runtime.hooks = runtime.motionHook || runtime.removeHook || runtime.collisionHook;
     }
     return true;
 }
@@ -212,16 +279,25 @@ void disable() {
         if (!runtime.enabled) return;
         runtime.enabled = false;
         runtime.tracker.clear();
+        runtime.knownDimensions = {0, 1, 2};
+        runtime.taczEntityBulletSeen = false;
+        runtime.probed = false;
+        runtime.probeTick = 0;
+        runtime.lastTick = 0;
+        runtime.segments = 0;
+        runtime.carved = 0;
         unhook = runtime.hooks;
         runtime.hooks = false;
     }
     if (unhook) {
         if (runtime.motionHook) TrajectoryMoveHook::unhook();
         if (runtime.removeHook) TrajectoryRemoveHook::unhook();
+        if (runtime.collisionHook) TrajectoryProjectileHitHook::unhook();
     }
     std::lock_guard lock(runtime.guard);
     runtime.motionHook = false;
     runtime.removeHook = false;
+    runtime.collisionHook = false;
 }
 
 Capabilities capabilities() {
@@ -234,6 +310,7 @@ Capabilities capabilities() {
     result.taczEntityBulletSeen = runtime.taczEntityBulletSeen;
     result.motionHook = runtime.motionHook;
     result.removeHook = runtime.removeHook;
+    result.collisionHook = runtime.collisionHook;
     result.taczName = runtime.tacz.name;
     result.taczVersion = runtime.tacz.version;
     if (!runtime.enabled) {
@@ -246,7 +323,7 @@ Capabilities capabilities() {
         result.reason = "TaCZ disabled; generic projectile sweep remains active";
     } else if (runtime.tacz.compatibility != TaczCompatibility::Beta3) {
         result.reason = runtime.tacz.reason;
-    } else if (!runtime.motionHook && !runtime.removeHook) {
+    } else if (!runtime.motionHook && !runtime.removeHook && !runtime.collisionHook) {
         result.reason = "TaCZ Beta3 detected but projectile lifecycle hooks unavailable; poll-only fallback";
     } else {
         result.reason = "TaCZ Beta3 entity bullets enabled; no fake firing rays";
