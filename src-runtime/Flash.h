@@ -3,6 +3,7 @@
 #include "config/Rules.h"
 #include "state/Action.h"
 #include "state/FlashRules.h"
+#include "state/Perception.h"
 #include "mc/deps/core/math/Vec3.h"
 #include "mc/legacy/ActorUniqueID.h"
 #include <cstddef>
@@ -22,8 +23,10 @@ struct Status {
     int dimension = 0;
     std::uint32_t revision = 0;
     Sample sample{};
-    // Effective item rules that produced the currently active flash state.
+    // Last applied item for diagnostics. Independently merged channels can have different owners.
     Rules rules{};
+    std::array<perception::Policy, ChannelCount> policies{};
+    Ticks concussAge = 0;
 };
 
 Options normalize(effects::Payload const&);

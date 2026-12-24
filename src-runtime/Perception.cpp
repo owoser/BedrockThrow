@@ -272,12 +272,29 @@ Policy prepareEffects(Actor const& observer, Traits traits, Vec3 const& viewTarg
     }
     auto id = actorId(observer);
     bt::flash::Status status{};
-    if (id && bt::flash::query(decodeId(id), status, now)) {
+    if (id && bt::flash::size() && bt::flash::query(decodeId(id), status, now) && status.dimension == dimension) {
         input.blind = flashChannel(status, bt::flash::Visual);
         input.deaf = flashChannel(status, bt::flash::Hearing);
         input.concuss = flashChannel(status, bt::flash::Concuss);
-        if (!smokePolicySelected && (input.blind > 0.f || input.deaf > 0.f || input.concuss > 0.f))
-            chosen = Policy::fromRules(status.rules);
+        auto const& visual = status.policies[bt::flash::Visual];
+        auto const& hearing = status.policies[bt::flash::Hearing];
+        auto const& concuss = status.policies[bt::flash::Concuss];
+        if (!smokePolicySelected || input.smokeLoad < 1.f) {
+            bool hideNames = chosen.hidePvpNames;
+            if (input.blind > 0.f)
+                chosen = visual;
+            else if (input.concuss > 0.f)
+                chosen = concuss;
+            else if (input.deaf > 0.f)
+                chosen = hearing;
+            if (smokePolicySelected) chosen.hidePvpNames = hideNames;
+        }
+        input.flashVisualScale = visualScale(traits, visual);
+        input.concussBossScale = concuss.bossControlScale;
+        input.concussAge = status.concussAge;
+        input.concussHoldRemaining = status.sample.channels[bt::flash::Concuss].holdRemaining;
+        chosen.hearingWeight = hearing.hearingWeight;
+        chosen.wardenCooldown = hearing.wardenCooldown;
     }
     return chosen;
 }

@@ -256,9 +256,25 @@ int main() {
         assert(calm.sightAllowed && !calm.interruptAttack);
         in.now = 11;
         in.concuss = .6f;
+        in.concussHoldRemaining = 12;
         auto shaken = evaluate(memory, in, p);
         assert(shaken.sightAllowed && shaken.targetVisible && shaken.interruptAttack);
         assert(!shaken.suppressTarget && !shaken.clearTarget);
+        assert(shaken.flashPhase == FlashPhase::HardStun);
+        Input tail = in;
+        tail.concussHoldRemaining = 0;
+        auto fading = evaluate(memory, tail, p);
+        assert(!fading.interruptAttack && fading.flashPhase == FlashPhase::Recovery);
+        tail.blind = .8f;
+        auto confused = evaluate(memory, tail, p);
+        assert(confused.suppressTarget && confused.flashPhase == FlashPhase::VisualConfusion);
+        tail = in;
+        tail.concussAge = 30;
+        Memory fresh{};
+        assert(!evaluate(fresh, tail, p).interruptAttack);
+        tail.concussAge = 0;
+        tail.concuss = .49f;
+        assert(!evaluate(fresh, tail, p).interruptAttack);
 
         Policy bossZero = p;
         Memory bossMemory{};

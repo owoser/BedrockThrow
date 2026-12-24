@@ -921,6 +921,15 @@ void testPerEntityRulesStayBound() {
     assert(near(firstStatus.rules[rule::blindHold], .6f) && near(firstStatus.rules[rule::perceptionVision], 70.f));
     assert(query(second.id, secondStatus, 101));
     assert(near(secondStatus.rules[rule::blindHold], 2.5f) && near(secondStatus.rules[rule::perceptionVision], 150.f));
+    Rules hearingOnly = a;
+    hearingOnly[rule::perceptionHearing] = 25.f;
+    auto opt = optionsFromRules(hearingOnly, Flash);
+    opt.visual = opt.concuss = false;
+    assert(trigger(world.level, world.dimension, {101.f, 1.f, 0.f}, ActorUniqueID{998}, hearingOnly, opt, 102));
+    assert(query(second.id, secondStatus, 102));
+    assert(near(secondStatus.policies[Visual].visionWeight, 1.5f));
+    assert(near(secondStatus.policies[Hearing].hearingWeight, .25f));
+    assert(near(secondStatus.policies[Concuss].visionWeight, 1.5f) && secondStatus.concussAge == 1);
 }
 
 } // namespace bt::flash

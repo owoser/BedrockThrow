@@ -133,6 +133,11 @@ struct Input {
     float blind = 0.f;
     float deaf = 0.f;
     float concuss = 0.f;
+    Ticks concussHoldRemaining = 0;
+    Ticks concussAge = 0;
+    // A smoke rule may own contact/occlusion while a different item owns visual flash.
+    float flashVisualScale = -1.f;
+    float concussBossScale = -1.f;
     bool targetAlive = true;
 };
 
@@ -160,7 +165,10 @@ struct Visibility {
     bool immuneBlind = false;
 };
 
+enum class FlashPhase { None, HardStun, VisualConfusion, Recovery };
+
 struct Result {
+    FlashPhase flashPhase = FlashPhase::None;
     bool sightAllowed = false;
     bool hearingAllowed = false;
     bool contactAllowed = false;
@@ -264,12 +272,13 @@ inline Visibility visibility(Input const& input, Policy const& policy) {
     Traits traits = input.traits;
     float scale = visualScale(traits, policy);
     out.immuneSmoke = has(traits, Warden) || has(traits, Passive) || scale <= .0001f;
-    out.immuneBlind = has(traits, Warden) || has(traits, Passive) || scale <= .0001f;
+    float blindScale = input.flashVisualScale >= 0.f ? input.flashVisualScale : scale;
+    out.immuneBlind = has(traits, Warden) || has(traits, Passive) || blindScale <= .0001f;
     float thickness = sanitize(input.smokeThickness, std::numeric_limits<float>::infinity());
     if (!std::isfinite(thickness)) thickness = 0.f;
     out.effectiveThickness = thickness * scale;
     float blind = std::clamp(sanitize(input.blind), 0.f, 1.f);
-    out.effectiveBlind = out.immuneBlind ? 0.f : blind * scale;
+    out.effectiveBlind = out.immuneBlind ? 0.f : blind * blindScale;
     out.effectiveDeaf = std::clamp(sanitize(input.deaf), 0.f, 1.f) * std::clamp(policy.hearingWeight, 0.f, 2.f);
     if (input.smokeLoad >= 0.f) {
         out.smokeOccluded = !std::isnan(input.smokeLoad) && input.smokeLoad >= 1.f;
@@ -372,7 +381,18 @@ inline Result evaluate(Memory& memory, Input const& raw, Policy const& policy) {
     bool observerImmune = has(input.traits, Player) || has(input.traits, Passive);
     bool bossExempt = has(input.traits, Boss) && result.controlStrength <= 0.f;
     bool wardenExempt = warden && !overload;
-    bool concussInterrupt = std::clamp(sanitize(input.concuss), 0.f, 1.f) > 0.f && !observerImmune && !bossExempt;
+    // Use the real channel clock, never the first AI scan. At default hold=1s a
+    // qualifying impact interrupts for 0.5–1s. Custom holds are capped at 1.5s.
+    bool concussExempt = has(input.traits, Boss) &&
+                         (input.concussBossScale >= 0.f ? input.concussBossScale <= 0.f : bossExempt);
+    bool concussInterrupt = sanitize(input.concuss) >= .5f && input.concussHoldRemaining > 0 &&
+                            input.concussAge < 30 && !observerImmune && !concussExempt;
+    if (concussInterrupt)
+        result.flashPhase = FlashPhase::HardStun;
+    else if (view.visualBlinded)
+        result.flashPhase = FlashPhase::VisualConfusion;
+    else if (input.concuss > 0.f || input.blind > 0.f)
+        result.flashPhase = FlashPhase::Recovery;
 
     if (!input.targetAlive && input.targetId != 0) {
         resetTargetMemory(memory);

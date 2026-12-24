@@ -69,6 +69,8 @@ constexpr float MinSlowChange = .005f;
 struct Record {
     State state;
     Rules rules{};
+    std::array<perception::Policy, ChannelCount> policies{};
+    Tick concussStart = 0;
     int dimension = 0;
     std::uint32_t panelSession = 0;
     bool player = false;
@@ -465,11 +467,26 @@ bool trigger(Level& level, Dimension& dim, Vec3 const& origin, ActorUniqueID own
         rec.dimension = dimension;
         rec.player = actor->isPlayer();
         rec.panelSession = actorSession;
-        rec.maxSlowdown = clamp01(cfg.maxSlowdown);
+        auto before = bt::flash::sample(rec.state, now);
         if (bt::flash::apply(rec.state, exposure, cfg, now)) {
+            // apply() merges peak and lifetime independently. A weaker extension
+            // must not replace the rules (or slow amount) of the surviving peak.
+            auto owns = [&](Channel channel, float hold, float recover) {
+                auto strength = exposure.strength[channel];
+                return strength > 0.f && strength >= before.channels[channel].intensity &&
+                       (toTicks(hold * strength) || toTicks(recover * strength));
+            };
+            auto policy = perception::Policy::fromRules(rules);
+            if (owns(Visual, cfg.visualHold, cfg.visualRecover)) rec.policies[Visual] = policy;
+            if (owns(Concuss, cfg.concussHold, cfg.concussRecover)) {
+                rec.policies[Concuss] = policy;
+                rec.maxSlowdown = clamp01(cfg.maxSlowdown);
+                rec.concussStart = now;
+            }
             rec.rules = rules;
             rec.state.revision = nextRevision();
-            if (exposure.strength[Hearing] > 0.f) {
+            if (owns(Hearing, cfg.hearingHold, cfg.hearingRecover)) {
+                rec.policies[Hearing] = policy;
                 rec.tinnitusGain = std::clamp(options.tinnitusGain, 0.f, 4.f);
                 rec.customTinnitus = options.customTinnitus;
                 rec.tinnitusEvent =
@@ -620,6 +637,8 @@ bool query(ActorUniqueID id, Status& out, Tick now) {
     out.revision = it->second.state.revision;
     out.sample = bt::flash::sample(it->second.state, now);
     out.rules = it->second.rules;
+    out.policies = it->second.policies;
+    out.concussAge = now >= it->second.concussStart ? now - it->second.concussStart : 0;
     return true;
 }
 

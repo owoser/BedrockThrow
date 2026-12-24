@@ -255,6 +255,36 @@ void testObserverCooldown() {
         assert(mob.mTargetId.rawID == -1 && memories.at(10).wardenOverloadUntil == 286);
     }
 }
+void testSourceAndPhases() {
+    World w;
+    auto& source = flash::samples[10];
+    source.dimension = 7;
+    source.sample.channels[flash::Concuss] = {.6f, 12, 24};
+    w.observer.setTarget(&w.target);
+    tick(w.level, 4);
+    assert(stats().actionsInterrupted == 1);
+    source.sample.channels[flash::Concuss] = {.6f, 0, 24};
+    tick(w.level, 8);
+    assert(stats().actionsInterrupted == 1 && w.observer.mTargetId == w.target.id);
+    source.sample.channels[flash::Visual] = {.3f, 15, 20};
+    source.sample.channels[flash::Hearing] = {.8f, 20, 35};
+    source.policies[flash::Visual].visionWeight = 2.f;
+    source.policies[flash::Hearing].hearingWeight = .25f;
+    smoke::SmokeInfluence volume;
+    volume.thickness = 1.f;
+    smoke::ray = {1.f, 1.f, 1, {volume}};
+    Observation obs;
+    assert(query(10, actorId(w.target), obs, 9));
+    assert((obs.flags & SmokeOccluded) && (obs.flags & VisualBlinded) && obs.hearingAllowed);
+    assert(std::abs(obs.effectiveBlind - .6f) < .0001f && std::abs(obs.effectiveDeaf - .2f) < .0001f);
+    smoke::ray = {};
+    tick(w.level, 12);
+    assert(stats().actionsInterrupted == 2 && w.observer.mTargetId.rawID == -1);
+    source.dimension = 1;
+    assert(query(10, actorId(w.target), obs, 13));
+    assert(obs.blind == 0.f && obs.deaf == 0.f && obs.concuss == 0.f);
+}
+
 void testDiscoveryBudgets() {
     World w;
     std::vector<Actor> crowd(805);
@@ -301,6 +331,7 @@ void testDiscoveryBudgets() {
 int main() {
     bt::perception::testProductionSmoke();
     bt::perception::testObserverCooldown();
+    bt::perception::testSourceAndPhases();
     bt::perception::testDiscoveryBudgets();
-    std::puts("PASS: Perception.cpp production smoke, target loss and observer cooldown");
+    std::puts("PASS: Perception.cpp production smoke, target loss, observer cooldown, phases, sources and budgets");
 }
