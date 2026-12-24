@@ -439,6 +439,47 @@ void testActorBatchRotationAndDuplicateTick() {
     assert(world.dimension(0).region.queryCalls == queriesBefore + 1);
 }
 
+void testBoundsRotateAcrossDimensions() {
+    resetAll();
+    test_state::active = true;
+    World world;
+    std::vector<Actor*> actors;
+    actors.reserve(33);
+    for (int dimension = 0; dimension < 33; ++dimension) {
+        test_state::bounds.push_back(bound(dimension, {0.f, 0.f, 0.f}, {5.f, 5.f, 5.f}, .75f));
+        actors.push_back(&world.addActor(7000 + dimension, dimension, true, false, {5.f, 1.f, 1.f}, {.3f, .9f, .3f}));
+    }
+
+    tick(world.level, 100);
+    int firstTickQueries = 0;
+    for (int dimension = 0; dimension < 33; ++dimension)
+        firstTickQueries += world.dimension(dimension).region.queryCalls;
+    assert(firstTickQueries == 32); // fixed per-tick bound budget remains 32
+    assert(world.dimension(0).region.queryCalls == 1);
+    assert(world.dimension(32).region.queryCalls == 0); // dim 32 waits for the next rotated batch
+
+    tick(world.level, 101);
+    assert(world.dimension(32).region.queryCalls == 1);
+    assert(world.dimension(31).region.queryCalls == 1); // dim 31 was covered by tick 100, not repeated here
+
+    setCenter(*actors[32], {5.5f, 1.f, 1.f});
+    tick(world.level, 102);
+    assert(test_state::calls.size() == 1);
+    assert(test_state::calls.front().dimension == 32);
+    assert(near(test_state::calls.front().previous.x, 5.f));
+    assert(near(test_state::calls.front().current.x, 5.5f));
+
+    std::vector<int> beforeQuery;
+    beforeQuery.reserve(33);
+    for (int dimension = 0; dimension < 33; ++dimension)
+        beforeQuery.push_back(world.dimension(dimension).region.queryCalls);
+    for (std::uint64_t now = 103; now < 136; ++now) tick(world.level, now);
+    for (int dimension = 0; dimension < 33; ++dimension) {
+        int const delta = world.dimension(dimension).region.queryCalls - beforeQuery[size_t(dimension)];
+        assert(delta >= 31); // every dimension rotates back in, none is permanently starved
+    }
+}
+
 } // namespace bt::smoke::wake
 
 int main() {
@@ -449,6 +490,7 @@ int main() {
     bt::smoke::wake::testOverlapDedupBudgetAndClear();
     bt::smoke::wake::testRadiusAndLongSweepFiltering();
     bt::smoke::wake::testActorBatchRotationAndDuplicateTick();
-    std::puts("PASS: SmokeWake no-smoke early exit, real-box sweep, stationary dedup, movement, death, teleport, dimension, radius, query, rotation, duplicate tick, budget and clear");
+    bt::smoke::wake::testBoundsRotateAcrossDimensions();
+    std::puts("PASS: SmokeWake no-smoke early exit, real-box sweep, stationary dedup, movement, death, teleport, dimension, radius, query, actor/bounds rotation, duplicate tick, budget and clear");
     return 0;
 }

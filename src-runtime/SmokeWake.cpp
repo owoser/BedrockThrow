@@ -48,6 +48,7 @@ struct Candidate {
 std::mutex stateMutex;
 std::unordered_map<std::uint64_t, TrackedActor> tracked;
 std::size_t actorCursor = 0;
+std::size_t boundCursor = 0;
 std::uint64_t lastTick = 0;
 bool haveLastTick = false;
 
@@ -102,6 +103,7 @@ bool overlapsWake(Vec3 const& previous, Vec3 const& current, Vec3 const& halfSiz
 void clearTrackedLocked() {
     tracked.clear();
     actorCursor = 0;
+    boundCursor = 0;
 }
 
 } // namespace
@@ -129,13 +131,12 @@ void tick(Level& level, std::uint64_t now) {
         return;
     }
     auto bounds = bt::smoke::wakeBounds();
-    std::vector<WakeBounds> usable;
-    usable.reserve(std::min(bounds.size(), MaxBoundsPerTick));
+    std::vector<WakeBounds> allBounds;
+    allBounds.reserve(bounds.size());
     for (auto const& bound : bounds) {
-        if (usable.size() >= MaxBoundsPerTick) break;
         if (!validBounds(bound)) continue;
         bool duplicate = false;
-        for (auto const& existing : usable) {
+        for (auto const& existing : allBounds) {
             if (existing.dimension == bound.dimension && existing.min.x == bound.min.x &&
                 existing.min.y == bound.min.y && existing.min.z == bound.min.z &&
                 existing.max.x == bound.max.x && existing.max.y == bound.max.y && existing.max.z == bound.max.z &&
@@ -144,22 +145,40 @@ void tick(Level& level, std::uint64_t now) {
                 break;
             }
         }
-        if (!duplicate) usable.push_back(bound);
+        if (!duplicate) allBounds.push_back(bound);
     }
-    if (usable.empty()) {
+    if (allBounds.empty()) {
         std::lock_guard lock(stateMutex);
         clearTrackedLocked();
         return;
     }
+    std::sort(allBounds.begin(), allBounds.end(), [](WakeBounds const& a, WakeBounds const& b) {
+        if (a.dimension != b.dimension) return a.dimension < b.dimension;
+        if (a.min.x != b.min.x) return a.min.x < b.min.x;
+        if (a.min.y != b.min.y) return a.min.y < b.min.y;
+        if (a.min.z != b.min.z) return a.min.z < b.min.z;
+        if (a.max.x != b.max.x) return a.max.x < b.max.x;
+        if (a.max.y != b.max.y) return a.max.y < b.max.y;
+        if (a.max.z != b.max.z) return a.max.z < b.max.z;
+        return wakeRadius(a) < wakeRadius(b);
+    });
 
     std::unordered_map<std::uint64_t, TrackedActor> previous;
     std::size_t cursor = 0;
+    std::size_t boundsStart = 0;
     {
         std::lock_guard lock(stateMutex);
         previous = std::move(tracked);
         tracked.clear();
         cursor = actorCursor;
+        boundsStart = boundCursor % allBounds.size();
     }
+
+    std::size_t const boundBatch = std::min<std::size_t>(allBounds.size(), MaxBoundsPerTick);
+    std::vector<WakeBounds> usable;
+    usable.reserve(boundBatch);
+    for (std::size_t i = 0; i < boundBatch; ++i) usable.push_back(allBounds[(boundsStart + i) % allBounds.size()]);
+    std::size_t const nextBoundCursor = (boundsStart + boundBatch) % allBounds.size();
 
     std::vector<Candidate> candidates;
     std::unordered_set<std::uint64_t> candidateIds;
@@ -187,8 +206,14 @@ void tick(Level& level, std::uint64_t now) {
     }
 
     if (candidates.empty()) {
+        std::unordered_map<std::uint64_t, TrackedActor> next;
+        for (auto const& [id, state] : previous) {
+            if (state.tick < now && now - state.tick <= MaxTrackedGapTicks) next.emplace(id, state);
+        }
         std::lock_guard lock(stateMutex);
-        clearTrackedLocked();
+        tracked = std::move(next);
+        actorCursor = 0;
+        boundCursor = nextBoundCursor;
         return;
     }
 
@@ -255,12 +280,20 @@ void tick(Level& level, std::uint64_t now) {
             now - old->second.tick <= MaxTrackedGapTicks)
             next.try_emplace(candidate.id, old->second);
     }
+    // Bounds outside this tick's rotation were not queried. Keep their last
+    // tracked position briefly so the actor sweep resumes when that bound is
+    // selected again instead of treating the return as a fresh baseline.
+    for (auto const& [id, state] : previous) {
+        if (next.contains(id) || candidateIds.contains(id)) continue;
+        if (state.tick < now && now - state.tick <= MaxTrackedGapTicks) next.try_emplace(id, state);
+    }
 
     std::size_t const nextCursor = (start + selectedCount) % candidates.size();
     {
         std::lock_guard lock(stateMutex);
         tracked = std::move(next);
         actorCursor = nextCursor;
+        boundCursor = nextBoundCursor;
     }
 }
 
