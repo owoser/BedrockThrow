@@ -5,25 +5,38 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <limits>
 #include <span>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace bt::smoke {
 enum class ApplyResult : std::uint8_t { Applied, Staged, Stale, WrongContext, Gap, Invalid };
 
 class Replica {
+public:
+    static constexpr std::uint32_t PendingTimeoutTicks = 60;
+    static constexpr std::size_t MaxPendingSnapshots = 32;
+
+private:
     struct Pending {
         SnapshotHeader header{};
         std::vector<std::vector<Cell>> chunks;
         std::vector<std::uint8_t> received;
         std::uint16_t cells = 0;
+        std::uint64_t expires = 0;
     };
     std::uint32_t session_ = 0;
     std::int32_t dimension_ = 0;
+    std::uint64_t nowTicks_ = 0;
+    bool resyncRequired_ = false;
     std::vector<Volume> volumes_;
     std::unordered_map<std::uint32_t, Pending> pending_;
+    std::unordered_map<std::uint32_t, std::uint32_t> appliedRevision_;
+    std::unordered_map<std::uint32_t, std::uint32_t> removedRevision_;
+    std::unordered_map<std::uint32_t, std::uint32_t> resendFloor_;
 
     Volume* findMutable(std::uint32_t id) noexcept {
         auto it = std::find_if(volumes_.begin(), volumes_.end(), [&](auto const& v) { return v.id == id; });
@@ -41,20 +54,41 @@ class Replica {
     static bool context(Replica const& r, std::uint32_t session, std::int32_t dimension) noexcept {
         return session && session == r.session_ && dimension == r.dimension_;
     }
+    void invalidateSnapshot(std::uint32_t id, std::uint32_t revision) {
+        resendFloor_[id] = std::max(resendFloor_[id], revision);
+        resyncRequired_ = true;
+    }
+    void markApplied(std::uint32_t id, std::uint32_t revision) {
+        appliedRevision_[id] = std::max(appliedRevision_[id], revision);
+        if (auto it = resendFloor_.find(id); it != resendFloor_.end() && revision >= it->second)
+            resendFloor_.erase(it);
+    }
 
 public:
     void reset(std::uint32_t session, std::int32_t dimension) {
         session_ = session;
         dimension_ = dimension;
+        nowTicks_ = 0;
+        resyncRequired_ = false;
         volumes_.clear();
         pending_.clear();
+        appliedRevision_.clear();
+        removedRevision_.clear();
+        resendFloor_.clear();
     }
     void clear() {
         session_ = 0;
         dimension_ = 0;
+        nowTicks_ = 0;
+        resyncRequired_ = false;
         volumes_.clear();
         pending_.clear();
+        appliedRevision_.clear();
+        removedRevision_.clear();
+        resendFloor_.clear();
     }
+    bool takeResync() noexcept { return std::exchange(resyncRequired_, false); }
+    std::size_t pendingCount() const noexcept { return pending_.size(); }
     std::uint32_t session() const noexcept { return session_; }
     std::int32_t dimension() const noexcept { return dimension_; }
 
@@ -67,22 +101,35 @@ public:
 
         auto* current = findMutable(h.volumeId);
         if (current && h.revision <= current->revision) return ApplyResult::Stale;
+        if (h.revision <= removedRevision_[h.volumeId]) return ApplyResult::Stale;
+        if (auto floor = resendFloor_.find(h.volumeId);
+            floor != resendFloor_.end() && h.revision < floor->second)
+            return ApplyResult::Stale;
 
         auto it = pending_.find(h.volumeId);
         if (it != pending_.end()) {
-            if (it->second.header.revision > h.revision) return ApplyResult::Stale;
-            if (it->second.header.revision == h.revision && !sameSnapshotMeta(it->second.header, h))
-                return ApplyResult::Invalid;
-            if (it->second.header.revision != h.revision) pending_.erase(it);
+            auto const prior = it->second.header.revision;
+            if (h.revision < prior) return ApplyResult::Stale;
+            if (h.revision == prior && !sameSnapshotMeta(it->second.header, h)) return ApplyResult::Invalid;
+            if (h.revision > prior) pending_.erase(it);
         }
         it = pending_.find(h.volumeId);
         if (it == pending_.end()) {
             if (h.chunkCount == 0 || h.chunkCount > 8 || h.totalCells == 0 || h.totalCells > h.maxCells)
                 return ApplyResult::Invalid;
+            while (pending_.size() >= MaxPendingSnapshots) {
+                auto victim = std::min_element(pending_.begin(), pending_.end(), [](auto const& a, auto const& b) {
+                    return a.second.expires < b.second.expires;
+                });
+                if (victim == pending_.end()) break;
+                invalidateSnapshot(victim->first, victim->second.header.revision);
+                pending_.erase(victim);
+            }
             Pending p;
             p.header = h;
             p.chunks.resize(h.chunkCount);
             p.received.assign(h.chunkCount, 0);
+            p.expires = nowTicks_ + PendingTimeoutTicks;
             it = pending_.emplace(h.volumeId, std::move(p)).first;
         }
         auto& p = it->second;
@@ -90,8 +137,10 @@ public:
         p.received[h.chunkIndex] = 1;
         p.cells = static_cast<std::uint16_t>(p.cells + h.cellCount);
         p.chunks[h.chunkIndex].assign(cells.begin(), cells.end());
+        p.expires = nowTicks_ + PendingTimeoutTicks;
         if (p.cells < h.totalCells) return ApplyResult::Staged;
         if (p.cells != h.totalCells) {
+            invalidateSnapshot(h.volumeId, h.revision);
             pending_.erase(it);
             return ApplyResult::Invalid;
         }
@@ -114,11 +163,13 @@ public:
         unique.reserve(h.totalCells * 2 + 1);
         for (std::uint16_t i = 0; i < h.chunkCount; ++i) {
             if (!p.received[i]) {
+                invalidateSnapshot(h.volumeId, h.revision);
                 pending_.erase(it);
                 return ApplyResult::Invalid;
             }
             for (auto const& c : p.chunks[i]) {
                 if (!unique.insert(c.voxel).second) {
+                    invalidateSnapshot(h.volumeId, h.revision);
                     pending_.erase(it);
                     return ApplyResult::Invalid;
                 }
@@ -126,11 +177,13 @@ public:
             }
         }
         if (v.cells.size() != h.totalCells) {
+            invalidateSnapshot(h.volumeId, h.revision);
             pending_.erase(it);
             return ApplyResult::Invalid;
         }
         rebuildIndex(v);
         pending_.erase(it);
+        markApplied(v.id, v.revision);
         if (auto* old = findMutable(v.id)) *old = std::move(v);
         else volumes_.push_back(std::move(v));
         return ApplyResult::Applied;
@@ -139,9 +192,16 @@ public:
     ApplyResult applyDelta(DeltaHeader const& h, std::span<Cell const> cells) {
         if (!h.valid() || cells.size() != h.cellCount) return ApplyResult::Invalid;
         if (!context(*this, h.session, h.dimension)) return ApplyResult::WrongContext;
+        if (h.revision <= removedRevision_[h.volumeId]) return ApplyResult::Stale;
+        if (auto floor = resendFloor_.find(h.volumeId);
+            floor != resendFloor_.end() && h.revision < floor->second)
+            return ApplyResult::Stale;
         Volume* current = findMutable(h.volumeId);
         if (!current) return ApplyResult::Gap;
         if (h.revision <= current->revision) return ApplyResult::Stale;
+        if (auto pending = pending_.find(h.volumeId);
+            pending != pending_.end() && h.revision <= pending->second.header.revision)
+            return ApplyResult::Stale;
         if (h.revision != current->revision + 1) return ApplyResult::Gap;
         Volume next = *current;
         for (auto const& c : cells) {
@@ -160,15 +220,23 @@ public:
         next.revision = h.revision;
         rebuildIndex(next);
         *current = std::move(next);
+        markApplied(h.volumeId, h.revision);
         return ApplyResult::Applied;
     }
 
     ApplyResult applyEvent(EventHeader const& h) {
         if (!h.valid()) return ApplyResult::Invalid;
         if (!context(*this, h.session, h.dimension)) return ApplyResult::WrongContext;
+        if (h.revision <= removedRevision_[h.volumeId]) return ApplyResult::Stale;
+        if (auto floor = resendFloor_.find(h.volumeId);
+            floor != resendFloor_.end() && h.revision < floor->second)
+            return ApplyResult::Stale;
         Volume* current = findMutable(h.volumeId);
         if (!current) return ApplyResult::Gap;
         if (h.revision <= current->revision) return ApplyResult::Stale;
+        if (auto pending = pending_.find(h.volumeId);
+            pending != pending_.end() && h.revision <= pending->second.header.revision)
+            return ApplyResult::Stale;
         if (h.revision != current->revision + 1) return ApplyResult::Gap;
         Volume next = *current;
         if (h.kind == static_cast<std::uint8_t>(EventKind::Ray))
@@ -178,6 +246,7 @@ public:
             (void)bt::smoke::carveSphere(next, {h.ax, h.ay, h.az}, h.radius, h.holdTicks, h.regrowTicks);
         next.revision = h.revision;
         *current = std::move(next);
+        markApplied(h.volumeId, h.revision);
         return ApplyResult::Applied;
     }
 
@@ -185,22 +254,53 @@ public:
         if (!h.valid()) return ApplyResult::Invalid;
         if (!context(*this, h.session, h.dimension)) return ApplyResult::WrongContext;
         if (!h.volumeId) {
-            bool const had = !volumes_.empty() || !pending_.empty();
+            bool const had = !volumes_.empty() || !pending_.empty() || !appliedRevision_.empty() ||
+                             !removedRevision_.empty();
             volumes_.clear();
             pending_.clear();
+            appliedRevision_.clear();
+            removedRevision_.clear();
+            resendFloor_.clear();
             return had ? ApplyResult::Applied : ApplyResult::Stale;
         }
         auto it = std::find_if(volumes_.begin(), volumes_.end(), [&](auto const& v) { return v.id == h.volumeId; });
-        if (it == volumes_.end()) return ApplyResult::Stale;
-        if (h.revision < it->revision) return ApplyResult::Stale;
-        volumes_.erase(it);
-        pending_.erase(h.volumeId);
+        auto pending = pending_.find(h.volumeId);
+        if (h.revision <= removedRevision_[h.volumeId]) return ApplyResult::Stale;
+        if (it != volumes_.end() && h.revision <= it->revision) return ApplyResult::Stale;
+        if (pending != pending_.end() && h.revision < pending->second.header.revision) return ApplyResult::Stale;
+        if (it == volumes_.end() && pending == pending_.end() && h.revision < appliedRevision_[h.volumeId])
+            return ApplyResult::Stale;
+        if (it != volumes_.end()) volumes_.erase(it);
+        if (pending != pending_.end()) pending_.erase(pending);
+        appliedRevision_[h.volumeId] = std::max(appliedRevision_[h.volumeId], h.revision);
+        removedRevision_[h.volumeId] = std::max(removedRevision_[h.volumeId], h.revision);
+        resendFloor_.erase(h.volumeId);
         return ApplyResult::Applied;
     }
 
     void step(Tick ticks = 1) {
+        if (!ticks) return;
+        nowTicks_ += ticks;
+        bool expired = false;
+        for (auto it = pending_.begin(); it != pending_.end();) {
+            if (it->second.expires <= nowTicks_) {
+                invalidateSnapshot(it->first, it->second.header.revision);
+                it = pending_.erase(it);
+                expired = true;
+            } else {
+                ++it;
+            }
+        }
+        if (expired) resyncRequired_ = true;
         for (auto& v : volumes_) bt::smoke::step(v, ticks);
-        std::erase_if(volumes_, [](auto const& v) { return !v.active(); });
+        for (auto it = volumes_.begin(); it != volumes_.end();) {
+            if (!it->active()) {
+                appliedRevision_[it->id] = std::max(appliedRevision_[it->id], it->revision);
+                it = volumes_.erase(it);
+            } else {
+                ++it;
+            }
+        }
     }
 
     float thickness(Vec3f from, Vec3f to) const noexcept {

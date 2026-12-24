@@ -64,6 +64,20 @@ int main() {
     step(open, cfg.spreadTicks);
     assert(densityAt(open, delayedVoxel) == 255);
 
+    // Per-item density scaling affects spawned cells and is preserved by carve/refill.
+    auto dimCfg = cfg;
+    dimCfg.densityScale = .5f;
+    Volume dimmed;
+    assert(spawn(dimmed, 20, 0, {.25f, .25f, .25f}, Mode::Fixed, dimCfg, [](Voxel) { return false; }));
+    step(dimmed, dimCfg.spreadTicks);
+    assert(densityAt(dimmed, Voxel{0, 0, 0}) == 128);
+    assert(carveSphere(dimmed, {.25f, .25f, .25f}, .4f, 1, 2) > 0);
+    assert(densityAt(dimmed, Voxel{0, 0, 0}) == 0);
+    step(dimmed, 1);
+    assert(densityAt(dimmed, Voxel{0, 0, 0}) == 0);
+    step(dimmed, 2);
+    assert(densityAt(dimmed, Voxel{0, 0, 0}) == 128);
+
     // Blocked terrain seals the volume; capacity stops exactly at the budget.
     Volume sealed;
     assert(spawn(sealed, 2, 0, {0, 0, 0}, Mode::Fixed, cfg, [](Voxel p) { return p.x >= 1; }));

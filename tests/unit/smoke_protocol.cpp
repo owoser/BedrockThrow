@@ -222,5 +222,168 @@ int main() {
     assert(reject.applySnapshot(h, std::span(duplicate)) == ApplyResult::Invalid);
     assert(!reject.find(8));
 
+    // Partial snapshots time out, flag resync, and allow a retransmitted same-revision snapshot.
+    {
+        Config c;
+        c.maxCells = 600;
+        World world(c);
+        auto id = world.create(0, {.25f, .25f, .25f}, Mode::Fixed, c, [](Voxel) { return false; });
+        Volume const* source = world.find(id);
+        assert(source && source->cells.size() == 600);
+        auto h0 = makeSnapshotHeader(*source, 21, 0, 2, 512, 600);
+        auto h1 = makeSnapshotHeader(*source, 21, 1, 2, 88, 600);
+        std::array<Cell, SnapshotChunkCells> data{};
+        std::copy_n(source->cells.begin(), 512, data.begin());
+
+        Replica timeout;
+        timeout.reset(21, 0);
+        assert(timeout.applySnapshot(h0, std::span(data.data(), 512)) == ApplyResult::Staged);
+        assert(timeout.pendingCount() == 1 && !timeout.takeResync());
+        timeout.step(Replica::PendingTimeoutTicks - 1);
+        assert(timeout.pendingCount() == 1 && !timeout.takeResync());
+        timeout.step(1);
+        assert(timeout.pendingCount() == 0 && timeout.takeResync() && !timeout.takeResync());
+        assert(timeout.applySnapshot(h0, std::span(data.data(), 512)) == ApplyResult::Staged);
+        std::copy_n(source->cells.begin() + 512, 88, data.begin());
+        assert(timeout.applySnapshot(h1, std::span(data.data(), 88)) == ApplyResult::Applied);
+        assert(timeout.find(id) && timeout.find(id)->cells.size() == 600);
+        std::copy_n(source->cells.begin(), 512, data.begin());
+        assert(timeout.applySnapshot(h0, std::span(data.data(), 512)) == ApplyResult::Stale);
+    }
+
+    // Remove clears an incomplete snapshot even without a current volume, and blocks old replay.
+    {
+        Config c;
+        c.maxCells = 600;
+        World world(c);
+        auto id = world.create(0, {.25f, .25f, .25f}, Mode::Fixed, c, [](Voxel) { return false; });
+        Volume const* source = world.find(id);
+        assert(source);
+        auto h0 = makeSnapshotHeader(*source, 22, 0, 2, 512, 600);
+        auto h1 = makeSnapshotHeader(*source, 22, 1, 2, 88, 600);
+        std::array<Cell, SnapshotChunkCells> data{};
+        std::copy_n(source->cells.begin(), 512, data.begin());
+
+        Replica cancelled;
+        cancelled.reset(22, 0);
+        assert(cancelled.applySnapshot(h0, std::span(data.data(), 512)) == ApplyResult::Staged);
+        RemoveHeader remove;
+        remove.session = 22;
+        remove.volumeId = id;
+        remove.dimension = 0;
+        remove.reason = 2;
+        remove.revision = 1;
+        assert(cancelled.applyRemove(remove) == ApplyResult::Applied);
+        assert(cancelled.pendingCount() == 0 && !cancelled.find(id));
+        assert(cancelled.applySnapshot(h1, std::span(data.data(), 88)) == ApplyResult::Stale);
+        DeltaHeader oldDelta{};
+        oldDelta.sourceEntity = 0;
+        oldDelta.session = 22;
+        oldDelta.volumeId = id;
+        oldDelta.revision = 1;
+        oldDelta.dimension = 0;
+        oldDelta.maxCells = 600;
+        oldDelta.op = static_cast<std::uint8_t>(DeltaOp::Source);
+        oldDelta.sourceChanged = 1;
+        assert(cancelled.applyDelta(oldDelta, std::span<Cell const>()) == ApplyResult::Stale);
+
+        auto h0new = makeSnapshotHeader(*source, 22, 0, 2, 512, 600);
+        auto h1new = makeSnapshotHeader(*source, 22, 1, 2, 88, 600);
+        h0new.revision = h1new.revision = 2;
+        assert(cancelled.applySnapshot(h0new, std::span(data.data(), 512)) == ApplyResult::Staged);
+        std::copy_n(source->cells.begin() + 512, 88, data.begin());
+        assert(cancelled.applySnapshot(h1new, std::span(data.data(), 88)) == ApplyResult::Applied);
+    }
+
+    // Resync clear-all removes partial state and permits the replacement revision set.
+    {
+        Config c;
+        c.maxCells = 600;
+        World world(c);
+        auto id = world.create(0, {.25f, .25f, .25f}, Mode::Fixed, c, [](Voxel) { return false; });
+        Volume const* source = world.find(id);
+        assert(source);
+        auto h0 = makeSnapshotHeader(*source, 25, 0, 2, 512, 600);
+        auto h1 = makeSnapshotHeader(*source, 25, 1, 2, 88, 600);
+        std::array<Cell, SnapshotChunkCells> data{};
+        std::copy_n(source->cells.begin(), 512, data.begin());
+        Replica cleared;
+        cleared.reset(25, 0);
+        assert(cleared.applySnapshot(h0, std::span(data.data(), 512)) == ApplyResult::Staged);
+        RemoveHeader all;
+        all.session = 25;
+        all.volumeId = 0;
+        all.dimension = 0;
+        all.reason = Resync;
+        all.revision = 1;
+        assert(cleared.applyRemove(all) == ApplyResult::Applied);
+        assert(cleared.pendingCount() == 0 && !cleared.find(id));
+        assert(cleared.applySnapshot(h0, std::span(data.data(), 512)) == ApplyResult::Staged);
+        std::copy_n(source->cells.begin() + 512, 88, data.begin());
+        assert(cleared.applySnapshot(h1, std::span(data.data(), 88)) == ApplyResult::Applied);
+    }
+
+    // Pending storage is bounded; evicting a partial snapshot requests a resync.
+    {
+        Replica bounded;
+        bounded.reset(23, 0);
+        std::array<Cell, SnapshotChunkCells> cells{};
+        for (std::size_t i = 0; i < cells.size(); ++i) {
+            cells[i].voxel = {static_cast<std::int32_t>(i / 32), 0, static_cast<std::int32_t>(i % 32)};
+            cells[i].density = 255;
+            cells[i].regrowTarget = 255;
+        }
+        SnapshotHeader base{};
+        base.session = 23;
+        base.revision = 1;
+        base.dimension = 0;
+        base.durationTicks = 400;
+        base.spreadTicks = 40;
+        base.fadeTicks = 60;
+        base.maxCells = 600;
+        base.chunkCount = 2;
+        base.chunkIndex = 0;
+        base.cellCount = 512;
+        base.totalCells = 513;
+        base.cellSize = .5f;
+        base.radius = 6;
+        base.height = 3.5f;
+        for (std::uint32_t id = 1; id <= Replica::MaxPendingSnapshots + 1; ++id) {
+            auto h = base;
+            h.volumeId = id;
+            assert(bounded.applySnapshot(h, std::span(cells.data(), 512)) == ApplyResult::Staged);
+        }
+        assert(bounded.pendingCount() == Replica::MaxPendingSnapshots);
+        assert(bounded.takeResync());
+    }
+
+    // Older snapshots cannot overtake or replay over a newer pending/committed volume.
+    {
+        Config c;
+        c.maxCells = 600;
+        World world(c);
+        auto id = world.create(0, {.25f, .25f, .25f}, Mode::Fixed, c, [](Voxel) { return false; });
+        Volume const* source = world.find(id);
+        assert(source);
+        auto a0 = makeSnapshotHeader(*source, 24, 0, 2, 512, 600);
+        auto a1 = makeSnapshotHeader(*source, 24, 1, 2, 88, 600);
+        std::array<Cell, SnapshotChunkCells> data{};
+        std::copy_n(source->cells.begin(), 512, data.begin());
+        Replica order;
+        order.reset(24, 0);
+        assert(order.applySnapshot(a0, std::span(data.data(), 512)) == ApplyResult::Staged);
+        std::copy_n(source->cells.begin() + 512, 88, data.begin());
+        assert(order.applySnapshot(a1, std::span(data.data(), 88)) == ApplyResult::Applied);
+        auto pending = makeSnapshotHeader(*source, 24, 0, 2, 512, 600);
+        pending.revision = 3;
+        std::copy_n(source->cells.begin(), 512, data.begin());
+        assert(order.applySnapshot(pending, std::span(data.data(), 512)) == ApplyResult::Staged);
+        auto stale = makeSnapshotHeader(*source, 24, 0, 2, 512, 600);
+        stale.revision = 2;
+        assert(order.applySnapshot(stale, std::span(data.data(), 512)) == ApplyResult::Stale);
+        order.step(Replica::PendingTimeoutTicks);
+        assert(order.takeResync());
+    }
+
     std::puts("PASS: smoke wire validation, chunked snapshots, revision merge, delta, event and remove");
 }
