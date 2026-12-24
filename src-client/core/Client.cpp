@@ -11,6 +11,7 @@
 #include "state/Presentation.h"
 #include "state/RingSwing.h"
 #include "Audio.h"
+#include "ClientLifecycle.h"
 #include "ClientWorld.h"
 #include "FireView.h"
 #include "FlashView.h"
@@ -36,6 +37,7 @@
 #include "mc/client/network/LegacyClientNetworkHandler.h"
 #include "mc/client/player/LocalPlayer.h"
 #include "mc/deps/input/MouseAction.h"
+#include "mc/network/ClientNetworkSystem.h"
 #include "mc/network/NetworkIdentifier.h"
 #include "mc/network/packet/AddActorPacket.h"
 #include "mc/util/MolangScriptArg.h"
@@ -202,11 +204,12 @@ class Client {
     unsigned appliedPreferences = 0;
     bool hasAppliedPreferences = false;
     std::mutex lifecycleLock;
-    std::uint64_t lifecycleGeneration = 0;
-    std::uint32_t pendingSession = 0;
-    std::uint64_t pendingGeneration = 0;
-    bool joiningLevel = false;
-    bool inLevel = false;
+    clientlifecycle::State<NetworkIdentifier> lifecycle;
+    std::optional<NetworkIdentifier> localNetwork() {
+        auto ci = ll::service::getClientInstance();
+        if (!ci) return std::nullopt;
+        return ci->getClientNetworkSystem().tryGetLocalNetworkId();
+    }
     void resetWorldState() {
         readyAt = 0;
         creativeEditor = false;
@@ -629,67 +632,48 @@ class Client {
 
   public:
     std::atomic<uint32_t> session{0};
-    void beginJoin() {
+    void beginJoin(bool localServer = false) {
         {
             std::lock_guard guard(lifecycleLock);
-            if (++lifecycleGeneration == 0) lifecycleGeneration = 1;
-            joiningLevel = true;
-            inLevel = false;
-            pendingSession = 0;
-            pendingGeneration = 0;
+            lifecycle.beginJoin(localServer);
             session.store(0, std::memory_order_release);
         }
         resetWorldState();
     }
-    void joinLevel() {
-        bool reset = false;
-        uint32_t ready = 0;
+    void joinLevel(std::optional<NetworkIdentifier> const& expected, bool localHint = false) {
+        clientlifecycle::JoinResult joined;
         {
             std::lock_guard guard(lifecycleLock);
-            if (!joiningLevel) {
-                if (++lifecycleGeneration == 0) lifecycleGeneration = 1;
-                reset = true;
-                session.store(0, std::memory_order_release);
-            }
-            joiningLevel = false;
-            inLevel = true;
-            if (pendingSession && pendingGeneration == lifecycleGeneration) ready = pendingSession;
-            pendingSession = 0;
-            pendingGeneration = 0;
-            if (ready) session.store(ready, std::memory_order_release);
+            joined = lifecycle.joinLevel(expected, localHint);
+            session.store(joined.session, std::memory_order_release);
         }
-        if (reset) resetWorldState();
+        if (joined.implicitBegin) resetWorldState();
     }
     void leaveWorld() {
         {
             std::lock_guard guard(lifecycleLock);
-            if (++lifecycleGeneration == 0) lifecycleGeneration = 1;
-            joiningLevel = false;
-            inLevel = false;
-            pendingSession = 0;
-            pendingGeneration = 0;
+            lifecycle.leave();
             session.store(0, std::memory_order_release);
         }
         resetWorldState();
     }
-    bool stageGreeting(uint32_t serial) {
-        if (!serial) return false;
+    bool stageGreeting(uint32_t serial, NetworkIdentifier const& source) {
         std::lock_guard guard(lifecycleLock);
-        if (!joiningLevel && !inLevel) return false;
-        auto active = session.load(std::memory_order_relaxed);
-        if (active == serial || pendingSession == serial) return true;
-        if (active || pendingSession) return false;
-        pendingSession = serial;
-        pendingGeneration = lifecycleGeneration;
-        return true;
+        return lifecycle.stage(serial, source) != clientlifecycle::Greeting::Rejected;
     }
     void promoteGreeting() {
+        {
+            std::lock_guard guard(lifecycleLock);
+            if (!lifecycle.needsPromotion()) return;
+        }
+        auto expected = localNetwork();
         std::lock_guard guard(lifecycleLock);
-        if (!inLevel || !pendingSession || pendingGeneration != lifecycleGeneration) return;
-        if (session.load(std::memory_order_relaxed) == pendingSession) return;
-        session.store(pendingSession, std::memory_order_release);
-        pendingSession = 0;
-        pendingGeneration = 0;
+        auto ready = lifecycle.promote(expected);
+        if (ready) session.store(ready, std::memory_order_release);
+    }
+    bool acceptsSession(uint32_t serial, NetworkIdentifier const& source) {
+        std::lock_guard guard(lifecycleLock);
+        return lifecycle.accepts(serial, source);
     }
     bool deferSwitch(PlayerInventory& inventory, int slot) {
         auto ci = ll::service::getClientInstance();
@@ -707,8 +691,8 @@ class Client {
     void frame(float alpha) {
         if (session.load()) animate(false, alpha);
     }
-    void observe(BottlePose::Data const& data) {
-        if (!session.load() || !data.valid() || data.session != session.load()) return;
+    void observe(BottlePose::Data const& data, NetworkIdentifier const& source) {
+        if (!session.load() || !data.valid() || !acceptsSession(data.session, source)) return;
         auto catalog = pack::view();
         if (!catalog) return;
         auto* def = pack::find(*catalog, data.itemId());
@@ -720,12 +704,8 @@ class Client {
         pending.insert_or_assign(ActorUniqueID{data.owner},
                                  Remote{data, millis(), *def, effectiveRules(rules, *def)});
     }
-    void receive(Settings::Data const& data) {
-        {
-            std::lock_guard lifecycle(lifecycleLock);
-            auto active = session.load(std::memory_order_relaxed);
-            if (!data.session || (active != data.session && pendingSession != data.session)) return;
-        }
+    void receive(Settings::Data const& data, NetworkIdentifier const& source) {
+        if (!acceptsSession(data.session, source)) return;
         {
             std::lock_guard guard(lock);
             if (data.rules.error()) return;
@@ -835,8 +815,12 @@ class Client {
             }
             e.cancel();
         });
-        startJoin = bus.emplaceListener<ll::event::ClientStartJoinLevelEvent>([this](auto&) { beginJoin(); });
-        joined = bus.emplaceListener<ll::event::ClientJoinLevelEvent>([this](auto&) { joinLevel(); });
+        startJoin = bus.emplaceListener<ll::event::ClientStartJoinLevelEvent>(
+            [this](ll::event::ClientStartJoinLevelEvent& e) { beginJoin(e.isJoiningLocalServer()); });
+        joined = bus.emplaceListener<ll::event::ClientJoinLevelEvent>([this](ll::event::ClientJoinLevelEvent& e) {
+            auto expected = e.self().getClientNetworkSystem().tryGetLocalNetworkId();
+            joinLevel(expected, e.player().mIsHostingPlayer);
+        });
         cancelJoin = bus.emplaceListener<ll::event::ClientCancelJoinLevelEvent>([this](auto&) { leaveWorld(); });
         exit = bus.emplaceListener<ll::event::ClientExitLevelEvent>([this](auto&) { leaveWorld(); });
         if (mouse && key && exit && tick && startJoin && joined && cancelJoin && overlay::enable()) {
@@ -873,11 +857,7 @@ class Client {
         holding = rDown = false;
         {
             std::lock_guard guard(lifecycleLock);
-            if (++lifecycleGeneration == 0) lifecycleGeneration = 1;
-            joiningLevel = false;
-            inLevel = false;
-            pendingSession = 0;
-            pendingGeneration = 0;
+            lifecycle.leave();
             session.store(0, std::memory_order_release);
         }
         return true;
@@ -890,22 +870,22 @@ bool defer(PlayerInventory& inventory, int slot) { return client.deferSwitch(inv
 } // namespace
 struct PoseHandler final
     : ll::network::PacketHandlerBase<PoseHandler, BottlePose, ll::network::PacketSide::Client> {
-    void handlePacket(NetworkIdentifier const&, NetEventCallback&, ll::network::PacketSide,
+    void handlePacket(NetworkIdentifier const& source, NetEventCallback&, ll::network::PacketSide,
                       BottlePose const& packet) const {
-        client.observe(packet.data);
+        client.observe(packet.data, source);
     }
 };
 struct ConfigHandler final
     : ll::network::PacketHandlerBase<ConfigHandler, Settings, ll::network::PacketSide::Client> {
-    void handlePacket(NetworkIdentifier const&, NetEventCallback&, ll::network::PacketSide,
+    void handlePacket(NetworkIdentifier const& source, NetEventCallback&, ll::network::PacketSide,
                       Settings const& pkt) const {
-        client.receive(pkt.data);
+        client.receive(pkt.data, source);
     }
 };
 struct Greeting final : ll::network::PacketHandlerBase<Greeting, Hello, ll::network::PacketSide::Client> {
-    void handlePacket(NetworkIdentifier const&, NetEventCallback&, ll::network::PacketSide,
+    void handlePacket(NetworkIdentifier const& source, NetEventCallback&, ll::network::PacketSide,
                       Hello const& packet) const {
-        if (!packet.valid(0) || !client.stageGreeting(packet.serial())) return;
+        if (!packet.valid(0) || !client.stageGreeting(packet.serial(), source)) return;
         Hello reply;
         reply.setSerial(packet.serial());
         reply.bytes[3] = 1;
