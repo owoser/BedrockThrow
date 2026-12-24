@@ -22,7 +22,7 @@
 - 本地 `BT-v020-local`：0.4.0 首次进入、退出重进、死亡与重生均未崩溃。Alt+B 可打开并操作，持投掷物时点击菜单控件未误触投掷。M18 烟团、M84 正面强白闪与背身弱闪、手部投掷动作及飞行模型均有记录。
 - 独立服无 TaCZ：握手与目录同步正常，M18 烟团、M84 正背面、菜单只读状态及 `Throw begin/released` 日志正常。BeDD 远程加入后先发送 `focus`，随后点击与投掷输入稳定生效。
 - TaCZ Beta3：双端加载官方 `1.2.0-beta.3`，服务端日志从 `TaCZ is loaded but disabled` 回落状态更新为 `official TaCZ 1.2.0-beta.3 entity bullets detected`。客户端较早日志因启用顺序走了通用扫描回退，服务端随后探测成功，未把该回退日志当作失败。
-- 真实 TaCZ 枪械：在隔离服露天测试平台使用 `/tacz give gun tacz:ak47` 与 `tacz:762x39` 实际开火，HUD 弹药从 31 降至 28。连射取证时调试日志记录 `bullet #7` 至 `bullet #12` 发射并命中方块，`trajectory` 的 `carved` 从 6 增至 12，客户端实拍 `r2-scenario-14-tacz-sustained-carve.png` 显示烟体被弹道切出可见贯通通道。服务端计数与客户端画面共同作为 TaCZ 穿烟证据。
+- 真实 TaCZ 枪械：在隔离服露天测试平台使用 `/tacz give gun tacz:ak47` 与 `tacz:762x39` 实际开火，HUD 弹药从 31 降至 28。连射取证时调试日志记录 `bullet #7` 至 `bullet #12` 发射并命中方块，`trajectory` 的 `carved` 从 6 增至 12。复核实拍 `r2-scenario-14-tacz-sustained-carve.png` 时准星与枪口已抬向空中，画面中没有可独立确认的空洞或贯通通道。本轮只确认已观察射击和服务端 `carved` 尝试计数，不把客户端烟洞或 TaCZ 穿烟记为通过。
 - 原版箭矢：真实弓蓄力射出后服务端 `testfor @e[type=arrow]` 两次返回 `Found Arrow`。本轮没有单独取得箭矢 carve 计数或可辨识烟洞画面，因此不把箭矢穿烟记为通过，留待第三套按硬验收复核。
 - 生物感知：12 格距离的僵尸与村民在无烟时 3.5 秒内进入前方区域。新生成同样位置的一对实体并激活 M18 烟雾后，3.5 秒时僵尸仍在初始区域且前方区域未命中。烟散后再次查询，僵尸进入前方区域并命中总实体查询。查询由服务端 `testfor` 的区域命中结果记录。
 - 调试与恢复：为取得服务端轨迹证据，临时把隔离服 `PreLoaderConfig.json` 的日志级别从 4 调到 5，复测后还原原文件并核对 SHA-256 `244C5C38FAEE13EB79C59B1F48145D66FA14FF19661390EF00883E5E2E675B69`。结束后关闭自启客户端、独立服与 BeDD 管理器，移出临时第三方 `mods/tacz`，双端恢复原 `0.1.0` 并核对原始哈希，`inspect` 显示 `activeLabProcesses=[]`、`beddEndpointCount=0`、`tacz.active=false`。
