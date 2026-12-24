@@ -829,34 +829,57 @@ class _Compiler:
             hexpart = "".join(c * 2 for c in hexpart)
         hexpart = hexpart[:6]
         values = [round(int(hexpart[i:i + 2], 16) / 255.0, 4) for i in (0, 2, 4)]
-        template = self.base_rp / "particles/smoke_white.particle.json"
-        if template.is_file():
-            data = deepcopy(_read_json(template))
-        else:
-            data = {
-                "format_version": "1.10.0",
-                "particle_effect": {
-                    "description": {
-                        "identifier": "bedrock_throw:smoke_white",
-                        "basic_render_parameters": {
-                            "material": "particles_blend",
-                            "texture": "textures/particle/bt_soft",
-                        },
-                    },
-                    "components": {
-                        "minecraft:emitter_rate_instant": {"num_particles": 4},
-                        "minecraft:emitter_lifetime_once": {"active_time": 0.05},
-                        "minecraft:particle_lifetime_expression": {"max_lifetime": 1.7},
-                        "minecraft:particle_appearance_billboard": {
-                            "size": [1.65, 1.65], "facing_camera_mode": "lookat_xyz"
-                        },
+        # The server samples custom smoke every 6 ticks. Emit a bounded spread of
+        # soft multi-peak puffs per sample so coverage survives the sparse
+        # cadence, while the sub-hold lifetime lets a carved tunnel clear before
+        # the 0.6 s carve hold ends instead of lingering as a 1.7 s wall.
+        fade = (
+            "math.min(1, variable.particle_age * 12) * "
+            "math.min(1, (1 - variable.particle_age / variable.particle_lifetime) * 3)"
+        )
+        data = {
+            "format_version": "1.10.0",
+            "particle_effect": {
+                "description": {
+                    "identifier": particle_id,
+                    "basic_render_parameters": {
+                        "material": "particles_blend",
+                        "texture": "textures/particle/bt_smoke_volume",
                     },
                 },
-            }
-        effect = data["particle_effect"]
-        effect["description"]["identifier"] = particle_id
-        tint = effect.setdefault("components", {}).setdefault("minecraft:particle_appearance_tinting", {})
-        tint["color"] = [*values, "(1-variable.particle_age/variable.particle_lifetime)"]
+                "components": {
+                    "minecraft:emitter_rate_instant": {"num_particles": 8},
+                    "minecraft:emitter_lifetime_once": {"active_time": 0.05},
+                    "minecraft:emitter_shape_sphere": {"radius": 0.9, "direction": "outwards"},
+                    "minecraft:particle_lifetime_expression": {"max_lifetime": 0.46},
+                    "minecraft:particle_initial_speed": 0.06,
+                    "minecraft:particle_motion_dynamic": {
+                        "linear_acceleration": [0, 0.1, 0],
+                        "linear_drag_coefficient": 0.38,
+                    },
+                    "minecraft:particle_initial_spin": {
+                        "rotation": "math.random(-24, 24)",
+                        "rotation_rate": "math.random(-8, 8)",
+                    },
+                    "minecraft:particle_appearance_billboard": {
+                        "size": [
+                            "1.55 + 1.2 * (variable.particle_age / variable.particle_lifetime)",
+                            "1.55 + 1.2 * (variable.particle_age / variable.particle_lifetime)",
+                        ],
+                        "facing_camera_mode": "lookat_xyz",
+                        "uv": {
+                            "texture_width": 32,
+                            "texture_height": 32,
+                            "uv": [0, 0],
+                            "uv_size": [32, 32],
+                        },
+                    },
+                    "minecraft:particle_appearance_tinting": {
+                        "color": [*values, f"0.48 * ({fade})"],
+                    },
+                },
+            },
+        }
         _write_json(self.out_rp / "particles" / f"{ns}_{key}_smoke.particle.json", data)
         self._particle_ids.add(particle_id)
 

@@ -220,10 +220,24 @@ class ResourceCompilerTests(unittest.TestCase):
 
             smoke = read_json(rp / "particles/test_blue_smoke_smoke.particle.json")["particle_effect"]
             self.assertEqual(smoke["description"]["identifier"], "test:blue_smoke_smoke")
-            colour = smoke["components"]["minecraft:particle_appearance_tinting"]["color"]
+            self.assertEqual(
+                smoke["description"]["basic_render_parameters"]["texture"],
+                "textures/particle/bt_smoke_volume",
+            )
+            components = smoke["components"]
+            self.assertEqual(components["minecraft:emitter_rate_instant"]["num_particles"], 8)
+            self.assertEqual(components["minecraft:particle_lifetime_expression"]["max_lifetime"], 0.46)
+            self.assertEqual(
+                components["minecraft:emitter_shape_sphere"],
+                {"radius": 0.9, "direction": "outwards"},
+            )
+            colour = components["minecraft:particle_appearance_tinting"]["color"]
             self.assertAlmostEqual(colour[0], 0.2627, places=4)
             self.assertAlmostEqual(colour[1], 0.5412, places=4)
             self.assertAlmostEqual(colour[2], 1.0, places=4)
+            self.assertIn("0.48 * (", colour[3])
+            self.assertIn("variable.particle_age * 12", colour[3])
+            self.assertIn("(1 - variable.particle_age / variable.particle_lifetime) * 3", colour[3])
 
             sound_defs = read_json(rp / "sounds/sound_definitions.json")["sound_definitions"]
             self.assertEqual(sound_defs["test.blue_equip"]["sounds"], ["sounds/test/blue_equip"])
@@ -241,6 +255,23 @@ class ResourceCompilerTests(unittest.TestCase):
             self.assertEqual(registry["format_version"], 1)
             self.assertEqual(registry["packs"][0]["id"], "test")
             self.assertEqual(registry["items"][0]["sounds"]["equip"], "test.blue_equip")
+
+    def test_explicit_smoke_particle_bypasses_colored_generation(self) -> None:
+        for from_display in (False, True):
+            with self.subTest(from_display=from_display), tempfile.TemporaryDirectory(dir=TEMP_PARENT) as td:
+                t = Path(td)
+                base, pack, out = t / "base", t / "pack", t / "out"
+                make_base(base)
+                make_pack(pack)
+                item = make_item()
+                if from_display:
+                    item["display"]["smoke_particle"] = "spark"
+                else:
+                    item["effects"]["smoke"]["particle"] = "test:spark"
+                generate(base, {"test": pack}, [item], out)
+                self.assertEqual(item["smoke_particle"], "test:spark")
+                self.assertFalse((out / "resource_pack/particles/test_blue_smoke_smoke.particle.json").exists())
+                self.assertTrue((out / "resource_pack/particles/test_spark.particle.json").is_file())
 
     def test_inherited_base_assets_support_minimal_definition(self) -> None:
         with tempfile.TemporaryDirectory(dir=TEMP_PARENT) as td:

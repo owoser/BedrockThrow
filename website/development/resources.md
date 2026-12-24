@@ -284,7 +284,7 @@ Set-Location .\mods\BedrockThrow
 2. `resource_pack/attachables/test_blue_smoke.json`、`resource_pack/entity/test_blue_smoke_flight.entity.json` 存在。
 3. `resource_pack/models/entity/test_blue_smoke.geo.json` 与 `test_blue_smoke_flight.geo.json` 的几何 ID 正确。
 4. `resource_pack/textures/item_texture.json` 有 `test_blue_smoke`，`textures/test/items/blue_smoke.png` 与 `textures/test/entity/blue_smoke.png` 存在。
-5. `resource_pack/sounds/sound_definitions.json` 中包含 `test.blue_smoke.*`，`registry.json` 的 `display`、`sounds` 与 `smoke_particle` 已解析。
+5. `resource_pack/sounds/sound_definitions.json` 中包含 `test.blue_smoke.*`，`registry.json` 的 `display`、`sounds` 与 `smoke_particle` 已解析。由 `effects.smoke.color` 生成的粒子应引用 `textures/particle/bt_smoke_volume`，带淡入淡出和短寿命；显式 `smoke_particle` 则应原样指向自备粒子，不出现额外生成的 `<物品>_smoke` 覆盖文件。
 
 生效方式取决于运行端：
 
