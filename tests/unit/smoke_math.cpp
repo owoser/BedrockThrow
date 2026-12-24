@@ -181,7 +181,7 @@ int main() {
     World world(cfg);
     assert(world.create(0, {0, 0, 0}, Mode::Fixed, cfg, [](Voxel) { return false; }) != 0);
     world.step(cfg.spreadTicks);
-    auto id1 = world.volumes().front().id;
+    assert(world.volumes().size() == 1 && world.volumes().front().id != 0);
     auto first = world.carveRay(0, 99, 7, {-1, 0, 0}, {1, 0, 0}, .5f, 2, 2);
     assert(first > 0);
     assert(world.takeChanges().size() == 1);
