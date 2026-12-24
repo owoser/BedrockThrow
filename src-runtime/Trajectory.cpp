@@ -67,14 +67,10 @@ struct Runtime {
     std::atomic<std::uint64_t> segments{0};
     std::atomic<std::uint64_t> carved{0};
     std::atomic_bool trackingDirty{false};
-    std::atomic_bool hasCustomDimensions{false};
 };
 Runtime runtime;
 
-void rememberDimensionLocked(int dimension) {
-    runtime.knownDimensions.insert(dimension);
-    if (dimension < 0 || dimension > 2) runtime.hasCustomDimensions.store(true, std::memory_order_relaxed);
-}
+void rememberDimensionLocked(int dimension) { runtime.knownDimensions.insert(dimension); }
 
 Vec3f toModel(Vec3 const& v) { return {v.x, v.y, v.z}; }
 Vec3 toNative(Vec3f const& v) { return {v.x, v.y, v.z}; }
@@ -88,20 +84,7 @@ bool taczReadyLocked() {
 
 // Fast path intentionally touches no Actor state. Hooks fire during actor
 // construction and teardown, where virtual calls or getLevel() may be unsafe.
-bool anySmokeFast() {
-    if (bt::smoke::size() != 0) return true;
-    if (bt::smoke::active(0) || bt::smoke::active(1) || bt::smoke::active(2)) return true;
-    if (!runtime.hasCustomDimensions.load(std::memory_order_relaxed)) return false;
-    std::vector<int> customDimensions;
-    {
-        std::lock_guard lock(runtime.guard);
-        for (int dim : runtime.knownDimensions)
-            if (dim < 0 || dim > 2) customDimensions.push_back(dim);
-    }
-    for (int dim : customDimensions)
-        if (bt::smoke::active(dim)) return true;
-    return false;
-}
+bool anySmokeFast() { return bt::smoke::anyActive(); }
 
 // Only raw lifecycle fields are inspected here. Do not call getLevel(),
 // isClientSide(), isAlive() or any virtual Actor function before this gate.
@@ -114,17 +97,37 @@ Level* safeActor(Actor& actor) {
 }
 
 auto logger() { return ll::mod::NativeMod::current(); }
-void logCapability(compat::tacz::Probe const& probe, bool enabled) {
+std::string capabilityReasonLocked() {
+    if (!runtime.enabled) return "trajectory disabled";
+    if (!runtime.probed) return "TaCZ capability probe pending";
+    bool anyHooks = runtime.motionHook || runtime.removeHook || runtime.collisionHook;
+    bool allHooks = runtime.motionHook && runtime.removeHook && runtime.collisionHook;
+    if (!runtime.tacz.installed) {
+        if (allHooks) return "TaCZ absent; generic projectile sweep remains active";
+        if (anyHooks) return "TaCZ absent; generic projectile sweep has partial lifecycle hooks; missing hooks are poll-only";
+        return "TaCZ absent; generic projectile sweep is poll-only (no lifecycle hooks)";
+    }
+    if (!runtime.tacz.enabled) {
+        if (allHooks) return "TaCZ disabled; generic projectile sweep remains active";
+        if (anyHooks) return "TaCZ disabled; generic projectile sweep has partial lifecycle hooks; missing hooks are poll-only";
+        return "TaCZ disabled; generic projectile sweep is poll-only (no lifecycle hooks)";
+    }
+    if (runtime.tacz.compatibility != TaczCompatibility::Beta3) return runtime.tacz.reason;
+    if (!anyHooks) return "TaCZ Beta3 detected but projectile lifecycle hooks unavailable; poll-only fallback";
+    if (!allHooks)
+        return "TaCZ Beta3 detected with partial projectile lifecycle hooks; missing hooks use poll-only fallback";
+    return "TaCZ Beta3 entity bullets enabled; no fake firing rays";
+}
+void logCapability(std::string const& reason, bool enabled, bool hooksComplete) {
     auto mod = logger();
     if (!mod) return;
     if (!enabled) {
-        mod->getLogger().debug("[BedrockThrow][trajectory] disabled");
-        return;
+        mod->getLogger().debug("[BedrockThrow][trajectory] {}", reason);
+    } else if (!hooksComplete) {
+        mod->getLogger().warn("[BedrockThrow][trajectory] {}", reason);
+    } else {
+        mod->getLogger().info("[BedrockThrow][trajectory] {}", reason);
     }
-    if (probe.installed && probe.enabled && probe.compatibility == TaczCompatibility::Beta3)
-        mod->getLogger().info("[BedrockThrow][trajectory] {}", probe.reason);
-    else
-        mod->getLogger().info("[BedrockThrow][trajectory] fallback: {}", probe.reason);
 }
 
 void refreshProbe(std::uint64_t now, bool force) {
@@ -139,6 +142,8 @@ void refreshProbe(std::uint64_t now, bool force) {
     auto next = compat::tacz::probe();
     bool changed = false;
     bool enabled = false;
+    bool hooksComplete = false;
+    std::string reason;
     {
         std::lock_guard lock(runtime.guard);
         changed = next.reason != runtime.loggedReason || next.compatibility != runtime.tacz.compatibility;
@@ -146,9 +151,13 @@ void refreshProbe(std::uint64_t now, bool force) {
         runtime.probed = true;
         runtime.probeTick = now;
         enabled = runtime.enabled;
-        if (changed) runtime.loggedReason = next.reason;
+        if (changed) {
+            runtime.loggedReason = next.reason;
+            reason = capabilityReasonLocked();
+            hooksComplete = runtime.motionHook && runtime.removeHook && runtime.collisionHook;
+        }
     }
-    if (changed && enabled) logCapability(next, true);
+    if (changed && enabled) logCapability(reason, true, hooksComplete);
 }
 
 bool blockingForSmoke(BlockSource const&, Block const& block, bool) {
@@ -205,7 +214,7 @@ void observeMotion(Actor& actor, Vec3 const& destination) {
         !std::isfinite(destination.x) || !std::isfinite(destination.y) || !std::isfinite(destination.z))
         return;
     std::string type = actor.getTypeName();
-    std::optional<Segment> segment;
+    std::vector<Segment> segments;
     {
         std::lock_guard lock(runtime.guard);
         if (!runtime.enabled) return;
@@ -214,10 +223,9 @@ void observeMotion(Actor& actor, Vec3 const& destination) {
         if (kind == ProjectileKind::TaczBullet) runtime.taczEntityBulletSeen = true;
         runtime.trackingDirty.store(true, std::memory_order_relaxed);
         rememberDimensionLocked(dimension);
-        segment =
-            runtime.tracker.observe(source, dimension, toModel(from), toModel(destination), runtime.lastTick);
+        segments = runtime.tracker.observe(source, dimension, toModel(from), toModel(destination), runtime.lastTick);
     }
-    if (segment) writeSegment(*level, *segment);
+    for (auto const& segment : segments) writeSegment(*level, segment);
 }
 
 void finishActor(Actor& actor) {
@@ -230,7 +238,7 @@ void finishActor(Actor& actor) {
     std::string type = actor.getTypeName();
     auto current = actor.getPosition();
     bool smokeActive = bt::smoke::active(dimension);
-    std::optional<Segment> segment;
+    std::vector<Segment> segments;
     {
         std::lock_guard lock(runtime.guard);
         if (!runtime.enabled || !smokeActive) {
@@ -244,9 +252,9 @@ void finishActor(Actor& actor) {
             return;
         }
         if (kind == ProjectileKind::TaczBullet) runtime.taczEntityBulletSeen = true;
-        segment = runtime.tracker.finish(source, dimension, toModel(current), runtime.lastTick);
+        segments = runtime.tracker.finish(source, dimension, toModel(current), runtime.lastTick);
     }
-    if (segment) writeSegment(*level, *segment);
+    for (auto const& segment : segments) writeSegment(*level, segment);
 }
 
 void observeCollision(Actor& actor, HitResult const& hit) {
@@ -263,7 +271,7 @@ void observeCollision(Actor& actor, HitResult const& hit) {
         !std::isfinite(end.y) || !std::isfinite(end.z))
         return;
     std::string type = actor.getTypeName();
-    std::optional<Segment> segment;
+    std::vector<Segment> segments;
     {
         std::lock_guard lock(runtime.guard);
         if (!runtime.enabled) return;
@@ -272,9 +280,9 @@ void observeCollision(Actor& actor, HitResult const& hit) {
         if (kind == ProjectileKind::TaczBullet) runtime.taczEntityBulletSeen = true;
         runtime.trackingDirty.store(true, std::memory_order_relaxed);
         rememberDimensionLocked(dimension);
-        segment = runtime.tracker.observe(source, dimension, toModel(start), toModel(end), runtime.lastTick);
+        segments = runtime.tracker.observe(source, dimension, toModel(start), toModel(end), runtime.lastTick);
     }
-    if (segment) writeSegment(*level, *segment);
+    for (auto const& segment : segments) writeSegment(*level, segment);
 }
 
 bool scanActiveDimensions(Level& level, std::uint64_t now, std::vector<int> const& playerDimensions) {
@@ -331,14 +339,15 @@ bool scanActiveDimensions(Level& level, std::uint64_t now, std::vector<int> cons
         if (kind == ProjectileKind::None) continue;
         Vec3 position = actor->getPosition();
         std::uint64_t source = sourceOf(*actor);
-        std::optional<Segment> segment;
+        std::vector<Segment> segments;
         {
             std::lock_guard lock(runtime.guard);
             if (!runtime.enabled) continue;
             if (kind == ProjectileKind::TaczBullet) runtime.taczEntityBulletSeen = true;
-            segment = runtime.tracker.scan(source, dimension, toModel(position), runtime.lastTick);
+            runtime.trackingDirty.store(true, std::memory_order_relaxed);
+            segments = runtime.tracker.scan(source, dimension, toModel(position), runtime.lastTick);
         }
-        if (segment) writeSegment(level, *segment);
+        for (auto const& segment : segments) writeSegment(level, segment);
     }
     auto elapsed =
         std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - started).count();
@@ -438,7 +447,6 @@ void clear() {
     runtime.lastScanMicros = 0;
     runtime.scanCursor = 0;
     runtime.trackingDirty.store(false, std::memory_order_relaxed);
-    runtime.hasCustomDimensions.store(false, std::memory_order_relaxed);
     runtime.segments.store(0, std::memory_order_relaxed);
     runtime.carved.store(0, std::memory_order_relaxed);
 }
@@ -458,14 +466,15 @@ bool enable() {
         runtime.scannedEntities = 0;
         runtime.lastScanMicros = 0;
         runtime.trackingDirty.store(false, std::memory_order_relaxed);
-        runtime.hasCustomDimensions.store(false, std::memory_order_relaxed);
-        runtime.segments.store(0, std::memory_order_relaxed);
+            runtime.segments.store(0, std::memory_order_relaxed);
         runtime.carved.store(0, std::memory_order_relaxed);
     }
     bool motion = TrajectoryMoveHook::hook() == 0;
     bool remove = TrajectoryRemoveHook::hook() == 0;
     bool collision = TrajectoryProjectileHitHook::hook() == 0;
     auto probe = compat::tacz::probe();
+    std::string reason;
+    bool hooksComplete = false;
     {
         std::lock_guard lock(runtime.guard);
         runtime.motionHook = motion;
@@ -476,8 +485,10 @@ bool enable() {
         runtime.probed = true;
         runtime.probeTick = 0;
         runtime.loggedReason = probe.reason;
+        reason = capabilityReasonLocked();
+        hooksComplete = runtime.motionHook && runtime.removeHook && runtime.collisionHook;
     }
-    logCapability(probe, true);
+    logCapability(reason, true, hooksComplete);
     return true;
 }
 
@@ -499,8 +510,7 @@ void disable() {
         runtime.currentLevel = nullptr;
         runtime.taczEntityBulletSeen = false;
         runtime.trackingDirty.store(false, std::memory_order_relaxed);
-        runtime.hasCustomDimensions.store(false, std::memory_order_relaxed);
-    }
+        }
     if (motion) TrajectoryMoveHook::unhook();
     if (remove) TrajectoryRemoveHook::unhook();
     if (collision) TrajectoryProjectileHitHook::unhook();
@@ -526,21 +536,7 @@ Capabilities capabilities() {
     result.trackedSources = runtime.tracker.size();
     result.taczName = runtime.tacz.name;
     result.taczVersion = runtime.tacz.version;
-    if (!runtime.enabled) {
-        result.reason = "trajectory disabled";
-    } else if (!runtime.probed) {
-        result.reason = "TaCZ capability probe pending";
-    } else if (!runtime.tacz.installed) {
-        result.reason = "TaCZ absent; generic projectile sweep remains active";
-    } else if (!runtime.tacz.enabled) {
-        result.reason = "TaCZ disabled; generic projectile sweep remains active";
-    } else if (runtime.tacz.compatibility != TaczCompatibility::Beta3) {
-        result.reason = runtime.tacz.reason;
-    } else if (!runtime.motionHook && !runtime.removeHook && !runtime.collisionHook) {
-        result.reason = "TaCZ Beta3 detected but projectile lifecycle hooks unavailable; poll-only fallback";
-    } else {
-        result.reason = "TaCZ Beta3 entity bullets enabled; no fake firing rays";
-    }
+    result.reason = capabilityReasonLocked();
     return result;
 }
 

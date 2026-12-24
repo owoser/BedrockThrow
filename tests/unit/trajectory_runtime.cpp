@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <memory>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -66,8 +67,9 @@ struct BlockMaterial {
 };
 struct Block {
     bool air = true;
+    SharedTypes::v1_26_20::MaterialType material = SharedTypes::v1_26_20::MaterialType::Stone;
     bool isAir() const { return air; }
-    BlockMaterial getMaterial() const { return {}; }
+    BlockMaterial getMaterial() const { return {material}; }
 };
 
 class ILevel {};
@@ -78,8 +80,11 @@ class BlockSource {
   public:
     std::vector<Actor*> entities;
     using Predicate = bool (*)(BlockSource const&, Block const&, bool);
+    mutable int clipCalls = 0;
+    HitResult clipResult{};
     HitResult clip(Vec3 const&, Vec3 const&, bool, ShapeType, int, bool, bool, void*, Predicate, bool) const {
-        return {};
+        ++clipCalls;
+        return clipResult;
     }
 };
 
@@ -169,6 +174,11 @@ struct CarvedCall {
 namespace test_state {
 inline std::vector<int> smokeDimensions;
 inline std::vector<CarvedCall> carves;
+inline std::vector<std::string> infoLogs;
+inline std::vector<std::string> debugLogs;
+inline std::vector<std::string> warnLogs;
+inline bool followOnlySmoke = false;
+inline int anyActiveCalls = 0;
 inline int sizeCalls = 0;
 inline int activeCalls = 0;
 inline int probeCalls = 0;
@@ -182,6 +192,11 @@ inline bt::compat::tacz::Probe probe{};
 inline void reset() {
     smokeDimensions.clear();
     carves.clear();
+    infoLogs.clear();
+    debugLogs.clear();
+    warnLogs.clear();
+    followOnlySmoke = false;
+    anyActiveCalls = 0;
     sizeCalls = 0;
     activeCalls = 0;
     probeCalls = 0;
@@ -201,7 +216,11 @@ inline void reset() {
 namespace bt::smoke {
 inline std::size_t size() {
     ++test_state::sizeCalls;
-    return test_state::smokeDimensions.empty() ? 0 : 1;
+    return test_state::smokeDimensions.empty() || test_state::followOnlySmoke ? 0 : 1;
+}
+inline bool anyActive() {
+    ++test_state::anyActiveCalls;
+    return !test_state::smokeDimensions.empty();
 }
 inline bool active(int dimension) {
     ++test_state::activeCalls;
@@ -223,16 +242,36 @@ inline Probe probe() {
 
 namespace ll::mod {
 struct Logger {
+    template <class Arg>
+    static void appendArg(std::string& out, Arg const& arg) {
+        using T = std::decay_t<Arg>;
+        if constexpr (std::is_convertible_v<T, std::string_view>) out.append(std::string_view(arg));
+    }
     template <class... Args>
-    void info(std::string_view, Args&&...) {}
+    static std::string format(std::string_view message, Args&&... args) {
+        std::string out(message);
+        (appendArg(out, args), ...);
+        return out;
+    }
     template <class... Args>
-    void debug(std::string_view, Args&&...) {}
+    void info(std::string_view message, Args&&... args) {
+        test_state::infoLogs.emplace_back(format(message, std::forward<Args>(args)...));
+    }
     template <class... Args>
-    void warn(std::string_view, Args&&...) {}
+    void debug(std::string_view message, Args&&... args) {
+        test_state::debugLogs.emplace_back(format(message, std::forward<Args>(args)...));
+    }
+    template <class... Args>
+    void warn(std::string_view message, Args&&... args) {
+        test_state::warnLogs.emplace_back(format(message, std::forward<Args>(args)...));
+    }
 };
 class NativeMod {
   public:
-    static NativeMod* current() { return nullptr; }
+    static NativeMod* current() {
+        static NativeMod instance;
+        return &instance;
+    }
     Logger& getLogger() { return logger; }
 
   private:
@@ -296,7 +335,16 @@ void testNoSmokeFastPathAndProbe() {
     startTest();
     Level level;
     level.addPlayer(1, 0);
+    auto& arrow = level.addActor(2, {0.f, 0.f, 0.f}, "minecraft:arrow", 0);
     test_state::smokeDimensions.clear();
+
+    int anyBefore = test_state::anyActiveCalls;
+    int sizeBefore = test_state::sizeCalls;
+    int activeBefore = test_state::activeCalls;
+    fireMotion(arrow, {1.f, 0.f, 0.f});
+    assert(test_state::anyActiveCalls == anyBefore + 1);
+    assert(test_state::sizeCalls == sizeBefore);
+    assert(test_state::activeCalls == activeBefore);
 
     tick(level, 0);
     tick(level, 1);
@@ -409,6 +457,8 @@ void testLifecycle() {
     auto caps = capabilities();
     assert(caps.enabled && caps.motionHook && caps.removeHook && caps.collisionHook);
     assert(caps.taczBeta3 && test_state::hookCalls == 0);
+    assert(!test_state::infoLogs.empty() &&
+           test_state::infoLogs.back().find("entity bullets enabled") != std::string::npos);
 
     test_state::smokeDimensions = {0};
     tick(level, 20);
@@ -423,6 +473,99 @@ void testLifecycle() {
     assert(capabilities().taczBeta3);
     stopTest();
 }
+
+void testFollowOnlyCustomDimensionSmoke() {
+    startTest();
+    Level level;
+    level.addPlayer(1, 7);
+    auto& arrow = level.addActor(77, {5.f, 0.f, 0.f}, "minecraft:arrow", 7);
+    test_state::smokeDimensions = {7};
+    test_state::followOnlySmoke = true;
+
+    tick(level, 20);
+    assert(test_state::anyActiveCalls > 0);
+    assert(test_state::sizeCalls == 0);
+    assert(level.forEachPlayerCalls == 1);
+    assert(level.actorListCalls == 1);
+    assert(tracked() == 1);
+    assert(test_state::carves.empty());
+
+    arrow.position = {6.f, 0.f, 0.f};
+    tick(level, 22);
+    assert(test_state::carves.size() == 1);
+    auto const& carved = test_state::carves.back();
+    assert(carved.dimension == 7 && carved.from.x == 5.f && carved.to.x == 6.f);
+    assert(level.forEachPlayerCalls == 2);
+    assert(level.actorListCalls == 2);
+    stopTest();
+}
+
+void testClipAndScanBudget() {
+    {
+        startTest();
+        Level level;
+        level.addPlayer(1, 0);
+        auto& arrow = level.addActor(91, {0.f, 0.f, 0.f}, "minecraft:arrow", 0);
+        test_state::smokeDimensions = {0};
+        tick(level, 10);
+        assert(tracked() == 1 && test_state::carves.empty());
+
+        HitResult hit;
+        hit.present = true;
+        hit.mType = HitResultType::Tile;
+        hit.mPos = {1.5f, 0.f, 0.f};
+        level.dimension->region.clipResult = hit;
+        arrow.position = {0.f, 0.f, 0.f};
+        fireMotion(arrow, {3.f, 0.f, 0.f});
+        assert(level.dimension->region.clipCalls == 1);
+        assert(test_state::carves.size() == 1);
+        assert(test_state::carves.back().from.x == 0.f && test_state::carves.back().to.x == 1.5f);
+        stopTest();
+    }
+    {
+        startTest();
+        Level level;
+        level.addPlayer(1, 0);
+        for (int i = 0; i < 10000; ++i) level.addActor(1000 + i, {0.f, 0.f, 0.f}, "minecraft:arrow", 0);
+        test_state::smokeDimensions = {0};
+        tick(level, 10);
+        auto caps = capabilities();
+        assert(caps.scanIntervalTicks == 2 && caps.scanPasses == 1 && caps.scannedEntities == 2048);
+        tick(level, 12);
+        caps = capabilities();
+        assert(caps.scanPasses == 2 && caps.scannedEntities == 4096);
+        stopTest();
+    }
+}
+
+void testHookFailureDiagnostics() {
+    startTest();
+    disable();
+    test_state::reset();
+    test_state::moveHookResult = 1;
+    clear();
+    assert(enable());
+    auto caps = capabilities();
+    assert(!caps.motionHook && caps.removeHook && caps.collisionHook);
+    assert(caps.reason.find("partial projectile lifecycle hooks") != std::string::npos);
+    assert(!test_state::warnLogs.empty() &&
+           test_state::warnLogs.back().find("partial projectile lifecycle hooks") != std::string::npos);
+    disable();
+
+    test_state::reset();
+    test_state::moveHookResult = 1;
+    test_state::removeHookResult = 1;
+    test_state::collisionHookResult = 1;
+    clear();
+    assert(enable());
+    caps = capabilities();
+    assert(!caps.motionHook && !caps.removeHook && !caps.collisionHook);
+    assert(caps.reason.find("poll-only fallback") != std::string::npos);
+    assert(!test_state::warnLogs.empty() &&
+           test_state::warnLogs.back().find("poll-only fallback") != std::string::npos);
+    disable();
+    stopTest();
+}
 } // namespace bt::trajectory
 
 int main() {
@@ -430,6 +573,9 @@ int main() {
     bt::trajectory::testPreExistingProjectileBeforeSmoke();
     bt::trajectory::testSameTickDuplicateCarvesOnce();
     bt::trajectory::testLifecycle();
-    std::puts("PASS: trajectory no-smoke fast path, single player walk, pre-existing flight, same-tick dedup and lifecycle");
+    bt::trajectory::testFollowOnlyCustomDimensionSmoke();
+    bt::trajectory::testClipAndScanBudget();
+    bt::trajectory::testHookFailureDiagnostics();
+    std::puts("PASS: trajectory fast path, custom follow smoke, rebaseline, multi-gap dedup, clip budget, diagnostics and lifecycle");
     return 0;
 }

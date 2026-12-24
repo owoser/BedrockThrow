@@ -5,6 +5,7 @@
 #include <string_view>
 #include <cstddef>
 #include <utility>
+#include <vector>
 
 namespace bt::compat::tacz {
 inline constexpr std::string_view officialTaczId = "github.com/MRUIAW/TACZ-Bedrock";
@@ -74,5 +75,49 @@ struct Probe {
     std::string version;
     std::string reason;
 };
+
+struct Candidate {
+    std::string name;
+    std::string version;
+    bool enabled = false;
+};
+
+inline std::string resolveTaczVersion(std::string_view manifestVersion, std::string_view lipVersion) {
+    return manifestVersion.empty() ? std::string(lipVersion) : std::string(manifestVersion);
+}
+
+inline Probe selectProbe(std::vector<Candidate> const& candidates) {
+    Probe result;
+    if (candidates.empty()) {
+        result.reason = "official TaCZ module is not loaded";
+        return result;
+    }
+    result.installed = true;
+    std::vector<Candidate const*> active;
+    for (auto const& candidate : candidates)
+        if (candidate.enabled) active.push_back(&candidate);
+    if (active.size() > 1) {
+        result.enabled = true;
+        result.reason = "multiple enabled TaCZ candidates; refusing ambiguous entity-bullet adapter";
+        result.compatibility = trajectory::TaczCompatibility::UnsupportedVersion;
+        return result;
+    }
+    Candidate const* selected = active.empty() ? &candidates.front() : active.front();
+    result.enabled = selected->enabled;
+    result.name = selected->name;
+    result.version = selected->version;
+    result.compatibility = trajectory::classifyTaczVersion(result.version);
+    if (!result.enabled) {
+        result.reason = "TaCZ is loaded but disabled";
+    } else if (result.compatibility == trajectory::TaczCompatibility::Beta3) {
+        result.reason = "official TaCZ 1.2.0-beta.3 entity bullets detected";
+    } else if (result.version.empty()) {
+        result.reason = "TaCZ version is unavailable; entity bullets stay in fallback mode";
+    } else {
+        result.reason = "TaCZ " + result.version + " is not the verified 1.2.0-beta.3 adapter baseline";
+    }
+    return result;
+}
+
 Probe probe();
 } // namespace bt::compat::tacz

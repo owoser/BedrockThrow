@@ -9,6 +9,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <vector>
 
 namespace bt::trajectory {
 enum class ProjectileKind : std::uint8_t { None, Arrow, VanillaProjectile, TaczBullet };
@@ -91,11 +92,9 @@ class SegmentTracker {
         Vec3f from{};
         Vec3f to{};
     };
-    static constexpr std::size_t recentCapacity = 16;
     struct Recent {
         std::uint64_t tick = UINT64_MAX;
-        std::size_t count = 0;
-        std::array<Stored, recentCapacity> segments{};
+        std::vector<Stored> segments;
     };
     struct Track {
         int dimension = 0;
@@ -120,41 +119,55 @@ class SegmentTracker {
         float hi = 0.f;
     };
 
-    static std::optional<Stored> uncovered(Track const& track, Vec3f from, Vec3f to, std::uint64_t tick) {
+    static std::vector<Stored> uncovered(Track const& track, Vec3f from, Vec3f to, std::uint64_t tick) {
         float len = length(to - from);
-        if (!(len >= minSegment) || !std::isfinite(len)) return std::nullopt;
-        if (track.recent.tick != tick || track.recent.count == 0) return Stored{from, to};
+        if (!(len >= minSegment) || !std::isfinite(len)) return {};
+        if (track.recent.tick != tick || track.recent.segments.empty()) return {Stored{from, to}};
         Vec3f dir = (to - from) * (1.f / len);
-        std::array<Interval, recentCapacity> covered{};
-        std::size_t count = 0;
-        for (std::size_t i = 0; i < track.recent.count; ++i) {
-            Vec3f a = track.recent.segments[i].from - from;
-            Vec3f b = track.recent.segments[i].to - from;
+        std::vector<Interval> covered;
+        covered.reserve(track.recent.segments.size());
+        for (auto const& segment : track.recent.segments) {
+            Vec3f a = segment.from - from;
+            Vec3f b = segment.to - from;
             float pa = dot(a, dir), pb = dot(b, dir);
             float perpA = length(a - dir * pa), perpB = length(b - dir * pb);
             if (perpA > overlapTolerance || perpB > overlapTolerance) continue;
             float lo = std::clamp(std::min(pa, pb), 0.f, len);
             float hi = std::clamp(std::max(pa, pb), 0.f, len);
-            if (hi - lo > minSegment) covered[count++] = {lo, hi};
+            if (hi - lo > minSegment) covered.push_back({lo, hi});
         }
-        if (count == 0) return Stored{from, to};
-        std::sort(covered.begin(), covered.begin() + count,
-                  [](Interval x, Interval y) { return x.lo < y.lo || (x.lo == y.lo && x.hi < y.hi); });
-        float cursor = 0.f;
-        float bestStart = 0.f, bestEnd = 0.f;
-        auto consider = [&](float start, float end) {
-            if (end - start > bestEnd - bestStart) {
-                bestStart = start;
-                bestEnd = end;
-            }
+        if (covered.empty()) return {Stored{from, to}};
+        std::sort(covered.begin(), covered.end(), [](Interval x, Interval y) {
+            return x.lo < y.lo || (x.lo == y.lo && x.hi < y.hi);
+        });
+        std::vector<Stored> gaps;
+        auto appendGap = [&](float start, float end) {
+            if (end - start >= minSegment) gaps.push_back(Stored{from + dir * start, from + dir * end});
         };
-        for (std::size_t i = 0; i < count; ++i) {
-            if (covered[i].lo > cursor) consider(cursor, covered[i].lo);
-            cursor = std::max(cursor, covered[i].hi);
+        float cursor = 0.f;
+        for (auto const& interval : covered) {
+            if (interval.lo > cursor) appendGap(cursor, interval.lo);
+            cursor = std::max(cursor, interval.hi);
         }
-        if (cursor < len) consider(cursor, len);
-        if (bestEnd - bestStart < minSegment) return std::nullopt;
-        return Stored{from + dir * bestStart, from + dir * bestEnd};
+        if (cursor < len) appendGap(cursor, len);
+        return gaps;
+    }
+
+    static void baseline(Track& track, int dimension, Vec3f point, std::uint64_t tick, bool keepSegment) {
+        if (!keepSegment) track = Track{};
+        track.dimension = dimension;
+        track.seenTick = tick;
+        track.lastTick = tick;
+        track.lastFrom = point;
+        track.last = point;
+        track.hasLast = true;
+        track.recent.tick = tick;
+        track.recent.segments.clear();
+    }
+
+    static std::uint64_t nextSegment(Track& track) {
+        track.segment = track.segment == UINT64_MAX ? 1 : track.segment + 1;
+        return track.segment;
     }
 
   public:
@@ -164,71 +177,85 @@ class SegmentTracker {
     static constexpr std::size_t maxSources = 4096;
     static constexpr std::uint64_t maxAge = 80;
 
-    std::optional<Segment> observe(std::uint64_t source, int dimension, Vec3f from, Vec3f to, std::uint64_t tick) {
-        if (!source || !usable(from, to)) return std::nullopt;
+    std::vector<Segment> observe(std::uint64_t source, int dimension, Vec3f from, Vec3f to, std::uint64_t tick) {
+        if (!source || !finite(from) || !finite(to)) return {};
+        float len = length(to - from);
+        if (!std::isfinite(len)) return {};
         auto it = tracks.find(source);
         if (it == tracks.end()) {
             if (tracks.size() >= maxSources) prune(tick);
-            if (tracks.size() >= maxSources) return std::nullopt;
+            if (tracks.size() >= maxSources) return {};
             it = tracks.emplace(source, Track{}).first;
         }
-        auto& t = it->second;
-        if (t.dimension != dimension || (t.hasLast && tick < t.lastTick) ||
-            (t.hasLast && tick > t.lastTick && tick - t.lastTick > maxAge)) {
-            t = Track{};
-            t.dimension = dimension;
+        auto& track = it->second;
+        bool reset = track.dimension != dimension ||
+                     (track.hasLast && (tick < track.lastTick || (tick > track.lastTick && tick - track.lastTick > maxAge)));
+        if (reset) {
+            track = Track{};
+            track.dimension = dimension;
         }
-        if (t.recent.tick != tick) {
-            t.recent = Recent{};
-            t.recent.tick = tick;
+        if (len > maxSegment) {
+            baseline(track, dimension, to, tick, !reset);
+            return {};
         }
-        auto fresh = uncovered(t, from, to, tick);
-        t.seenTick = tick;
-        t.lastTick = tick;
-        t.lastFrom = from;
-        t.last = to;
-        t.hasLast = true;
-        if (!fresh) return std::nullopt;
-        if (t.recent.count < recentCapacity) {
-            t.recent.segments[t.recent.count++] = Stored{from, to};
-        } else {
-            std::move(t.recent.segments.begin() + 1, t.recent.segments.end(), t.recent.segments.begin());
-            t.recent.segments.back() = Stored{from, to};
+        if (len < minSegment) {
+            track.seenTick = tick;
+            return {};
         }
-        t.segment = t.segment == UINT64_MAX ? 1 : t.segment + 1;
-        return Segment{source, t.segment, dimension, fresh->from, fresh->to};
+        if (track.recent.tick != tick) {
+            track.recent.tick = tick;
+            track.recent.segments.clear();
+        }
+        auto fresh = uncovered(track, from, to, tick);
+        track.seenTick = tick;
+        track.lastTick = tick;
+        track.lastFrom = from;
+        track.last = to;
+        track.hasLast = true;
+        if (fresh.empty()) return {};
+        std::vector<Segment> result;
+        result.reserve(fresh.size());
+        for (auto const& piece : fresh) {
+            track.recent.segments.push_back(piece);
+            result.push_back(Segment{source, nextSegment(track), dimension, piece.from, piece.to});
+        }
+        return result;
     }
 
     // First observation only establishes an authoritative baseline. It never
-    // guesses a backwards segment from velocity or posDelta.
-    std::optional<Segment> scan(std::uint64_t source, int dimension, Vec3f current, std::uint64_t tick) {
-        if (!source || !finite(current)) return std::nullopt;
+    // guesses a backwards segment from velocity or posDelta. A finite jump over
+    // maxSegment explicitly rebaselines instead of poisoning the track forever.
+    std::vector<Segment> scan(std::uint64_t source, int dimension, Vec3f current, std::uint64_t tick) {
+        if (!source || !finite(current)) return {};
         auto it = tracks.find(source);
-        if (it != tracks.end() && it->second.dimension == dimension && it->second.hasLast) {
-            auto& t = it->second;
-            t.seenTick = tick;
-            float d = length(current - t.last);
-            if (!std::isfinite(d) || d < minSegment) return std::nullopt;
-            return observe(source, dimension, t.last, current, tick);
-        }
         if (it == tracks.end()) {
             if (tracks.size() >= maxSources) prune(tick);
-            if (tracks.size() >= maxSources) return std::nullopt;
+            if (tracks.size() >= maxSources) return {};
             it = tracks.emplace(source, Track{}).first;
+            baseline(it->second, dimension, current, tick, false);
+            return {};
         }
-        auto& t = it->second;
-        t = Track{};
-        t.dimension = dimension;
-        t.seenTick = tick;
-        t.lastTick = tick;
-        t.last = current;
-        t.lastFrom = current;
-        t.hasLast = true;
-        return std::nullopt;
+        auto& track = it->second;
+        bool reset = track.dimension != dimension || !track.hasLast || tick < track.lastTick ||
+                     (tick > track.lastTick && tick - track.lastTick > maxAge);
+        if (reset) {
+            track = Track{};
+            baseline(track, dimension, current, tick, false);
+            return {};
+        }
+        track.seenTick = tick;
+        float d = length(current - track.last);
+        if (!std::isfinite(d)) return {};
+        if (d < minSegment) return {};
+        if (d > maxSegment) {
+            baseline(track, dimension, current, tick, true);
+            return {};
+        }
+        return observe(source, dimension, track.last, current, tick);
     }
 
-    std::optional<Segment> finish(std::uint64_t source, int dimension, Vec3f current, std::uint64_t tick) {
-        std::optional<Segment> result;
+    std::vector<Segment> finish(std::uint64_t source, int dimension, Vec3f current, std::uint64_t tick) {
+        std::vector<Segment> result;
         auto it = tracks.find(source);
         if (it != tracks.end() && it->second.dimension == dimension && it->second.hasLast)
             result = observe(source, dimension, it->second.last, current, tick);
@@ -250,5 +277,4 @@ class SegmentTracker {
     void clear() { tracks.clear(); }
     std::size_t size() const { return tracks.size(); }
 };
-;
 } // namespace bt::trajectory
