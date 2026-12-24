@@ -43,7 +43,7 @@ packs/<id>/ ──tools/btpack──► behavior_pack + resource_pack + registry
 | `src-runtime/Panel.cpp` | schema 7 规则保存、schema 1–6 备份迁移、全局与每物品编辑、预设导入导出、权威目录发布与同步 |
 | `src-client/core/Client.cpp` | 输入采集、动作预测、视角/姿态插值、注册表视图消费、光束与移动光照，并接入 `SmokeView`、`FlashView`、`LocalPrefs` 的加载、每刻更新、停用和退出清理 |
 | `src-client/core/Audio.cpp`、`FlashAudio.*`、`SmokeView.*`、`SmokeRender.*`、`FlashView.*` | 本机短音与按事件音频压制、烟雾副本与粒子采样/名牌遮挡、闪光帧层与耳鸣协调 |
-| `src-client/core/LocalPrefs.h` | `controls.txt` 的本机画质、烟雾粒子回退、深色闪光、关闭摇晃和关闭耳鸣位 |
+| `src-client/core/LocalPrefs.h` | `controls.txt` 的本机画质、烟雾粒子回退、深色闪光、关闭屏幕震颤和关闭耳鸣位 |
 | `src-client/ui/` | Alt+B 原生绘制面板、动态菜单字段、图标解析与包状态展示 |
 | `tools/btpack/` | 标准库 Python 编译器：发现、继承、补丁、规范化、资源生成、ZIP 与校验 |
 

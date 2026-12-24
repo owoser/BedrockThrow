@@ -2,6 +2,7 @@
 #include "FlashAudio.h"
 #include "FlashView.h"
 #include "state/Flash.h"
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <cstdio>
@@ -50,6 +51,38 @@ int main() {
     assert(strongest && near(strongest.amplitude, .22f) && strongest.durationMs == 650);
     assert(!shakePulse(1.f, true) && !shakePulse(0.f, false) && !shakePulse(-1.f, false));
 
+    auto activeShake = shakeFrame(.8f, false, 1000000);
+    auto nextShake = shakeFrame(.8f, false, 1050000);
+    auto weakerShake = shakeFrame(.2f, false, 1000000);
+    assert(activeShake && near(activeShake.strength, .8f));
+    assert(std::abs(activeShake.jitterX) <= .8f + .0001f && std::abs(activeShake.jitterY) <= .8f + .0001f);
+    assert(nextShake && std::max(std::abs(activeShake.jitterX - nextShake.jitterX),
+                                 std::abs(activeShake.jitterY - nextShake.jitterY)) > .01f);
+    assert(weakerShake && weakerShake.strength < activeShake.strength &&
+           std::abs(weakerShake.jitterX) <= .2f + .0001f && std::abs(weakerShake.jitterY) <= .2f + .0001f);
+    auto mutedShake = shakeFrame(.8f, true, 1000000);
+    assert(!mutedShake && mutedShake.strength == 0.f && mutedShake.jitterX == 0.f && mutedShake.jitterY == 0.f);
+    assert(!shakeFrame(0.f, false, 1000000) && !shakeFrame(-1.f, false, 1000000) &&
+           !shakeFrame(std::numeric_limits<float>::quiet_NaN(), false, 1000000));
+    assert(shakeFrame(1.f, false, std::numeric_limits<std::uint64_t>::max()));
+    assert(maxShakeEdgeFraction > .02f && maxShakeEdgeFraction < .12f);
+
+    bt::flash::Received concussed;
+    bt::flash::Incoming concussPulse;
+    concussPulse.session = 3;
+    concussPulse.revision = 1;
+    concussPulse.dimension = 0;
+    concussPulse.channels[bt::flash::Concuss] = {.8f, 20, 80};
+    assert(bt::flash::accept(concussed, concussPulse, 1000));
+    auto concussAt = [&](std::uint64_t at) {
+        return bt::flash::sample(concussed.state, at).channels[bt::flash::Concuss].intensity;
+    };
+    auto peak = shakeFrame(concussAt(1020), false, 1020000);
+    auto tail = shakeFrame(concussAt(1070), false, 1070000);
+    auto ended = shakeFrame(concussAt(1100), false, 1100000);
+    assert(peak && tail && tail.strength > 0.f && peak.strength > tail.strength);
+    assert(!ended && !shakeFrame(tail.strength, true, 1070000));
+
     assert(newEpisode(0.f, 0, .12f, 400));
     assert(!newEpisode(.5f, 300, .5f, 300));
     assert(!newEpisode(.6f, 300, .5f, 500));
@@ -96,6 +129,6 @@ int main() {
     assert(near(sample(received.state, 1300).channels[Visual].intensity, .12f));
     assert(received.dimension == 1);
 
-    std::puts("PASS: flash event audio scaling, UI frame, shake gate, episode merge and received lifecycle");
+    std::puts("PASS: flash event audio scaling, UI frame, shake frame fade/gate, episode merge and received lifecycle");
     return 0;
 }

@@ -63,7 +63,7 @@ constexpr std::array channels{"总音量",     "取出与收回", "拔销、握�
 static_assert(channels.size() == audio::Count);
 constexpr std::array options{"原版光照",     "玻璃碎片",       "火星",     "淡烟",
                              "燃液滴落特效", "环境燃烧音效", "按距离降低特效", "光照亮度"};
-constexpr std::array accessOptions{"特效画质", "烟雾粒子回退", "深色闪光", "关闭镜头摇晃", "关闭耳鸣"};
+constexpr std::array accessOptions{"特效画质", "烟雾粒子回退", "深色闪光", "关闭屏幕震颤", "关闭耳鸣"};
 constexpr float accessRow = 26;
 constexpr std::array qualities{"低", "中", "高"};
 constexpr std::array presets{"默认平衡", "战术竞技", "硬核模式", "娱乐模式", "导出当前设置到 preset.json",
@@ -1230,7 +1230,7 @@ struct Canvas {
         auto const* flashAudio = flashaudio::nativeHooks() ? "内存战斗音已接管 · 其余保持原音量"
                                                            : "内存战斗音未接管 · 仅本模组音效生效";
         text(contentX + 4, note + 16, contentW - 8, fmt::format("闪光音频：{}", flashAudio), muted, .82f);
-        text(contentX + 4, note + 32, contentW - 8, "画质与无障碍仅保存在本机 controls.txt，不改写世界规则。",
+        text(contentX + 4, note + 32, contentW - 8, "画质与无障碍仅保存在本机 controls.txt，震颤仅作用于屏幕边缘。",
              muted, .8f);
     }
     void drawLocal() {

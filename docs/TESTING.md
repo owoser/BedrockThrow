@@ -12,6 +12,7 @@
 - `python -B -m unittest discover -s tests -p "test_*.py"` 在 `3143d91` 导出中通过 `92` 项，日志 `build/bt04-lab/round2/python-tests-3143d91.log`。离线 C++/单元验证覆盖闪光运行时、感知、轨迹兼容与模型、规则、迁移、烟雾渲染和行动/音频/爆炸/火面边界；新增 `tests/unit/migration.cpp` 与 `SmokeRender` 的 `smokeview` 用例均通过。补丁覆盖旧配置曲线迁移、自定义蓝烟粒子分层、退出清理和早期设置同步。
 - 音频边界：BedrockThrow 自有事件和可链接的 `SoundEngine::playFromMemory` 战斗白名单为事件级缩放；`SoundEngine::$play` 两个重载因 `ServerSoundHandle` 拷贝构造未导出，`SoundSystemFMOD::$play*` 因 5 个不可用导入符号，均不挂接。原版/第三方普通环境声、UI/聊天/语音/音乐和正在播放的已有声音保持原音量；不修改系统设置或已有声音句柄。
 - 第二套同版本暂存包位于 `build/bt04-lab/round2/artifacts/`，源码、哈希与验证回执见 `build/bt04-lab/round2/READY2.txt`。客户端包 SHA-256 为 `E0C8B64F0993845F73383741A7CA786B2332389222228AE0FF6470DDBB83E7BD`，服务端包为 `3700AFE3F96AC81D43AC734F54D6E4A82F0B735C1F0EAAA712D69CE82E4F8DC6`。`tests/check_distribution.py` 验证双端 0.4.0、231 份共享基础文件、随包编译器、第五件物品、规则修改、重复编译稳定性、回退、ZIP 与停用均通过。
+- M84 屏幕震颤消费者已落地：`FlashView` 每帧读取权威 `Concuss` 通道，随保持与恢复包络驱动 HUD 边缘暗框和反向高光带，强度归零或 `noShake` 开启时立即停止绘制；不触碰玩家朝向、准星、输入或镜头。`tests/unit/flashview.cpp` 与以干净 `b7a4811` 加本次改动的隔离客户端完整链接通过。LL `26.60.14` 未导出可用客户端镜头摇晃入口，因此该降级明确限定为屏幕边缘震颤，不宣称世界镜头位移。
 - 独立审查发现的规则迁移/编译器问题及构建缺口语义记录在 `build/review-rules.md`、`build/review-flash.md`、`build/bt04-blockers.md`；第二轮包只用于 Popper 隔离联调，不代表正式发布。统一构建节点没有启动游戏或服务器。
 
 ## 0.3.1 连片火焰复验
