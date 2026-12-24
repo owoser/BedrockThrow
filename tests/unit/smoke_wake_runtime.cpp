@@ -187,11 +187,12 @@ class World {
     }
 };
 
-WakeBounds bound(int dim, Vec3 lo, Vec3 hi) {
+WakeBounds bound(int dim, Vec3 lo, Vec3 hi, float walkRadius = 0.f) {
     WakeBounds result{};
     result.dimension = dim;
     result.min = lo;
     result.max = hi;
+    result.walkRadius = walkRadius;
     return result;
 }
 void resetAll() {
@@ -372,6 +373,72 @@ void testOverlapDedupBudgetAndClear() {
     tick(crowded.level, 50);
     assert(test_state::calls.size() == 1024);
 }
+void testRadiusAndLongSweepFiltering() {
+    resetAll();
+    test_state::active = true;
+    test_state::bounds = {bound(0, {0.f, 0.f, 0.f}, {2.f, 5.f, 5.f}, .75f)};
+    World world;
+    auto& edge = world.addActor(40, 0, true, false, {2.5f, 1.f, 1.f}, {.2f, .6f, .2f});
+    tick(world.level, 60);
+    setCenter(edge, {2.5f, 1.f, 1.5f});
+    tick(world.level, 61);
+    assert(test_state::calls.size() == 1); // smoke radius reaches outside the raw cell bounds
+    assert(near(test_state::calls.back().previous.x, 2.5f));
+    assert(near(test_state::calls.back().current.z, 1.5f));
+
+    resetAll();
+    test_state::active = true;
+    test_state::bounds = {bound(0, {0.f, 0.f, 0.f}, {2.f, 5.f, 5.f})};
+    World fallback;
+    auto& conservative = fallback.addActor(41, 0, true, false, {2.5f, 1.f, 1.f}, {.2f, .6f, .2f});
+    tick(fallback.level, 62);
+    setCenter(conservative, {2.5f, 1.f, 1.5f});
+    tick(fallback.level, 63);
+    assert(test_state::calls.size() == 1); // unknown radius uses the conservative upper bound
+
+    resetAll();
+    test_state::active = true;
+    test_state::bounds = {bound(0, {0.f, 0.f, 0.f}, {2.f, 5.f, 5.f}, .75f)};
+    World sweep;
+    auto& runner = sweep.addActor(42, 0, true, false, {1.75f, 1.f, 1.f}, {.3f, .9f, .3f});
+    tick(sweep.level, 70);
+    setCenter(runner, {7.25f, 1.f, 1.f});
+    tick(sweep.level, 71);
+    assert(test_state::calls.size() == 1); // 5.5-block sweep is still inside the 8-block allowed move
+    assert(near(test_state::calls.back().previous.x, 1.75f));
+    assert(near(test_state::calls.back().current.x, 7.25f));
+}
+
+void testActorBatchRotationAndDuplicateTick() {
+    resetAll();
+    test_state::active = true;
+    test_state::bounds = {bound(0, {0.f, 0.f, 0.f}, {10.f, 5.f, 5.f}, .75f)};
+    World world;
+    for (int i = 0; i < 1024; ++i)
+        world.addActor(1000 + i, 0, true, false, {5.f, 1.f, 1.f}, {.3f, .9f, .3f});
+    auto& mover = world.addActor(5000, 0, true, false, {5.f, 1.f, 1.f}, {.3f, .9f, .3f});
+
+    tick(world.level, 80); // first batch is entirely stationary
+    assert(test_state::calls.empty());
+    tick(world.level, 81); // cursor wraps to the last actor as its baseline
+    assert(test_state::calls.empty());
+    setCenter(mover, {5.5f, 1.f, 1.f});
+    tick(world.level, 82);
+    assert(test_state::calls.size() == 1);
+    assert(near(test_state::calls.back().previous.x, 5.f));
+    assert(near(test_state::calls.back().current.x, 5.5f));
+
+    size_t const callsBefore = test_state::calls.size();
+    int const queriesBefore = world.dimension(0).region.queryCalls;
+    setCenter(mover, {6.f, 1.f, 1.f});
+    setDelta(mover, {.5f, 0.f, 0.f});
+    tick(world.level, 83);
+    assert(test_state::calls.size() == callsBefore + 1);
+    tick(world.level, 83);
+    assert(test_state::calls.size() == callsBefore + 1); // duplicate tick avoids a second sweep/query
+    assert(world.dimension(0).region.queryCalls == queriesBefore + 1);
+}
+
 } // namespace bt::smoke::wake
 
 int main() {
@@ -380,6 +447,8 @@ int main() {
     bt::smoke::wake::testLivingMobDeathAndNonMobFiltering();
     bt::smoke::wake::testTeleportDimensionAndDuplicateTick();
     bt::smoke::wake::testOverlapDedupBudgetAndClear();
-    std::puts("PASS: SmokeWake no-smoke early exit, real-box sweep, stationary dedup, movement, death, teleport, dimension, budget and clear");
+    bt::smoke::wake::testRadiusAndLongSweepFiltering();
+    bt::smoke::wake::testActorBatchRotationAndDuplicateTick();
+    std::puts("PASS: SmokeWake no-smoke early exit, real-box sweep, stationary dedup, movement, death, teleport, dimension, radius, query, rotation, duplicate tick, budget and clear");
     return 0;
 }

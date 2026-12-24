@@ -473,6 +473,9 @@ std::vector<WakeBounds> wakeBounds() {
                         static_cast<float>(box.min.z) * cell};
         item.max = Vec3{static_cast<float>(box.max.x + 1) * cell, static_cast<float>(box.max.y + 1) * cell,
                         static_cast<float>(box.max.z + 1) * cell};
+        if (auto meta = s.meta.find(volume.id); meta != s.meta.end()) {
+            item.walkRadius = std::clamp(meta->second.item.rules[rule::smokeWalkRadius], .25f, 2.f);
+        }
         out.push_back(item);
     }
     return out;

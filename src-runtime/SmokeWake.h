@@ -11,6 +11,9 @@ struct WakeBounds {
     int dimension = 0;
     Vec3 min{};
     Vec3 max{};
+    // Effective smokeWalkRadius for this volume. Zero means the caller did not
+    // provide one, so SmokeWake uses the conservative upper rule bound.
+    float walkRadius = 0.f;
 };
 
 // Implemented in Smoke.cpp by the smoke owner. These calls acquire their own
