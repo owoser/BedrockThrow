@@ -329,12 +329,21 @@ class ResourceCompilerTests(unittest.TestCase):
             "m84_flash": ("M84", {"flash", "tinnitus", "particle", "sound"}, 20),
             "molotov": ("Molotov", {"damage", "explosion", "fire_area", "particle", "sound", "light"}, 30),
         }
+        from tools.btpack.fields import RULES_BY_KEY
+        perception_keys = {row[0] for row in RULES if row[1] == "Perception"}
         for key, (page, effects, order) in expected.items():
             data = read_json(ROOT / f"packs/default/data/bedrock_throw/throwables/{key}.json")
             self.assertNotIn("defaults", data)
             mapped = {"M18": {"smokeFollow", "smokeRetain", "smokeEmitter", "smokeResidual"},
                       "Molotov": {"ceilingFire", "ceilingLight", "ceilingLife", "ceilingRadius"}}
-            self.assertEqual(set(data["rules"]), {row[0] for row in RULES if row[1] == page} - mapped.get(page, set()))
+            declared = set(data["rules"])
+            self.assertTrue(all(RULES_BY_KEY[name][1] in {page, "Perception"} for name in declared))
+            self.assertEqual(declared - perception_keys,
+                             {row[0] for row in RULES if row[1] == page} - mapped.get(page, set()))
+            if key == "m18_smoke":
+                self.assertEqual(declared & perception_keys, perception_keys)
+            else:
+                self.assertFalse(declared & perception_keys)
             modules = {name: True for name in effects}
             if key == "m18_smoke":
                 modules["smoke"] = {"releaseMode": "follow_projectile", "emitter": True,
