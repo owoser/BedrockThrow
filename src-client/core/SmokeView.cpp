@@ -16,6 +16,7 @@
 #include "mc/network/NetworkIdentifier.h"
 #include "mc/world/actor/Actor.h"
 #include "mc/world/level/Level.h"
+#include "mc/world/level/dimension/Dimension.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -206,9 +207,9 @@ void sendRequest(OutgoingRequest const& request) {
     if (packet.header.valid()) packet.sendToServer();
 }
 
-bool ready(Level& level, Player const& player) noexcept {
-    return player.mInitialized && player.mAdded && !player.mRemoved &&
-           player.mLevel == static_cast<ILevel*>(&level);
+bool ready(Level& level, Player const& player) {
+    if (!level.isClientSide() || !player.mInitialized || !player.mAdded || player.mRemoved) return false;
+    return bool(level.getDimension(player.getDimensionId()).lock());
 }
 
 void refreshTargets(Level& level, Player const& player, std::int32_t dimension) {
@@ -334,7 +335,7 @@ void tick(Level& level, Player& player, std::uint32_t session) {
         clear();
         return;
     }
-    if (!level.isClientSide() || !ready(level, player)) return;
+    if (!ready(level, player)) return;
     std::int32_t dimension = std::int32_t(player.getDimensionId());
     auto eye = player.getEyePos();
     bt::smoke::Vec3f eyePos{eye.x, eye.y, eye.z};

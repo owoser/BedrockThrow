@@ -28,6 +28,7 @@
 #include "ll/api/mod/RegisterHelper.h"
 #include "ll/api/service/TargetedBedrock.h"
 #include "mc/client/game/ClientInstance.h"
+#include "mc/client/multiplayer/ClientLevel.h"
 #include "mc/client/game/MinecraftGame.h"
 #include "mc/client/network/LegacyClientNetworkHandler.h"
 #include "mc/client/player/LocalPlayer.h"
@@ -38,6 +39,7 @@
 #include "mc/world/actor/player/PlayerInventory.h"
 #include "mc/world/item/ItemStack.h"
 #include "mc/world/level/Level.h"
+#include "mc/world/level/dimension/Dimension.h"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -154,11 +156,13 @@ bool playable(IClientInstance& ci) {
     return !overlay::capturesInput() && inWorldInput(focused, ci.isInGameInputEnabled(), ci.getMouseGrabbed(),
                                                      ci.isShowingMenu(), ci.getTopScreenName());
 }
-bool worldPlayer(Player const& player) noexcept {
-    return player.mLevel && player.mInitialized && player.mAdded && !player.mRemoved;
+bool worldPlayer(Player const& player, Level& level) {
+    if (!level.isClientSide() || !player.mInitialized || !player.mAdded || player.mRemoved) return false;
+    return bool(level.getDimension(player.getDimensionId()).lock());
 }
-bool boundPlayer(Player const& player, Level& level) noexcept {
-    return worldPlayer(player) && player.mLevel == static_cast<ILevel*>(&level);
+bool boundPlayer(Player const& player, Level& level, IClientInstance& client) {
+    auto* current = client.getLevel();
+    return current && static_cast<Level*>(current) == &level && worldPlayer(player, level);
 }
 struct PendingFlight {
     ActorUniqueID id;
@@ -389,7 +393,8 @@ class Client {
     void animate(bool simulation, float alpha) {
         auto ci = ll::service::getClientInstance();
         auto* p = ci ? ci->getLocalPlayer() : nullptr;
-        if (!p || !worldPlayer(*p)) {
+        auto* level = ci ? static_cast<Level*>(ci->getLevel()) : nullptr;
+        if (!p || !level || !worldPlayer(*p, *level)) {
             if (holding) interrupt();
             return;
         }
@@ -679,7 +684,7 @@ class Client {
             if (!level.isClientSide()) return;
             auto ci = ll::service::getClientInstance();
             auto* local = ci ? ci->getLocalPlayer() : nullptr;
-            if (!local || !boundPlayer(*local, level)) return;
+            if (!ci || !local || !boundPlayer(*local, level, *ci)) return;
             animate(true, 0);
             smokeview::tick(level, *local, id);
             flashview::tick(*local, id);
