@@ -58,7 +58,7 @@ int main() {
         world.updateTerrain(0, changed, [&](Voxel) { return sealed; });
     });
 
-    // Payload-level snapshot cost for eight full volumes, 64 chunks of 512 cells.
+    // Payload-level snapshot cost for eight full volumes, 21 chunks of 200 cells.
     std::array<Cell, SnapshotChunkCells> packetCells{};
     double const snapshotUs = micros(200, [&](int) {
         for (auto const& volume : world.volumes()) {
@@ -66,6 +66,17 @@ int main() {
                 std::size_t const count = std::min<std::size_t>(SnapshotChunkCells, volume.cells.size() - offset);
                 std::copy_n(volume.cells.begin() + offset, count, packetCells.begin());
                 checksum += packetCells[count - 1].density;
+            }
+        }
+    });
+    std::array<WireCell, SnapshotChunkCells> wireCells{};
+    double const packUs = micros(200, [&](int) {
+        for (auto const& volume : world.volumes()) {
+            for (std::size_t offset = 0; offset < volume.cells.size(); offset += SnapshotChunkCells) {
+                std::size_t const count = std::min<std::size_t>(SnapshotChunkCells, volume.cells.size() - offset);
+                for (std::size_t i = 0; i < count; ++i)
+                    wireCells[i] = packCell(volume.cells[offset + i]);
+                checksum += wireCells[count - 1].bytes.back();
             }
         }
     });
@@ -81,8 +92,11 @@ int main() {
     });
 
     double const tickUs = stepUs + queryUs + terrainUs + deltaUs;
-    std::printf("step8_us=%.3f\nquery64_us=%.3f\nterrain8_us=%.3f\nsnapshot8_us=%.3f\ndelta8_us=%.3f\nhot_tick_us=%.3f\nchecksum=%llu\n",
-                stepUs, queryUs, terrainUs, snapshotUs, deltaUs, tickUs,
+    constexpr std::size_t fullChunks = (DefaultMaxCells + SnapshotChunkCells - 1) / SnapshotChunkCells;
+    constexpr std::size_t snapshotBytes = 8u * (sizeof(SnapshotHeader) + DefaultMaxCells * sizeof(WireCell)) +
+                                          8u * (fullChunks - 1) * sizeof(SnapshotHeader);
+    std::printf("step8_us=%.3f\nquery64_us=%.3f\nterrain8_us=%.3f\nsnapshot_copy8_us=%.3f\nsnapshot_pack8_us=%.3f\ndelta8_us=%.3f\nhot_tick_us=%.3f\nchunks_per_volume=%zu\nsnapshot_bytes_8=%zu\nchecksum=%llu\n",
+                stepUs, queryUs, terrainUs, snapshotUs, packUs, deltaUs, tickUs, fullChunks, snapshotBytes,
                 static_cast<unsigned long long>(checksum));
     return tickUs <= 1000.0 ? 0 : 1;
 }

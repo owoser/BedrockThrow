@@ -53,6 +53,7 @@ void disperse(Level&, Dimension&, Vec3 const&, effects::Payload const&);
 void tick(Level&, std::uint64_t now);
 void clear();
 std::size_t size();
+bool anyActive();
 
 float thickness(int dim, Vec3 const& from, Vec3 const& to);
 bool active(int dim);

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "Smoke.h"
+#include "SmokeConfig.h"
 #include "Effects.h"
 #include "Foley.h"
 #include "Panel.h"
@@ -19,6 +20,7 @@
 #include "mc/world/level/dimension/Dimension.h"
 #include "mc/world/phys/AABB.h"
 #include <algorithm>
+#include <atomic>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -83,6 +85,43 @@ struct State {
     std::deque<PendingRequest> pendingRequests;
     ll::event::ListenerPtr blockListener;
     std::uint64_t clock = 0;
+    std::atomic_bool anyActiveFlag{false};
+};
+void refreshActiveLocked(State& s) noexcept {
+    s.anyActiveFlag.store(s.world.anyActive(), std::memory_order_release);
+}
+struct PlayerView {
+    Player* player = nullptr;
+    NetworkIdentifier network;
+    ActorUniqueID actor;
+    std::uint32_t session = 0;
+    int dimension = 0;
+    Vec3f eye{}, feet{};
+};
+struct Outgoing {
+    struct Snapshot {
+        Player* player = nullptr;
+        SmokeSnapshot packet;
+    };
+    struct Delta {
+        Player* player = nullptr;
+        SmokeDelta packet;
+    };
+    struct Remove {
+        Player* player = nullptr;
+        SmokeRemove packet;
+    };
+    std::vector<Snapshot> snapshots;
+    std::vector<Delta> deltas;
+    std::vector<Remove> removes;
+    void flush() {
+        for (auto& task : removes)
+            if (task.player && task.packet.valid()) task.packet.sendTo(*task.player);
+        for (auto& task : deltas)
+            if (task.player && task.packet.valid()) task.packet.sendTo(*task.player);
+        for (auto& task : snapshots)
+            if (task.player && task.packet.valid()) task.packet.sendTo(*task.player);
+    }
 };
 
 State& state() {
@@ -154,31 +193,7 @@ Json smokePart(effects::Payload const& item) {
 }
 
 Config configFor(effects::Payload const& item, std::uint32_t requestedDuration) {
-    auto const& r = item.rules;
-    Json cfgValue = smokePart(item);
-    Json const* settings = cfgValue.is_object() ? &cfgValue : nullptr;
-    Config c;
-    c.cellSize = std::clamp(number(settings, {"voxelSize", "smokeVoxelSize"}, r[rule::smokeVoxelSize]), .25f, 1.f);
-    c.radius = std::clamp(number(settings, {"radius"}, r[rule::smokeRadius]), .5f, 16.f);
-    c.height = std::clamp(number(settings, {"height", "smokeHeight"}, r[rule::smokeHeight]), .5f, 16.f);
-    c.maxCells = static_cast<std::uint16_t>(std::clamp(
-        int(std::lround(number(settings, {"maxVoxels", "voxels", "smokeVoxels"}, r[rule::smokeVoxels]))), 256,
-        int(DefaultMaxCells)));
-    c.maxVolumes = static_cast<std::uint16_t>(std::clamp(
-        int(std::lround(number(settings, {"maxActive", "smokeActive"}, r[rule::smokeActive]))), 1,
-        int(MaxActiveVolumes)));
-    std::uint32_t duration = requestedDuration
-                                 ? requestedDuration
-                                 : std::uint32_t(std::max(1.f, number(settings, {"duration", "life"}, r[rule::smokeLife]) * 20.f));
-    c.durationTicks = static_cast<std::uint16_t>(std::clamp<std::uint32_t>(duration, 1, 1200));
-    c.spreadTicks = static_cast<std::uint16_t>(std::clamp(
-        int(std::lround(number(settings, {"grow"}, r[rule::grow]) * 20.f)), 0, int(c.durationTicks)));
-    c.fadeTicks = static_cast<std::uint16_t>(std::clamp(
-        int(std::lround(number(settings, {"fade"}, r[rule::fade]) * 20.f)), 0, int(c.durationTicks)));
-    c.densityScale = std::clamp(number(settings, {"density"}, r[rule::density]) * .01f, .01f, 1.f);
-    c.carveHoldTicks = static_cast<std::uint16_t>(std::clamp(int(std::lround(r[rule::smokeCarveHold] * 20.f)), 0, 1200));
-    c.carveRegrowTicks = static_cast<std::uint16_t>(std::clamp(int(std::lround(r[rule::smokeCarveRefill] * 20.f)), 0, 1200));
-    return c;
+    return configFromRules(item.rules, requestedDuration);
 }
 
 bool sealed(BlockSource& region, Voxel voxel, float cellSize) {
@@ -188,14 +203,16 @@ bool sealed(BlockSource& region, Voxel voxel, float cellSize) {
         return true;
     auto const& tile = region.getBlock(block);
     if (tile.isAir()) return false;
-    std::string_view name = tile.getTypeName();
-    for (auto s : {"water", "lava", "fire", "grass", "flower", "sapling", "fern", "vine", "torch", "rail",
-                   "redstone_wire", "button", "pressure_plate", "crop", "wheat", "petal", "carpet", "ladder"})
-        if (name.find(s) != std::string_view::npos) return false;
-    if (region.isSolidBlockingBlock(block)) return true;
+    // Query the actual collision shapes inside this smoke voxel. Name substrings
+    // are unsafe here: grass_block and flowering_azalea_leaves are solid terrain,
+    // while real grass/flowers have no collision shape. Stairs and slabs expose
+    // their partial AABBs, so a smoke cell intersects only the solid half.
+    float const half = cellSize * .5f - std::min(.01f, cellSize * .05f);
+    Vec3 const lo{mid.x - half, mid.y - half, mid.z - half};
+    Vec3 const hi{mid.x + half, mid.y + half, mid.z + half};
     std::vector<AABB> shapes;
-    Vec3 base{float(block.x), float(block.y), float(block.z)};
-    region.fetchAABBs(shapes, AABB{base + Vec3{.001f, .001f, .001f}, base + Vec3{.999f, .999f, .999f}}, false);
+    shapes.reserve(4);
+    region.fetchAABBs(shapes, AABB{lo, hi}, false);
     return !shapes.empty();
 }
 
@@ -228,8 +245,19 @@ void fillSnapshotHeader(SnapshotHeader& h, Volume const& v, std::uint32_t sessio
     h.occlusionMilli = v.occlusionMilli;
 }
 
-bool sendSnapshot(Player& player, std::uint32_t session, Volume const& volume) {
-    if (!volume.active() || volume.cells.empty()) return false;
+std::vector<PlayerView> collectPlayers(Level& level) {
+    std::vector<PlayerView> out;
+    level.forEachPlayer([&](Player& player) {
+        out.push_back({&player, player.getNetworkIdentifier(), player.getOrCreateUniqueID(),
+                       panel::sessionOf(player), int(player.getDimensionId()), toVec(player.getEyePos()),
+                       toVec(player.getFeetPos())});
+        return true;
+    });
+    return out;
+}
+
+void queueSnapshot(Outgoing& out, Player& player, std::uint32_t session, Volume const& volume) {
+    if (!volume.active() || volume.cells.empty()) return;
     auto const total = static_cast<std::uint16_t>(volume.cells.size());
     auto const chunks = static_cast<std::uint16_t>((total + SnapshotChunkCells - 1) / SnapshotChunkCells);
     for (std::uint16_t i = 0; i < chunks; ++i) {
@@ -238,78 +266,92 @@ bool sendSnapshot(Player& player, std::uint32_t session, Volume const& volume) {
         SmokeSnapshot packet;
         fillSnapshotHeader(packet.header, volume, session, i, chunks, size, total);
         std::copy_n(volume.cells.begin() + begin, size, packet.cells.begin());
-        if (packet.valid()) packet.sendTo(player);
+        if (packet.valid()) out.snapshots.push_back({&player, std::move(packet)});
     }
-    return true;
 }
 
-void sendRemoveAll(Player& player, std::uint32_t session, std::int32_t dimension, std::uint32_t revision) {
+void queueRemoveAll(Outgoing& out, Player& player, std::uint32_t session, std::int32_t dimension,
+                    std::uint32_t revision) {
     SmokeRemove packet;
     packet.header.session = session;
     packet.header.volumeId = 0;
     packet.header.revision = std::max(1u, revision);
     packet.header.dimension = dimension;
     packet.header.reason = Resync;
-    if (packet.valid()) packet.sendTo(player);
+    if (packet.valid()) out.removes.push_back({&player, std::move(packet)});
 }
 
-void sendVolumeRemoval(Player& player, std::uint32_t session, std::uint32_t id, std::uint32_t revision,
-                       std::int32_t dimension, std::uint32_t reason) {
+void queueVolumeRemoval(Outgoing& out, Player& player, std::uint32_t session, std::uint32_t id,
+                        std::uint32_t revision, std::int32_t dimension, std::uint32_t reason) {
     SmokeRemove packet;
     packet.header.session = session;
     packet.header.volumeId = id;
     packet.header.revision = std::max(1u, revision);
     packet.header.dimension = dimension;
     packet.header.reason = reason;
-    if (packet.valid()) packet.sendTo(player);
+    if (packet.valid()) out.removes.push_back({&player, std::move(packet)});
 }
 
-void sendAllSnapshots(Level& level, World const& world, Player& player, std::uint32_t session, bool clearAll,
-                      std::uint32_t knownRevision) {
-    int const dim = int(player.getDimensionId());
-    if (clearAll) sendRemoveAll(player, session, dim, knownRevision);
+void queueDelta(Outgoing& out, Player& player, std::uint32_t session, Change const& change, Volume const& volume) {
+    if (change.patches.size() > DeltaPatchCells) return;
+    SmokeDelta packet;
+    auto& h = packet.header;
+    h.sourceEntity = change.sourceEntity;
+    h.session = session;
+    h.volumeId = change.volumeId;
+    h.revision = change.revision;
+    h.baseRevision = change.baseRevision;
+    h.dimension = change.dimension;
+    h.age = change.age;
+    h.sourceX = change.source.x;
+    h.sourceY = change.source.y;
+    h.sourceZ = change.source.z;
+    h.cellCount = static_cast<std::uint16_t>(change.patches.size());
+    h.op = static_cast<std::uint8_t>(change.sourceChanged ? DeltaOp::Source : DeltaOp::Terrain);
+    h.sourceChanged = change.sourceChanged ? 1 : 0;
+    h.maxCells = volume.config.maxCells;
+    std::copy(change.patches.begin(), change.patches.end(), packet.cells.begin());
+    if (packet.valid()) out.deltas.push_back({&player, std::move(packet)});
+}
+
+void queueAllSnapshots(Outgoing& out, World const& world, Player& player, std::uint32_t session, int dimension,
+                       bool clearAll, std::uint32_t knownRevision) {
+    if (clearAll) queueRemoveAll(out, player, session, dimension, knownRevision);
     for (auto const& volume : world.volumes())
-        if (volume.dimension == dim && volume.active()) sendSnapshot(player, session, volume);
+        if (volume.dimension == dimension && volume.active()) queueSnapshot(out, player, session, volume);
 }
 
-void broadcastChanges(Level& level, State& s, std::vector<Change> const& changes) {
-    if (changes.empty()) return;
+void queueChanges(Outgoing& out, std::vector<PlayerView> const& players, World const& world,
+                  std::vector<Change> const& changes) {
     for (auto const& change : changes) {
-        Volume const* volume = change.removedVolume ? nullptr : s.world.find(change.volumeId);
-        level.forEachPlayer([&](Player& player) {
-            if (int(player.getDimensionId()) != change.dimension) return true;
-            auto session = panel::sessionOf(player);
-            if (!session) return true;
+        Volume const* volume = change.removedVolume ? nullptr : world.find(change.volumeId);
+        for (auto const& view : players) {
+            if (!view.session || view.dimension != change.dimension) continue;
             if (change.removedVolume) {
-                sendVolumeRemoval(player, session, change.volumeId, change.revision, change.dimension, Expired);
-                return true;
+                queueVolumeRemoval(out, *view.player, view.session, change.volumeId, change.revision, change.dimension,
+                                   Expired);
+                continue;
             }
-            if (!volume) return true;
-            if (change.patches.size() > DeltaPatchCells) {
-                sendSnapshot(player, session, *volume);
-                return true;
-            }
-            SmokeDelta packet;
-            auto& h = packet.header;
-            h.sourceEntity = change.sourceEntity;
-            h.session = session;
-            h.volumeId = change.volumeId;
-            h.revision = change.revision;
-            h.dimension = change.dimension;
-            h.age = change.age;
-            h.sourceX = change.source.x;
-            h.sourceY = change.source.y;
-            h.sourceZ = change.source.z;
-            h.cellCount = static_cast<std::uint16_t>(change.patches.size());
-            h.op = static_cast<std::uint8_t>(change.sourceChanged ? DeltaOp::Source : DeltaOp::Terrain);
-            h.sourceChanged = change.sourceChanged ? 1 : 0;
-            h.maxCells = volume->config.maxCells;
-            std::copy(change.patches.begin(), change.patches.end(), packet.cells.begin());
-            if (packet.valid()) packet.sendTo(player);
-            return true;
-        });
+            if (!volume) continue;
+            if (change.patches.size() > DeltaPatchCells) queueSnapshot(out, *view.player, view.session, *volume);
+            else queueDelta(out, *view.player, view.session, change, *volume);
+        }
     }
 }
+
+bool queueReplay(Outgoing& out, Player& player, std::uint32_t session, World const& world, std::uint32_t volumeId,
+                 std::uint32_t knownRevision) {
+    std::vector<Change> chain;
+    if (!world.replay(volumeId, knownRevision, chain) || chain.empty()) return false;
+    for (auto const& change : chain) {
+        auto const* volume = world.find(change.volumeId);
+        if (!volume || change.removedVolume) return false;
+        if (change.patches.size() > DeltaPatchCells) return false;
+    }
+    for (auto const& change : chain) queueDelta(out, player, session, change, *world.find(change.volumeId));
+    return true;
+}
+
 void onBlockChanged(ll::event::world::BlockChangedEvent& event) {
     auto& region = event.blockSource();
     auto const pos = event.pos();
@@ -334,6 +376,7 @@ void onBlockChanged(ll::event::world::BlockChangedEvent& event) {
                 for (int z = z0; z <= z1; ++z) changed.push_back({x, y, z});
         state().world.updateTerrainVolume(id, changed, [&](Voxel v) { return sealed(region, v, cell); });
     }
+    refreshActiveLocked(state());
 }
 
 void ensureListener() {
@@ -364,7 +407,8 @@ void trigger(Level& level, Dimension& dim, Vec3 const& pos, effects::Payload con
     if (!std::isfinite(pos.x) || !std::isfinite(pos.y) || !std::isfinite(pos.z)) return;
     ensureListener();
     auto& region = dim.getBlockSourceFromMainChunkSource();
-    Config cfg = configFor(item, durationTicks);
+    auto const policy = policyFromRules(item.rules, durationTicks);
+    Config const& cfg = policy.volume;
     if (!cfg.valid()) return;
     Json cfgValue = smokePart(item);
     Json const* settings = cfgValue.is_object() ? &cfgValue : nullptr;
@@ -374,43 +418,50 @@ void trigger(Level& level, Dimension& dim, Vec3 const& pos, effects::Payload con
 
     RuntimeMeta meta;
     meta.item = item;
-    meta.tint = std::clamp(int(std::lround(number(settings, {"tint"}, r[rule::tint]))), 0, 3);
+    meta.tint = policy.tint;
     meta.particle = text(settings, {"particle"});
     if (!item.def.smokeParticle.empty()) meta.particle = item.def.smokeParticle;
     meta.hiss = component(item.def.effects, "sound", true);
     meta.nozzle = follow && r[rule::smokeEmitter] > .5f && component(item.def.effects, "particle", true);
-    meta.cover = flag(settings, {"cover", "aiCover", "ai_cover"}, r[rule::aiCover] > .5f);
+    meta.cover = policy.cover;
     meta.follow = follow;
     meta.carrier = follow ? model : ActorUniqueID{};
     meta.duration = cfg.durationTicks;
     meta.radius = cfg.radius;
     meta.grow = std::clamp(r[rule::grow], 0.f, float(cfg.durationTicks) / 20.f);
     meta.fade = std::clamp(r[rule::fade], 0.f, float(cfg.durationTicks) / 20.f);
-    meta.density = std::clamp(number(settings, {"density"}, r[rule::density]), 1.f, 100.f);
+    meta.density = policy.density;
 
-    std::lock_guard lock(state().guard);
-    Vec3f source = toVec(pos);
-    auto id = state().world.create(int(dim.getDimensionId()), source, mode, cfg,
-                                   [&](Voxel v) { return sealed(region, v, cfg.cellSize); },
-                                   model.rawID);
-    if (!id) return;
-    if (auto* volume = state().world.find(id)) {
-        volume->tint = static_cast<std::uint8_t>(meta.tint);
-        volume->occlusionMilli = static_cast<std::uint16_t>(
-            std::clamp<int>(int(std::lround(r[rule::perceptionThickness] * 1000.f)), 250, 8000));
-        volume->hideNames = r[rule::pvpHideName] > .5f;
-        volume->customParticle = !meta.particle.empty();
+    int const dimId = int(dim.getDimensionId());
+    auto viewers = collectPlayers(level);
+    Outgoing out;
+    std::uint32_t id = 0;
+    {
+        std::lock_guard lock(state().guard);
+        Vec3f source = toVec(pos);
+        id = state().world.create(dimId, source, mode, cfg,
+                                  [&](Voxel v) { return sealed(region, v, cfg.cellSize); }, model.rawID);
+        if (!id) return;
+        if (auto* volume = state().world.find(id)) {
+            volume->tint = static_cast<std::uint8_t>(meta.tint);
+            volume->occlusionMilli = static_cast<std::uint16_t>(
+                std::clamp<int>(int(std::lround(r[rule::perceptionThickness] * 1000.f)), 250, 8000));
+            volume->hideNames = r[rule::pvpHideName] > .5f;
+            volume->customParticle = !meta.particle.empty();
+        }
+        meta.start = state().clock;
+        state().meta.insert_or_assign(id, std::move(meta));
+        refreshActiveLocked(state());
+        Volume const* created = state().world.find(id);
+        if (created) {
+            for (auto const& view : viewers) {
+                if (!view.session || view.dimension != created->dimension) continue;
+                queueSnapshot(out, *view.player, view.session, *created);
+                state().seen[view.actor] = {view.session, view.dimension};
+            }
+        }
     }
-    meta.start = state().clock;
-    state().meta.insert_or_assign(id, std::move(meta));
-    Volume const* created = state().world.find(id);
-    if (!created) return;
-    level.forEachPlayer([&](Player& player) {
-        if (int(player.getDimensionId()) != created->dimension) return true;
-        auto session = panel::sessionOf(player);
-        if (session) sendSnapshot(player, session, *created);
-        return true;
-    });
+    out.flush();
 }
 
 void moveCarrier(ActorUniqueID model, Vec3 const& pos) {
@@ -434,6 +485,7 @@ void disperse(Level& level, Dimension& dim, Vec3 const& origin, effects::Payload
         static_cast<std::uint8_t>(255 - std::clamp(int(std::lround(strength * 2.55f)), 0, 255));
     std::lock_guard lock(state().guard);
     state().world.carveSphere(int(dim.getDimensionId()), 0, 0, toVec(origin), radius, hold, regrow, residual);
+    refreshActiveLocked(state());
 }
 void tick(Level& level, std::uint64_t now) {
     struct ParticleTask {
@@ -447,88 +499,102 @@ void tick(Level& level, std::uint64_t now) {
         float gain = 0;
         std::string event;
     };
+    auto& s = state();
+    bool idle = false;
+    {
+        std::lock_guard lock(s.guard);
+        s.clock = now;
+        idle = s.world.empty() && s.pendingRequests.empty();
+        if (idle) {
+            s.meta.clear();
+            s.carriers.clear();
+            s.seen.clear();
+            s.resync.clear();
+            refreshActiveLocked(s);
+        }
+    }
+    if (idle) return;
+
+    auto viewers = collectPlayers(level);
+    Outgoing out;
     std::vector<ParticleTask> particles;
     std::vector<SoundTask> sounds;
-    std::unique_lock<std::mutex> lock(state().guard);
-    auto& s = state();
+    std::unique_lock<std::mutex> lock(s.guard);
     s.clock = now;
+    bool const active = !s.world.empty();
 
-    // Apply carrier positions before aging the cloud.
-    for (auto const& [actor, pos] : s.carriers) {
-        for (auto& [id, meta] : s.meta) {
-            if (!meta.follow || !(meta.carrier == actor)) continue;
-            auto* volume = s.world.find(id);
-            if (!volume) continue;
-            auto dim = level.getDimension(DimensionType(volume->dimension)).lock();
-            if (!dim) continue;
-            auto& region = dim->getBlockSourceFromMainChunkSource();
-            float const cell = volume->config.cellSize;
-            s.world.moveSource(id, toVec(pos),
-                               [&](Voxel v) { return sealed(region, v, cell); }, actor.rawID);
-        }
-    }
-    s.carriers.clear();
-    for (auto& [id, meta] : s.meta) {
-        if (!meta.follow || !meta.carrier.rawID) continue;
-        if (level.fetchEntity(meta.carrier, false)) continue;
-        meta.follow = false;
-        meta.nozzle = false;
-        meta.carrier = {};
-    }
-
-    // Each cloud uses its own item rules for walking disturbance.
-    if ((now & 3u) == 0) {
-        level.forEachPlayer([&](Player& player) {
-            int const dim = int(player.getDimensionId());
-            if (!s.world.active(dim)) return true;
-            Vec3f const eye = toVec(player.getEyePos());
-            Vec3f const feet = toVec(player.getFeetPos());
-            for (auto const& volume : s.world.volumes()) {
-                if (volume.dimension != dim || !volume.active()) continue;
-                if (densityAt(volume, eye) <= 0 && densityAt(volume, feet) <= 0) continue;
-                auto meta = s.meta.find(volume.id);
-                if (meta == s.meta.end()) continue;
-                auto const& r = meta->second.item.rules;
-                float const walkRadius = std::clamp(r[rule::smokeWalkRadius], .25f, 2.f);
-                float const walkStrength = std::clamp(r[rule::smokeWalkStrength], 0.f, 100.f);
-                if (walkStrength <= 0) continue;
-                std::uint16_t const refill = static_cast<std::uint16_t>(
-                    std::clamp<int>(int(std::lround(r[rule::smokeWalkRefill] * 20.f)), 0, 1200));
-                std::uint8_t const residual =
-                    static_cast<std::uint8_t>(255 - std::clamp<int>(int(std::lround(walkStrength * 2.55f)), 0, 255));
-                Vec3f const lo{feet.x - walkRadius, feet.y - .05f, feet.z - walkRadius};
-                Vec3f const hi{feet.x + walkRadius, eye.y + .35f, feet.z + walkRadius};
-                s.world.carveBoxVolume(volume.id, lo, hi, 1, refill, residual);
+    if (active) {
+        // Apply carrier positions before aging the cloud.
+        for (auto const& [actor, pos] : s.carriers) {
+            for (auto& [id, meta] : s.meta) {
+                if (!meta.follow || !(meta.carrier == actor)) continue;
+                auto* volume = s.world.find(id);
+                if (!volume) continue;
+                auto dim = level.getDimension(DimensionType(volume->dimension)).lock();
+                if (!dim) continue;
+                auto& region = dim->getBlockSourceFromMainChunkSource();
+                float const cell = volume->config.cellSize;
+                s.world.moveSource(id, toVec(pos),
+                                   [&](Voxel v) { return sealed(region, v, cell); }, actor.rawID);
             }
-            return true;
-        });
-    }
-
-    s.world.step(1);
-    std::erase_if(s.meta, [&](auto const& entry) { return !s.world.find(entry.first); });
-
-    // A new session or dimension switch receives a complete authoritative snapshot.
-    std::unordered_map<ActorUniqueID, SeenPlayer> current;
-    level.forEachPlayer([&](Player& player) {
-        auto session = panel::sessionOf(player);
-        if (!session) return true;
-        auto actor = player.getOrCreateUniqueID();
-        SeenPlayer next{session, int(player.getDimensionId())};
-        auto it = s.seen.find(actor);
-        if (it == s.seen.end() || it->second.session != next.session || it->second.dimension != next.dimension) {
-            sendAllSnapshots(level, s.world, player, session, false, 0);
-            auto& budget = s.resync[actor];
-            budget.fullAfter = now + 20;
-            budget.volumeAfter.clear();
         }
-        current.insert_or_assign(actor, next);
-        return true;
-    });
-    s.seen.swap(current);
-    std::erase_if(s.resync, [&](auto const& entry) { return !s.seen.contains(entry.first); });
+        s.carriers.clear();
+        for (auto& [id, meta] : s.meta) {
+            if (!meta.follow || !meta.carrier.rawID) continue;
+            if (level.fetchEntity(meta.carrier, false)) continue;
+            meta.follow = false;
+            meta.nozzle = false;
+            meta.carrier = {};
+        }
 
-    auto changes = s.world.takeChanges();
-    broadcastChanges(level, s, changes);
+        // Each cloud uses its own item rules for walking disturbance.
+        if ((now & 3u) == 0) {
+            for (auto const& view : viewers) {
+                if (!s.world.active(view.dimension)) continue;
+                for (auto const& volume : s.world.volumes()) {
+                    if (volume.dimension != view.dimension || !volume.active()) continue;
+                    if (densityAt(volume, view.eye) <= 0 && densityAt(volume, view.feet) <= 0) continue;
+                    auto meta = s.meta.find(volume.id);
+                    if (meta == s.meta.end()) continue;
+                    auto const& r = meta->second.item.rules;
+                    float const walkRadius = std::clamp(r[rule::smokeWalkRadius], .25f, 2.f);
+                    float const walkStrength = std::clamp(r[rule::smokeWalkStrength], 0.f, 100.f);
+                    if (walkStrength <= 0) continue;
+                    std::uint16_t const refill = static_cast<std::uint16_t>(
+                        std::clamp<int>(int(std::lround(r[rule::smokeWalkRefill] * 20.f)), 0, 1200));
+                    std::uint8_t const residual = static_cast<std::uint8_t>(
+                        255 - std::clamp<int>(int(std::lround(walkStrength * 2.55f)), 0, 255));
+                    Vec3f const lo{view.feet.x - walkRadius, view.feet.y - .05f, view.feet.z - walkRadius};
+                    Vec3f const hi{view.eye.x + walkRadius, view.eye.y + .35f, view.eye.z + walkRadius};
+                    s.world.carveBoxVolume(volume.id, lo, hi, 1, refill, residual);
+                }
+            }
+        }
+
+        s.world.step(1);
+        std::erase_if(s.meta, [&](auto const& entry) { return !s.world.find(entry.first); });
+        refreshActiveLocked(s);
+
+        // A new session or dimension switch receives a complete authoritative snapshot.
+        std::unordered_map<ActorUniqueID, SeenPlayer> current;
+        for (auto const& view : viewers) {
+            if (!view.session) continue;
+            SeenPlayer next{view.session, view.dimension};
+            auto it = s.seen.find(view.actor);
+            if (it == s.seen.end() || it->second.session != next.session || it->second.dimension != next.dimension) {
+                queueAllSnapshots(out, s.world, *view.player, view.session, view.dimension, false, 0);
+                auto& budget = s.resync[view.actor];
+                budget.fullAfter = now + 20;
+                budget.volumeAfter.clear();
+            }
+            current.insert_or_assign(view.actor, next);
+        }
+        s.seen.swap(current);
+        std::erase_if(s.resync, [&](auto const& entry) { return !s.seen.contains(entry.first); });
+
+        auto changes = s.world.takeChanges();
+        queueChanges(out, viewers, s.world, changes);
+    }
 
     // Network callbacks only enqueue requests. Resolve and answer them on the game thread
     // with per-player/per-volume throttling so a burst cannot trigger repeated full snapshots.
@@ -536,21 +602,29 @@ void tick(Level& level, std::uint64_t now) {
     while (!s.pendingRequests.empty() && processed++ < 16) {
         PendingRequest request = std::move(s.pendingRequests.front());
         s.pendingRequests.pop_front();
-        Player* target = nullptr;
-        level.forEachPlayer([&](Player& player) {
-            if (player.getNetworkIdentifier() == request.network) target = &player;
-            return !target;
-        });
-        if (!target) continue;
-        std::uint32_t const session = panel::sessionOf(*target);
-        int const dim = int(target->getDimensionId());
-        if (!session || session != request.header.session || dim != request.header.dimension) continue;
-        auto actor = target->getOrCreateUniqueID();
-        auto& budget = s.resync[actor];
+        auto found = std::find_if(viewers.begin(), viewers.end(),
+                                  [&](auto const& view) { return view.network == request.network; });
+        if (found == viewers.end()) continue;
+        auto const& view = *found;
+        if (!view.session || view.session != request.header.session || view.dimension != request.header.dimension)
+            continue;
+        auto& budget = s.resync[view.actor];
         if (!request.header.volumeId) {
             if (now < budget.fullAfter) continue;
             budget.fullAfter = now + 20;
-            sendAllSnapshots(level, s.world, *target, session, true, request.header.knownRevision);
+            if (request.header.knownRevision == 0 || s.world.empty()) {
+                queueAllSnapshots(out, s.world, *view.player, view.session, view.dimension, true,
+                                  request.header.knownRevision);
+            } else {
+                for (auto const& volume : s.world.volumes()) {
+                    if (volume.dimension != view.dimension || !volume.active()) continue;
+                    if (request.header.knownRevision >= volume.revision) continue;
+                    if (queueReplay(out, *view.player, view.session, s.world, volume.id,
+                                    request.header.knownRevision))
+                        continue;
+                    queueSnapshot(out, *view.player, view.session, volume);
+                }
+            }
             continue;
         }
         if (now < budget.fullAfter) continue;
@@ -558,72 +632,85 @@ void tick(Level& level, std::uint64_t now) {
         if (now < after) continue;
         after = now + 12;
         auto const* volume = s.world.find(request.header.volumeId);
-        if (volume && volume->dimension == dim && volume->active())
-            sendSnapshot(*target, session, *volume);
-        else
-            sendVolumeRemoval(*target, session, request.header.volumeId, request.header.knownRevision + 1, dim,
-                              Resync);
+        if (volume && volume->dimension == view.dimension && volume->active()) {
+            if (request.header.knownRevision >= volume->revision) continue;
+            if (queueReplay(out, *view.player, view.session, s.world, volume->id,
+                            request.header.knownRevision))
+                continue;
+            queueSnapshot(out, *view.player, view.session, *volume);
+        } else {
+            auto const removed = s.world.lastRemovedRevision(request.header.volumeId);
+            if (removed && request.header.knownRevision >= removed) continue;
+            auto revision = std::max(request.header.knownRevision + 1, removed);
+            if (!revision) revision = 1;
+            queueVolumeRemoval(out, *view.player, view.session, request.header.volumeId, revision,
+                               view.dimension, Resync);
+        }
     }
 
-    for (auto const& [id, meta] : s.meta) {
-        auto const* volume = s.world.find(id);
-        if (!volume || !volume->active()) continue;
-        if (now < meta.start) continue;
-        std::uint64_t const age = now - meta.start;
-        if (age > meta.duration) continue;
-        std::uint64_t const remainingTicks = meta.duration - age;
-        Vec3 center = fromVec(volume->source);
-        if (meta.hiss && age >= 10 && (age - 10) % 29 == 0 && remainingTicks > 4)
-            sounds.push_back({volume->dimension, center, .5f * std::min(1.f, float(remainingTicks) / 32.f),
-                              foley::event(meta.item.def, Cue::Hiss)});
-        if (meta.follow && meta.nozzle && age % 3 == 0 && remainingTicks > 4) {
-            static constexpr std::array jets{"bedrock_throw:vent_white", "bedrock_throw:vent_red",
-                                             "bedrock_throw:vent_green", "bedrock_throw:vent_purple"};
-            if (meta.particle.empty() || age % 6 == 0)
-                particles.push_back({volume->dimension,
-                                     meta.particle.empty() ? jets[std::clamp(meta.tint, 0, 3)] : meta.particle,
-                                     center + Vec3{0, .24f, 0}});
-        }
-        if (!meta.particle.empty() && age % 6 == 0 && remainingTicks > 1) {
-            constexpr std::uint8_t ParticleDensity = 24;
-            std::vector<std::uint32_t> eligible;
-            eligible.reserve(volume->cells.size());
-            std::uint64_t densitySum = 0;
-            for (std::uint32_t i = 0; i < volume->cells.size(); ++i) {
-                std::uint8_t const density = effectiveDensity(*volume, volume->cells[i]);
-                if (density < ParticleDensity) continue;
-                eligible.push_back(i);
-                densitySum += density;
+    if (active) {
+        for (auto const& [id, meta] : s.meta) {
+            auto const* volume = s.world.find(id);
+            if (!volume || !volume->active()) continue;
+            if (now < meta.start) continue;
+            std::uint64_t const age = now - meta.start;
+            if (age > meta.duration) continue;
+            std::uint64_t const remainingTicks = meta.duration - age;
+            Vec3 center = fromVec(volume->source);
+            if (meta.hiss && age >= 10 && (age - 10) % 29 == 0 && remainingTicks > 4)
+                sounds.push_back({volume->dimension, center,
+                                  .5f * std::min(1.f, float(remainingTicks) / 32.f),
+                                  foley::event(meta.item.def, Cue::Hiss)});
+            if (meta.follow && meta.nozzle && age % 3 == 0 && remainingTicks > 4) {
+                static constexpr std::array jets{"bedrock_throw:vent_white", "bedrock_throw:vent_red",
+                                                 "bedrock_throw:vent_green", "bedrock_throw:vent_purple"};
+                if (meta.particle.empty() || age % 6 == 0)
+                    particles.push_back({volume->dimension,
+                                         meta.particle.empty() ? jets[std::clamp(meta.tint, 0, 3)] : meta.particle,
+                                         center + Vec3{0, .24f, 0}});
             }
-            if (!eligible.empty()) {
-                float const elapsed = float(age) / 20.f;
-                float const remaining = float(remainingTicks) / 20.f;
-                float const scale = std::min({1.f, meta.grow > 0 ? elapsed / meta.grow : 1.f,
-                                              meta.fade > 0 ? remaining / meta.fade : 1.f});
-                float const weighted = float(densitySum) / 255.f;
-                int const count = std::clamp(int(std::ceil(weighted * scale / 128.f)), 1, 28);
-                std::size_t const stride = std::max<std::size_t>(1, eligible.size() / std::size_t(count));
-                std::size_t const start =
-                    (std::size_t((age / 6u) * 31u + volume->id * 17u)) % eligible.size();
-                float const jitter = volume->config.cellSize * .18f;
-                int emitted = 0;
-                for (std::size_t step = 0; step < eligible.size() && emitted < count; ++step) {
-                    Cell const& cell = volume->cells[eligible[(start + step * stride) % eligible.size()]];
-                    std::uint32_t const hash = particleHash(cell.voxel, volume->id, age / 6u);
-                    Vec3f const at = cellCenter(cell.voxel, volume->config.cellSize);
-                    float const dx = (float(hash & 0xffu) / 255.f - .5f) * 2.f * jitter;
-                    float const dy = (float((hash >> 8) & 0xffu) / 255.f - .5f) * 2.f * jitter;
-                    float const dz = (float((hash >> 16) & 0xffu) / 255.f - .5f) * 2.f * jitter;
-                    particles.push_back(
-                        {volume->dimension, meta.particle, fromVec({at.x + dx, at.y + dy, at.z + dz})});
-                    ++emitted;
+            if (!meta.particle.empty() && age % 6 == 0 && remainingTicks > 1) {
+                constexpr std::uint8_t ParticleDensity = 24;
+                std::vector<std::uint32_t> eligible;
+                eligible.reserve(volume->cells.size());
+                std::uint64_t densitySum = 0;
+                for (std::uint32_t i = 0; i < volume->cells.size(); ++i) {
+                    std::uint8_t const density = effectiveDensity(*volume, volume->cells[i]);
+                    if (density < ParticleDensity) continue;
+                    eligible.push_back(i);
+                    densitySum += density;
+                }
+                if (!eligible.empty()) {
+                    float const elapsed = float(age) / 20.f;
+                    float const remaining = float(remainingTicks) / 20.f;
+                    float const scale = std::min({1.f, meta.grow > 0 ? elapsed / meta.grow : 1.f,
+                                                  meta.fade > 0 ? remaining / meta.fade : 1.f});
+                    float const weighted = float(densitySum) / 255.f;
+                    int const count = std::clamp(int(std::ceil(weighted * scale / 128.f)), 1, 28);
+                    std::size_t const stride = std::max<std::size_t>(1, eligible.size() / std::size_t(count));
+                    std::size_t const start =
+                        (std::size_t((age / 6u) * 31u + volume->id * 17u)) % eligible.size();
+                    float const jitter = volume->config.cellSize * .18f;
+                    int emitted = 0;
+                    for (std::size_t step = 0; step < eligible.size() && emitted < count; ++step) {
+                        Cell const& cell = volume->cells[eligible[(start + step * stride) % eligible.size()]];
+                        std::uint32_t const hash = particleHash(cell.voxel, volume->id, age / 6u);
+                        Vec3f const at = cellCenter(cell.voxel, volume->config.cellSize);
+                        float const dx = (float(hash & 0xffu) / 255.f - .5f) * 2.f * jitter;
+                        float const dy = (float((hash >> 8) & 0xffu) / 255.f - .5f) * 2.f * jitter;
+                        float const dz = (float((hash >> 16) & 0xffu) / 255.f - .5f) * 2.f * jitter;
+                        particles.push_back(
+                            {volume->dimension, meta.particle, fromVec({at.x + dx, at.y + dy, at.z + dz})});
+                        ++emitted;
+                    }
                 }
             }
         }
     }
 
     lock.unlock();
-    // Particle dispatch happens after the lock so engine callbacks cannot reenter state.
+    out.flush();
+    // Engine callbacks happen after the state lock is released.
     for (auto const& task : particles) {
         auto dim = level.getDimension(DimensionType(task.dimension)).lock();
         if (dim) level.spawnParticleEffect(task.id, task.pos, dim.get());
@@ -646,6 +733,7 @@ void clear() {
         state().resync.clear();
         state().pendingRequests.clear();
         state().clock = 0;
+        state().anyActiveFlag.store(false, std::memory_order_release);
     }
     if (listener) ll::event::EventBus::getInstance().removeListener(listener);
 }
@@ -656,6 +744,8 @@ std::size_t size() {
         return !entry.second.follow && state().world.find(entry.first);
     }));
 }
+
+bool anyActive() { return state().anyActiveFlag.load(std::memory_order_acquire); }
 std::vector<VolumeRule> volumeRules(int dim) {
     std::lock_guard lock(state().guard);
     std::vector<VolumeRule> out;
