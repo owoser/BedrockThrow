@@ -70,10 +70,21 @@ int main() {
     assert(invalid.strength[Visual] == 0.f && invalid.strength[Hearing] == 0.f &&
            invalid.strength[Concuss] == 0.f);
 
-    auto point = evaluate(cfg, Point{0, 0, 0}, Point{3, 0, 0}, Point{1, 0, 0}, {}, 0.f);
-    assert(near(point.strength[Visual], 1.f));
-    auto pointBack = evaluate(cfg, Point{0, 0, 0}, Point{3, 0, 0}, Point{-1, 0, 0}, {}, 0.f);
+    // Real world-space directions: forward is the target eye's view vector
+    // toward the explosion, not the vector from explosion to eye.
+    auto pointFront = evaluate(cfg, Point{0, 0, 0}, Point{3, 0, 0}, Point{-1, 0, 0}, {}, 0.f);
+    assert(near(pointFront.strength[Visual], 1.f));
+    auto pointBack = evaluate(cfg, Point{0, 0, 0}, Point{3, 0, 0}, Point{1, 0, 0}, {}, 0.f);
     assert(near(pointBack.strength[Visual], .12f));
+    float sideExpected = .12f + .88f * (.2f / .9f);
+    auto pointRight = evaluate(cfg, Point{0, 0, 0}, Point{3, 0, 0}, Point{0, 0, 1}, {}, 0.f);
+    auto pointLeft = evaluate(cfg, Point{0, 0, 0}, Point{3, 0, 0}, Point{0, 0, -1}, {}, 0.f);
+    assert(near(pointRight.strength[Visual], sideExpected));
+    assert(near(pointLeft.strength[Visual], sideExpected));
+    // North/south axis symmetry catches a flipped sign on any other axis.
+    auto northFront = evaluate(cfg, Point{0, 0, 0}, Point{0, 0, 3}, Point{0, 0, -1}, {}, 0.f);
+    auto northBack = evaluate(cfg, Point{0, 0, 0}, Point{0, 0, 3}, Point{0, 0, 1}, {}, 0.f);
+    assert(near(northFront.strength[Visual], 1.f) && near(northBack.strength[Visual], .12f));
 
     std::puts("PASS: flash distance, facing continuity, smoke, glass, independent channels and invalid input");
     return 0;

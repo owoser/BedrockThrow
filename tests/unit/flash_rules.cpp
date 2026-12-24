@@ -34,6 +34,17 @@ int main() {
     assert(near(def.config.glassVisual, .85f) && near(def.config.glassHearing, .95f));
     assert(near(def.config.glassConcuss, .9f) && near(def.config.maxSlowdown, .4f));
 
+    Rules eligibility;
+    assert(eligibility.affects(Flash, false, false, false));
+    assert(eligibility.affects(Flash, true, false, false));
+    assert(eligibility.affects(Flash, false, true, false));
+    assert(!eligibility.affects(Flash, false, false, true));
+    eligibility[rule::selfFlash] = 0.f;
+    assert(!eligibility.affects(Flash, true, false, false) && eligibility.affects(Flash, false, false, false));
+    eligibility = Rules{};
+    eligibility[rule::creativeFlash] = 0.f;
+    assert(!eligibility.affects(Flash, false, true, false) && eligibility.affects(Flash, false, false, false));
+
     r[rule::flashRadius] = 20.f;
     r[rule::flashFullRadius] = 5.f;
     r[rule::flashConcussRadius] = 8.f;
@@ -75,8 +86,8 @@ int main() {
           {"duration", 3.f},
           {"walls", false},
           {"back", 20},
-          {"smoke_flash_scale", .25},
-          {"glass_vision", .5}}},
+          {"smoke_flash_scale", 25},
+          {"glass_vision", 50}}},
         {"tinnitus", {{"radius", 12.f}, {"duration", 4.5f}, {"gain", .7f}, {"event", "my:ring"}}},
         {"concuss", {{"radius", 7.f}, {"hold", .4f}, {"recover", 1.6f}, {"slow", 60.f}, {"cap", 4.f}}}};
     auto mapped = normalizeJson(r, Flash, effects);
@@ -91,8 +102,58 @@ int main() {
     assert(mapped.config.concussRadius == 7.f && near(mapped.config.concussHold, .4f));
     assert(near(mapped.config.concussRecover, 1.6f) && near(mapped.config.maxSlowdown, .6f));
     assert(near(mapped.config.concussCap, 4.f));
-    auto fractionalSlow = normalizeJson(r, Flash, {{"concuss", {{"slow", .35f}}}});
-    assert(near(fractionalSlow.config.maxSlowdown, .35f));
+    // Effects percent fields follow RulesContract percentage units exactly,
+    // including the ambiguous-looking boundary at 1%.
+    for (auto [input, expected] : {std::pair{0.f, 0.f}, std::pair{1.f, .01f}, std::pair{1.01f, .0101f},
+                                   std::pair{100.f, 1.f}, std::pair{.35f, .0035f}}) {
+        auto pct = normalizeJson(Rules{}, Flash, {{"flash", {{"glassVision", input}}}});
+        assert(near(pct.config.glassVisual, expected, .00005f));
+    }
+
+    // b0a1eeb Effects.cpp::component semantics: non-empty effects enable only
+    // explicitly named components. Always-on M84 concuss remains on its own
+    // set, but missing flash/tinnitus keys must not silently turn into 100%.
+    auto particleOnly = normalizeJson(Rules{}, Flash, {{"particle", true}});
+    assert(!particleOnly.visual && !particleOnly.hearing && particleOnly.concuss);
+    auto compiledParticleOnly = normalizeJson(
+        Rules{}, Flash, {{"flash", false}, {"tinnitus", false}, {"particle", true}, {"sound", true}});
+    assert(!compiledParticleOnly.visual && !compiledParticleOnly.hearing && compiledParticleOnly.concuss);
+
+    // btpack emits canonical effect keys and percentage units; direct payload
+    // normalization must consume the same fields without double scaling.
+    auto compiled = normalizeJson(Rules{}, Flash,
+                                  {{"flash",
+                                    {{"fullRadius", 2.f},
+                                     {"concussRadius", 4.f},
+                                     {"hold", 1.2f},
+                                     {"fade", 1.8f},
+                                     {"cap", 5.f},
+                                     {"concussHold", .5f},
+                                     {"concussRecover", 1.5f},
+                                     {"smokeScale", 25.f},
+                                     {"glassVision", 50.f},
+                                     {"glassHearing", 70.f},
+                                     {"glassConcuss", 80.f},
+                                     {"playerScale", 50.f},
+                                     {"allyScale", 25.f},
+                                     {"concussSlow", 60.f}}},
+                                   {"tinnitus",
+                                    {{"hold", 2.2f},
+                                     {"recover", 3.3f},
+                                     {"cap", 7.f},
+                                     {"gain", .7f},
+                                     {"glassHearing", 90.f},
+                                     {"event", "pack:ring"}}}});
+    assert(near(compiled.config.fullRadius, 2.f) && near(compiled.config.concussRadius, 4.f));
+    assert(near(compiled.config.visualHold, 1.2f) && near(compiled.config.visualRecover, 1.8f));
+    assert(near(compiled.config.visualCap, 5.f) && near(compiled.config.concussHold, .5f));
+    assert(near(compiled.config.concussRecover, 1.5f) && near(compiled.config.smokeFlashScale, .25f));
+    assert(near(compiled.config.glassVisual, .5f) && near(compiled.config.glassHearing, .9f));
+    assert(near(compiled.config.glassConcuss, .8f) && near(compiled.config.maxSlowdown, .6f));
+    assert(near(compiled.playerControlScale, .5f) && near(compiled.allyControlScale, .25f));
+    assert(near(compiled.config.hearingHold, 2.2f) && near(compiled.config.hearingRecover, 3.3f));
+    assert(near(compiled.config.hearingCap, 7.f) && compiled.customTinnitus);
+    assert(std::string_view(compiled.tinnitusEvent.data()) == "pack:ring");
 
     auto stringEvent = normalizeJson(r, Flash, {{"flash", true}, {"tinnitus", "custom.ring"}});
     assert(stringEvent.visual && stringEvent.hearing && stringEvent.concuss);
@@ -105,11 +166,20 @@ int main() {
 
     Config c;
     setVisualTotal(c, 4.f);
+    assert(near(c.visualHold, rule::legacyBlindHold(4.f)) && near(c.visualRecover, rule::legacyBlindFade(4.f)));
     assert(near(c.visualHold + c.visualRecover, 4.f));
     setHearingTotal(c, 6.f);
+    assert(near(c.hearingHold, rule::legacyDeafHold(6.f)) && near(c.hearingRecover, rule::legacyDeafRecover(6.f)));
     assert(near(c.hearingHold + c.hearingRecover, 6.f));
     setLegacyBackPercent(c, 25.f);
     assert(near(c.backScale, .25f));
+
+    Rules bossRules;
+    assert(bossControlScale(bossRules) == 0.f);
+    bossRules[rule::bossStunScale] = 50.f;
+    assert(near(bossControlScale(bossRules), .5f));
+    bossRules[rule::bossStunScale] = 150.f;
+    assert(bossControlScale(bossRules) == 1.f);
 
     std::puts("PASS: rules, percent mapping, flash/tinnitus/concuss components, legacy totals and events");
     return 0;

@@ -169,11 +169,13 @@ inline Exposure evaluate(Config const& cfg, float distance, float cosAngle, Occl
 
 inline Exposure evaluate(Config const& cfg, Point const& origin, Point const& eye, Point const& forward,
                          Occlusion const& occlusion, float smokeThicknessBlocks) {
-    Point delta = eye - origin;
-    float d = length(delta);
-    if (!(d > 1e-6f) || !finite(d)) return evaluate(cfg, 0.f, 1.f, occlusion, smokeThicknessBlocks);
-    float cosine = dot(normalized(forward), delta) / d;
-    return evaluate(cfg, d, cosine, occlusion, smokeThicknessBlocks);
+    // Facing is measured from the target's eye toward the explosion, as in the
+    // normative formula: forward · normalize(origin - eye).
+    Point toOrigin = origin - eye;
+    float distance = length(toOrigin);
+    if (!(distance > 1e-6f) || !finite(distance)) return evaluate(cfg, 0.f, 1.f, occlusion, smokeThicknessBlocks);
+    float cosine = dot(normalized(forward), normalized(toOrigin));
+    return evaluate(cfg, distance, cosine, occlusion, smokeThicknessBlocks);
 }
 
 inline float envelopeValue(ChannelEnvelope const& env, Ticks now) {

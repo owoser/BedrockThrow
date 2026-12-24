@@ -9,6 +9,7 @@
 #include "mc/network/NetworkIdentifier.h"
 #include "mc/world/actor/Actor.h"
 #include "mc/world/actor/ActorCategory.h"
+#include "mc/world/actor/ActorType.h"
 #include "mc/world/actor/player/Player.h"
 #include "mc/world/attribute/AttributeInstance.h"
 #include "mc/world/attribute/AttributeModifier.h"
@@ -123,7 +124,20 @@ Cell classify(BlockSource const& region, BlockPos const& pos) {
 Occlusion traceOcclusion(BlockSource const& region, Config const& cfg, Vec3 from, Vec3 to) {
     Occlusion result;
     if (!cfg.walls) return result;
+    auto applyCell = [&](Cell cell) {
+        if (cell == Cell::Solid) {
+            result = {0.f, 0.f, 0.f};
+            return false;
+        }
+        if (cell == Cell::GlassLike) {
+            result.visual *= clamp01(cfg.glassVisual);
+            result.hearing *= clamp01(cfg.glassHearing);
+            result.concuss *= clamp01(cfg.glassConcuss);
+        }
+        return true;
+    };
     auto start = blockAt(from), finish = blockAt(to);
+    if (!applyCell(classify(region, start))) return result;
     int current[3]{start.x, start.y, start.z};
     int target[3]{finish.x, finish.y, finish.z};
     float p[3]{from.x, from.y, from.z};
@@ -161,13 +175,7 @@ Occlusion traceOcclusion(BlockSource const& region, Config const& cfg, Vec3 from
         current[axis] += step[axis];
         tMax[axis] += tDelta[axis];
         BlockPos pos{current[0], current[1], current[2]};
-        auto cell = classify(region, pos);
-        if (cell == Cell::Solid) return {0.f, 0.f, 0.f};
-        if (cell == Cell::GlassLike) {
-            result.visual *= clamp01(cfg.glassVisual);
-            result.hearing *= clamp01(cfg.glassHearing);
-            result.concuss *= clamp01(cfg.glassConcuss);
-        }
+        if (!applyCell(classify(region, pos))) return result;
     }
     return result;
 }
@@ -190,6 +198,11 @@ bool eligible(Level& level, Actor& target, ActorUniqueID ownerId, Rules const& r
         return true;
     }
     return r[mobs] != 0.f && target.hasCategory(ActorCategory::Mob);
+}
+
+bool bossActor(Actor const& actor) {
+    auto type = actor.getEntityTypeId();
+    return type == ActorType::WitherBoss || type == ActorType::Dragon;
 }
 
 float targetScale(Level& level, Actor& target, ActorUniqueID ownerId, Options const& options) {
@@ -267,16 +280,21 @@ void sendSnapshot(Player& player, Record const& rec, Tick now) {
     if (!any) {
         data.flags = ClearSnapshot;
         data.setTinnitus({}, 0.f);
-    } else if (sample.channels[Hearing].intensity > 0.f && rec.customTinnitus) {
+    } else if (sample.channels[Hearing].intensity <= 0.f) {
+        data.setTinnitus({}, 0.f);
+    } else if (rec.customTinnitus) {
         std::string_view event(rec.tinnitusEvent.data());
         data.setTinnitus(event, rec.tinnitusGain);
     } else {
         data.tinnitusGain = std::clamp(rec.tinnitusGain, 0.f, 4.f);
     }
     if (!data.valid()) {
+        if (auto mod = ll::mod::NativeMod::current())
+            mod->getLogger().warn("BT flash snapshot rejected (session={}) because wire state was invalid",
+                                  session);
         data = FlashSnapshot::Data{};
         data.session = session;
-        data.revision = rec.state.revision ? rec.state.revision : nextRevision();
+        data.revision = nextRevision();
         data.serverTick = now;
         data.dimension = rec.dimension;
         data.flags = ClearSnapshot;
@@ -344,6 +362,7 @@ bool trigger(Level& level, Dimension& dim, Vec3 const& origin, ActorUniqueID own
         if (!options.visual) exposure.strength[Visual] = 0.f;
         if (!options.hearing) exposure.strength[Hearing] = 0.f;
         if (!options.concuss) exposure.strength[Concuss] = 0.f;
+        if (bossActor(*actor)) exposure.strength[Concuss] *= bossControlScale(rules);
         float scale = targetScale(level, *actor, owner, options);
         for (auto& value : exposure.strength)
             value = clamp01(value * scale);
@@ -440,12 +459,18 @@ void tick(Level& level, Tick now) {
         if (!target || panel::sessionOf(*target) != query.session) continue;
         auto id = target->getOrCreateUniqueID();
         auto found = states.find(id);
-        if (found == states.end() || !active(found->second.state, now) ||
-            (found->second.player && found->second.panelSession != query.session) ||
-            found->second.dimension != int(target->getDimensionId())) {
+        bool validState = found != states.end() && active(found->second.state, now) &&
+                          (!found->second.player || found->second.panelSession == query.session) &&
+                          found->second.dimension == int(target->getDimensionId());
+        if (!validState) {
+            if (found != states.end()) {
+                removeSlow(*target, found->second);
+                states.erase(found);
+            }
             sendClear(*target, int(target->getDimensionId()), now, nextRevision());
             continue;
         }
+        found->second.state.revision = nextRevision();
         sendSnapshot(*target, found->second, now);
     }
 }

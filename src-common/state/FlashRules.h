@@ -28,25 +28,13 @@ struct Options {
 
 inline void setVisualTotal(Config& cfg, float seconds) {
     float total = std::clamp(std::isfinite(seconds) ? seconds : 0.f, 0.f, 60.f);
-    float sum = cfg.visualHold + cfg.visualRecover;
-    if (sum <= 0.f) {
-        cfg.visualHold = total * .45f;
-        cfg.visualRecover = total - cfg.visualHold;
-    } else {
-        cfg.visualHold = total * cfg.visualHold / sum;
-        cfg.visualRecover = total - cfg.visualHold;
-    }
+    cfg.visualHold = rule::legacyBlindHold(total);
+    cfg.visualRecover = rule::legacyBlindFade(total);
 }
 inline void setHearingTotal(Config& cfg, float seconds) {
     float total = std::clamp(std::isfinite(seconds) ? seconds : 0.f, 0.f, 60.f);
-    float sum = cfg.hearingHold + cfg.hearingRecover;
-    if (sum <= 0.f) {
-        cfg.hearingHold = total * (2.f / 5.5f);
-        cfg.hearingRecover = total - cfg.hearingHold;
-    } else {
-        cfg.hearingHold = total * cfg.hearingHold / sum;
-        cfg.hearingRecover = total - cfg.hearingHold;
-    }
+    cfg.hearingHold = rule::legacyDeafHold(total);
+    cfg.hearingRecover = rule::legacyDeafRecover(total);
 }
 inline void setConcussTotal(Config& cfg, float seconds) {
     float total = std::clamp(std::isfinite(seconds) ? seconds : 0.f, 0.f, 60.f);
@@ -67,10 +55,9 @@ namespace detail {
 using namespace bt::rule;
 inline float safeNumber(float value, float fallback) { return std::isfinite(value) ? value : fallback; }
 inline float clampValue(float value, float lo, float hi) { return std::clamp(safeNumber(value, lo), lo, hi); }
-inline float fraction(float value, float fallback) {
-    value = safeNumber(value, fallback);
-    return clamp01(value > 1.f ? value * .01f : value);
-}
+// Effects numeric percentage fields use the same 0..100 semantic as the
+// rules contract. A value of 1 therefore means 1%, not 100%.
+inline float percentage(float value, float fallback) { return clamp01(safeNumber(value, fallback) * .01f); }
 struct Part {
     bool enabled = false;
     bool defaults = true;
@@ -192,6 +179,15 @@ inline void applyFlashPart(Options& opt, Part const& part) {
         setVisualTotal(opt.config, total);
         if (total <= 0.f) opt.visual = false;
     }
+    if (containsAny(cfg, {"hold", "blindHold", "blind_hold"}))
+        opt.config.visualHold =
+            clampValue(number(cfg, {"hold", "blindHold", "blind_hold"}, opt.config.visualHold), 0.f, 10.f);
+    if (containsAny(cfg, {"fade", "blindFade", "blind_fade"}))
+        opt.config.visualRecover =
+            clampValue(number(cfg, {"fade", "blindFade", "blind_fade"}, opt.config.visualRecover), 0.f, 10.f);
+    if (containsAny(cfg, {"cap", "blindCap", "blind_cap"}))
+        opt.config.visualCap =
+            clampValue(number(cfg, {"cap", "blindCap", "blind_cap"}, opt.config.visualCap), 0.f, 15.f);
     if (containsAny(cfg, {"walls"})) opt.config.walls = flag(cfg, {"walls"}, opt.config.walls);
     if (containsAny(cfg, {"facing"})) opt.config.facing = flag(cfg, {"facing"}, opt.config.facing);
     if (containsAny(cfg, {"distance"})) opt.config.distance = flag(cfg, {"distance"}, opt.config.distance);
@@ -203,16 +199,28 @@ inline void applyFlashPart(Options& opt, Part const& part) {
     if (containsAny(cfg, {"concussRadius", "concuss_radius"}))
         opt.config.concussRadius =
             clampValue(number(cfg, {"concussRadius", "concuss_radius"}, opt.config.concussRadius), 0.f, 64.f);
-    if (containsAny(cfg, {"smokeFlashScale", "smoke_flash_scale"}))
-        opt.config.smokeFlashScale = fraction(number(cfg, {"smokeFlashScale", "smoke_flash_scale"}, .35f), .35f);
+    if (containsAny(cfg, {"concussHold", "concuss_hold"}))
+        opt.config.concussHold =
+            clampValue(number(cfg, {"concussHold", "concuss_hold"}, opt.config.concussHold), 0.f, 10.f);
+    if (containsAny(cfg, {"concussRecover", "concuss_recover"}))
+        opt.config.concussRecover =
+            clampValue(number(cfg, {"concussRecover", "concuss_recover"}, opt.config.concussRecover), 0.f, 10.f);
+    if (containsAny(cfg, {"smokeScale", "smoke_scale", "smokeFlashScale", "smoke_flash_scale"}))
+        opt.config.smokeFlashScale = percentage(
+            number(cfg, {"smokeScale", "smoke_scale", "smokeFlashScale", "smoke_flash_scale"}, 35.f), .35f);
     if (containsAny(cfg, {"glassVision", "glass_vision"}))
-        opt.config.glassVisual = fraction(number(cfg, {"glassVision", "glass_vision"}, 85.f), .85f);
+        opt.config.glassVisual = percentage(number(cfg, {"glassVision", "glass_vision"}, 85.f), .85f);
     if (containsAny(cfg, {"glassHearing", "glass_hearing"}))
-        opt.config.glassHearing = fraction(number(cfg, {"glassHearing", "glass_hearing"}, 95.f), .95f);
+        opt.config.glassHearing = percentage(number(cfg, {"glassHearing", "glass_hearing"}, 95.f), .95f);
     if (containsAny(cfg, {"glassConcuss", "glass_concuss"}))
-        opt.config.glassConcuss = fraction(number(cfg, {"glassConcuss", "glass_concuss"}, 90.f), .90f);
-    if (containsAny(cfg, {"maxSlowdown", "max_slowdown", "concussSlow"}))
-        opt.config.maxSlowdown = fraction(number(cfg, {"maxSlowdown", "max_slowdown", "concussSlow"}, 40.f), .4f);
+        opt.config.glassConcuss = percentage(number(cfg, {"glassConcuss", "glass_concuss"}, 90.f), .90f);
+    if (containsAny(cfg, {"maxSlowdown", "max_slowdown", "concussSlow", "concuss_slow"}))
+        opt.config.maxSlowdown =
+            percentage(number(cfg, {"maxSlowdown", "max_slowdown", "concussSlow", "concuss_slow"}, 40.f), .4f);
+    if (containsAny(cfg, {"playerScale", "player_scale"}))
+        opt.playerControlScale = percentage(number(cfg, {"playerScale", "player_scale"}, 100.f), 1.f);
+    if (containsAny(cfg, {"allyScale", "ally_scale"}))
+        opt.allyControlScale = percentage(number(cfg, {"allyScale", "ally_scale"}, 100.f), 1.f);
 }
 
 inline void applyTinnitusPart(Options& opt, Part const& part) {
@@ -242,11 +250,26 @@ inline void applyTinnitusPart(Options& opt, Part const& part) {
         setHearingTotal(opt.config, total);
         if (total <= 0.f) opt.hearing = false;
     }
+    if (containsAny(cfg, {"hold", "deafHold", "deaf_hold"}))
+        opt.config.hearingHold =
+            clampValue(number(cfg, {"hold", "deafHold", "deaf_hold"}, opt.config.hearingHold), 0.f, 10.f);
+    if (containsAny(cfg, {"recover", "deafRecover", "deaf_recover"}))
+        opt.config.hearingRecover = clampValue(
+            number(cfg, {"recover", "deafRecover", "deaf_recover"}, opt.config.hearingRecover), 0.f, 10.f);
+    if (containsAny(cfg, {"cap", "deafCap", "deaf_cap"}))
+        opt.config.hearingCap =
+            clampValue(number(cfg, {"cap", "deafCap", "deaf_cap"}, opt.config.hearingCap), 0.f, 15.f);
     if (containsAny(cfg, {"gain", "volume"}))
         opt.tinnitusGain = clampValue(number(cfg, {"gain", "volume"}, opt.tinnitusGain), 0.f, 4.f);
     auto event = text(cfg, {"event", "sound", "id", "name"});
     if (!event.empty()) setCustomEvent(opt, event);
     if (containsAny(cfg, {"walls"})) opt.config.walls = flag(cfg, {"walls"}, opt.config.walls);
+    if (containsAny(cfg, {"glassHearing", "glass_hearing"}))
+        opt.config.glassHearing = percentage(number(cfg, {"glassHearing", "glass_hearing"}, 95.f), .95f);
+    if (containsAny(cfg, {"playerScale", "player_scale"}))
+        opt.playerControlScale = percentage(number(cfg, {"playerScale", "player_scale"}, 100.f), 1.f);
+    if (containsAny(cfg, {"allyScale", "ally_scale"}))
+        opt.allyControlScale = percentage(number(cfg, {"allyScale", "ally_scale"}, 100.f), 1.f);
 }
 
 inline void applyConcussPart(Options& opt, Part const& part) {
@@ -272,7 +295,7 @@ inline void applyConcussPart(Options& opt, Part const& part) {
         opt.config.concussRecover = clampValue(
             number(cfg, {"recover", "concussRecover", "concuss_recover"}, opt.config.concussRecover), 0.f, 10.f);
     if (containsAny(cfg, {"slow", "concussSlow", "concuss_slow"}))
-        opt.config.maxSlowdown = fraction(number(cfg, {"slow", "concussSlow", "concuss_slow"}, 40.f), .4f);
+        opt.config.maxSlowdown = percentage(number(cfg, {"slow", "concussSlow", "concuss_slow"}, 40.f), .4f);
     if (containsAny(cfg, {"cap", "concussCap", "concuss_cap"}))
         opt.config.concussCap =
             clampValue(number(cfg, {"cap", "concussCap", "concuss_cap"}, opt.config.concussCap), 0.f, 15.f);
@@ -288,6 +311,9 @@ inline Options normalizeJson(Rules const& r, Kind kind, Json const& effects) {
     applyFlashPart(opt, flashPart);
     applyTinnitusPart(opt, tinnitusPart);
     applyConcussPart(opt, concussPart);
+    auto const radius = std::max(0.f, opt.config.maxRadius);
+    opt.config.fullRadius = std::min(opt.config.fullRadius, radius);
+    opt.config.concussRadius = std::min(opt.config.concussRadius, radius);
     if ((!opt.visual || opt.config.visualRadius <= 0.f) && (!opt.hearing || opt.config.hearingRadius <= 0.f) &&
         (!opt.concuss || opt.config.concussRadius <= 0.f))
         opt.visual = opt.hearing = opt.concuss = false;
@@ -295,6 +321,9 @@ inline Options normalizeJson(Rules const& r, Kind kind, Json const& effects) {
 }
 } // namespace detail
 
+inline float bossControlScale(Rules const& r) {
+    return bt::flash::clamp01(detail::safeNumber(r[rule::bossStunScale], 0.f) * .01f);
+}
 inline Options optionsFromRules(Rules const& r, Kind kind = Flash) { return detail::optionsFromRules(r, kind); }
 inline Options normalizeJson(Rules const& r, Kind kind, Json const& effects) {
     return detail::normalizeJson(r, kind, effects);

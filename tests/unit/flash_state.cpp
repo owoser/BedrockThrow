@@ -114,6 +114,22 @@ int main() {
     assert(accept(received, reconnected, 3000));
     assert(received.session == 8 && received.revision == 1 && near(intensity(received, Hearing, 3000), 1.f));
 
+    // Client cleared its local state on respawn/dimension change but kept the
+    // last accepted revision. A stale query reply at that revision is rejected,
+    // while a fresh server revision revives presentation for a live state.
+    Received clearedLocally;
+    clearedLocally.session = 7;
+    clearedLocally.revision = 11;
+    Incoming staleQueryReply;
+    staleQueryReply.session = 7;
+    staleQueryReply.revision = 11;
+    staleQueryReply.channels[Visual] = {.9f, 20, 20};
+    assert(!accept(clearedLocally, staleQueryReply, 4000));
+    Incoming freshQueryReply = staleQueryReply;
+    freshQueryReply.revision = 12;
+    assert(accept(clearedLocally, freshQueryReply, 4000));
+    assert(near(intensity(clearedLocally, Visual, 4000), .9f));
+
     clearReceived(received);
     assert(received.session == 0 && received.revision == 0 && !received.customTinnitus);
     std::puts("PASS: flash envelopes, caps, independent channels, client revision, clear and reconnect reset");
