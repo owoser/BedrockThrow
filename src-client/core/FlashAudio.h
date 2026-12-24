@@ -61,5 +61,6 @@ void clear();
 void setRingAllowed(bool allowed) noexcept;
 void update(Player& player, std::uint32_t session, float hearing, std::uint64_t remainingMs,
             bool trigger, std::string_view event, float gainCap);
+float environmentScale(audio::Cue cue) noexcept;
 bool nativeHooks() noexcept;
 } // namespace bt::flashaudio

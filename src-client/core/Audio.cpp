@@ -47,6 +47,7 @@ void play(Cue cue, Vec3 const& pos, float volume, float pitch, std::string_view 
     auto ci = ll::service::getClientInstance();
     auto* p = ci ? ci->getLocalPlayer() : nullptr;
     volume *= gain(settings, cue);
+    volume *= flashaudio::environmentScale(cue);
     if (!p || volume <= 0 || cue >= Cue::Count) return;
     if (!settings[Materials] && cue >= Cue::Stone && cue <= Cue::Soft) cue = Cue::Stone;
     auto source = pos;

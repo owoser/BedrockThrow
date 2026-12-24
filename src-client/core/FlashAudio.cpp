@@ -6,7 +6,6 @@
 #include "ll/api/service/TargetedBedrock.h"
 #include "mc/client/game/ClientInstance.h"
 #include "mc/client/sound/SoundEngine.h"
-#include "mc/deps/audio/PlaySoundOptions.h"
 #include "mc/deps/audio/ServerSoundHandle.h"
 #include "mc/deps/core/file/Path.h"
 #include "mc/deps/core/math/Vec3.h"
@@ -73,29 +72,6 @@ float factorFor(bool eligible) {
     return eligible && active.load(std::memory_order_acquire) ? environment.load(std::memory_order_acquire) : 1.f;
 }
 
-using PlayNamedMember = std::uint64_t (SoundEngine::*)(
-    std::string const&, Vec3 const&, float, float, std::optional<ServerSoundHandle>);
-using PlayOptionsMember = std::uint64_t (SoundEngine::*)(PlaySoundOptions);
-using PlayMemoryMember = std::uint64_t (SoundEngine::*)(
-    Core::Path const&, char const*, std::uint64_t, bool, float, float, float, float, bool, bool);
-
-LL_TYPE_INSTANCE_HOOK(PlayNamedHook, ll::memory::HookPriority::High, SoundEngine,
-                      static_cast<PlayNamedMember>(&SoundEngine::$play), std::uint64_t, std::string const& name,
-                      Vec3 const& pos, float volume, float pitch, std::optional<ServerSoundHandle> serverSoundHandle) {
-    float scale = hookDepth == 0 ? factorFor(eligibleSoundName(name)) : 1.f;
-    DepthScope scope;
-    return origin(name, pos, volume * scale, pitch, serverSoundHandle);
-}
-
-LL_TYPE_INSTANCE_HOOK(PlayOptionsHook, ll::memory::HookPriority::High, SoundEngine,
-                      static_cast<PlayOptionsMember>(&SoundEngine::$play), std::uint64_t, PlaySoundOptions options) {
-    if (hookDepth == 0) {
-        options.mVolume = static_cast<float>(options.mVolume) * factorFor(eligibleSoundName(options.mName.get()));
-    }
-    DepthScope scope;
-    return origin(options);
-}
-
 LL_TYPE_INSTANCE_HOOK(PlayFromMemoryHook, ll::memory::HookPriority::High, SoundEngine, &SoundEngine::playFromMemory,
                       std::uint64_t, Core::Path const& soundName, char const* data, std::uint64_t dataSize,
                       bool is3D, float minDistance, float maxDistance, float volume, float pitch,
@@ -109,16 +85,7 @@ LL_TYPE_INSTANCE_HOOK(PlayFromMemoryHook, ll::memory::HookPriority::High, SoundE
 
 bool installHooks() {
     if (hooksReady.load(std::memory_order_acquire)) return true;
-    if (PlayNamedHook::hook() != 0) return false;
-    if (PlayOptionsHook::hook() != 0) {
-        PlayNamedHook::unhook();
-        return false;
-    }
-    if (PlayFromMemoryHook::hook() != 0) {
-        PlayOptionsHook::unhook();
-        PlayNamedHook::unhook();
-        return false;
-    }
+    if (PlayFromMemoryHook::hook() != 0) return false;
     hooksReady.store(true, std::memory_order_release);
     return true;
 }
@@ -126,8 +93,6 @@ bool installHooks() {
 void uninstallHooks() {
     if (!hooksReady.exchange(false, std::memory_order_acq_rel)) return;
     PlayFromMemoryHook::unhook();
-    PlayOptionsHook::unhook();
-    PlayNamedHook::unhook();
 }
 } // namespace
 
@@ -216,6 +181,12 @@ void update(Player& player, std::uint32_t session, float hearing, std::uint64_t 
     ringEngine = engine;
     ringUntilMs = now + std::min<std::uint64_t>(remainingMs, 120'000u);
     retryAfterMs = 0;
+}
+
+
+float environmentScale(audio::Cue cue) noexcept {
+    if (!active.load(std::memory_order_acquire) || cue == audio::Cue::Ring || cue >= audio::Cue::Count) return 1.f;
+    return environment.load(std::memory_order_acquire);
 }
 
 bool nativeHooks() noexcept { return hooksReady.load(std::memory_order_acquire); }
