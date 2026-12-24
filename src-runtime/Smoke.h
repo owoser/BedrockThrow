@@ -21,6 +21,7 @@ struct VolumeRule {
     std::uint32_t volumeId = 0, revision = 0;
     Rules rules{};
     bool cover = true;
+    std::uint8_t tint = 0;
     std::uint16_t occlusionMilli = 1000;
     bool hideNames = true;
 };
@@ -30,6 +31,7 @@ struct SmokeInfluence {
     float thickness = 0.f;
     Rules rules{};
     bool aiCover = true;
+    std::uint8_t tint = 0;
     std::uint16_t occlusionMilli = 1000;
     bool hideNames = true;
 };

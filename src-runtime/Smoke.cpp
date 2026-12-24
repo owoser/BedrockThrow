@@ -632,6 +632,7 @@ std::vector<VolumeRule> volumeRules(int dim) {
         item.revision = volume.revision;
         item.rules = meta->second.item.rules;
         item.cover = meta->second.cover;
+        item.tint = volume.tint;
         item.occlusionMilli = volume.occlusionMilli;
         item.hideNames = volume.hideNames;
         out.push_back(std::move(item));
@@ -649,6 +650,7 @@ bool volumeRule(std::uint32_t volumeId, VolumeRule& out) {
     out.revision = volume->revision;
     out.rules = meta->second.item.rules;
     out.cover = meta->second.cover;
+    out.tint = volume->tint;
     out.occlusionMilli = volume->occlusionMilli;
     out.hideNames = volume->hideNames;
     return true;
@@ -674,6 +676,7 @@ SegmentInfluence segmentInfluence(int dim, Vec3 const& from, Vec3 const& to) {
         item.thickness = t;
         item.rules = meta->second.item.rules;
         item.aiCover = meta->second.cover;
+        item.tint = volume.tint;
         item.occlusionMilli = volume.occlusionMilli;
         item.hideNames = volume.hideNames;
         result.volumes.push_back(std::move(item));
