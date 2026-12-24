@@ -232,7 +232,7 @@ void filterNameTags(ViewRenderObject const& constObj) {
     auto& tags = renderObj.mNameTagState.get().mNameTags.get();
     if (tags.empty()) return;
     auto fallbackThreshold = std::clamp(nameThresholdPref.load(std::memory_order_relaxed), .25f, 8.f);
-    bool fallbackHide = hideNamesPref.load(std::memory_order_relaxed);
+
     std::lock_guard lock(guard);
     if (!replica.active() || targets.empty()) return;
     for (auto& tag : tags) {
@@ -247,17 +247,15 @@ void filterNameTags(ViewRenderObject const& constObj) {
             if (!located) continue;
             if (!text.empty() && !target.name.empty() && text.find(target.name) == std::string::npos) continue;
             bool blocked = false;
-            if (fallbackHide) {
-                for (auto const& volume : replica.volumes()) {
-                    if (!volume.active() || volume.dimension != activeDimension || !volume.hideNames) continue;
-                    float threshold = volume.occlusionMilli >= 250 && volume.occlusionMilli <= 8000
-                                          ? float(volume.occlusionMilli) * .001f
-                                          : fallbackThreshold;
-                    std::array<bt::smoke::Volume const*, 1> one{&volume};
-                    if (bt::smoke::occluded(one, camera, target.pos, threshold)) {
-                        blocked = true;
-                        break;
-                    }
+            for (auto const& volume : replica.volumes()) {
+                if (!volume.active() || volume.dimension != activeDimension || !volume.hideNames) continue;
+                float threshold = volume.occlusionMilli >= 250 && volume.occlusionMilli <= 8000
+                                      ? float(volume.occlusionMilli) * .001f
+                                      : fallbackThreshold;
+                std::array<bt::smoke::Volume const*, 1> one{&volume};
+                if (bt::smoke::occluded(one, camera, target.pos, threshold)) {
+                    blocked = true;
+                    break;
                 }
             }
             if (!blocked) continue;
@@ -414,6 +412,7 @@ Status status() {
     return result;
 }
 } // namespace bt::smokeview
+
 
 
 
