@@ -206,13 +206,18 @@ void sendRequest(OutgoingRequest const& request) {
     if (packet.header.valid()) packet.sendToServer();
 }
 
-void refreshTargets(Player& player, std::int32_t dimension) {
+bool ready(Level& level, Player const& player) noexcept {
+    return player.mInitialized && player.mAdded && !player.mRemoved &&
+           player.mLevel == static_cast<ILevel*>(&level);
+}
+
+void refreshTargets(Level& level, Player const& player, std::int32_t dimension) {
     std::vector<Target> found;
-    if (auto actors = player.getLevel().getRuntimeActorList(); !actors.empty()) {
+    if (auto actors = level.getRuntimeActorList(); !actors.empty()) {
         found.reserve(16);
         for (auto* actor : actors) {
-            if (!actor || actor == &player || !actor->isAlive() || !actor->isPlayer() ||
-                std::int32_t(actor->getDimensionId()) != dimension)
+            if (!actor || actor == &player || !actor->mInitialized || !actor->mAdded || actor->mRemoved ||
+                !actor->isAlive() || !actor->isPlayer() || std::int32_t(actor->getDimensionId()) != dimension)
                 continue;
             auto head = actor->getHeadPos();
             std::string name = actor->getNameTag();
@@ -323,15 +328,16 @@ void rules(bool hideNames, float nameplateThickness) {
     nameThresholdPref.store(std::clamp(nameplateThickness, .25f, 8.f), std::memory_order_relaxed);
 }
 
-void tick(Player& player, std::uint32_t session) {
+void tick(Level& level, Player& player, std::uint32_t session) {
     if (!enabledFlag.load(std::memory_order_relaxed)) return;
     if (!session) {
         clear();
         return;
     }
-    auto& level = player.getLevel();
-    if (!level.isClientSide()) return;
+    if (!level.isClientSide() || !ready(level, player)) return;
     std::int32_t dimension = std::int32_t(player.getDimensionId());
+    auto eye = player.getEyePos();
+    bt::smoke::Vec3f eyePos{eye.x, eye.y, eye.z};
     std::vector<Sample> samples;
     std::vector<OutgoingRequest> requests;
     bool active = false;
@@ -359,8 +365,6 @@ void tick(Player& player, std::uint32_t session) {
         if (fresh) queueResync(requests, session, dimension, 0, 0, bt::smoke::RequestAll, now);
         active = replica.active();
         if (active) {
-            auto eye = player.getEyePos();
-            bt::smoke::Vec3f at{eye.x, eye.y, eye.z};
             int quality = qualityPref.load(std::memory_order_relaxed);
             bool particlesOnly = particlesOnlyPref.load(std::memory_order_relaxed);
             SampleOptions options;
@@ -368,7 +372,7 @@ void tick(Player& player, std::uint32_t session) {
             options.tick = now;
             options.budget = budgetForQuality(quality, particlesOnly);
             options.viewDistance = quality == 0 ? 32.f : quality == 1 ? 42.f : 56.f;
-            samples = sample(replica.volumes(), dimension, at, options);
+            samples = sample(replica.volumes(), dimension, eyePos, options);
             lastSamples = samples.size();
         } else {
             targets.clear();
@@ -377,8 +381,6 @@ void tick(Player& player, std::uint32_t session) {
     }
     for (auto const& request : requests) sendRequest(request);
     if (!active) return;
-    auto eye = player.getEyePos();
-    bt::smoke::Vec3f eyePos{eye.x, eye.y, eye.z};
     auto& world = static_cast<ILevel&>(level);
     for (auto const& sample : samples) {
         auto delta = sample.at - eyePos;
@@ -387,7 +389,7 @@ void tick(Player& player, std::uint32_t session) {
         world.addParticleEffect(HashedString(effectName(sample.layer, tint)),
                                 Vec3{sample.at.x, sample.at.y, sample.at.z});
     }
-    if (hideNamesPref.load(std::memory_order_relaxed)) refreshTargets(player, dimension);
+    if (hideNamesPref.load(std::memory_order_relaxed)) refreshTargets(level, player, dimension);
     else {
         std::lock_guard lock(guard);
         targets.clear();

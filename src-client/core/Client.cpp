@@ -154,6 +154,12 @@ bool playable(IClientInstance& ci) {
     return !overlay::capturesInput() && inWorldInput(focused, ci.isInGameInputEnabled(), ci.getMouseGrabbed(),
                                                      ci.isShowingMenu(), ci.getTopScreenName());
 }
+bool worldPlayer(Player const& player) noexcept {
+    return player.mLevel && player.mInitialized && player.mAdded && !player.mRemoved;
+}
+bool boundPlayer(Player const& player, Level& level) noexcept {
+    return worldPlayer(player) && player.mLevel == static_cast<ILevel*>(&level);
+}
 struct PendingFlight {
     ActorUniqueID id;
     pack::Item item;
@@ -383,7 +389,7 @@ class Client {
     void animate(bool simulation, float alpha) {
         auto ci = ll::service::getClientInstance();
         auto* p = ci ? ci->getLocalPlayer() : nullptr;
-        if (!p) {
+        if (!p || !worldPlayer(*p)) {
             if (holding) interrupt();
             return;
         }
@@ -667,15 +673,18 @@ class Client {
         tick = bus.emplaceListener<ll::event::ClientLevelTickEvent>([this](auto& e) {
             lamps.clear();
             applyLocalPreferences();
-            animate(true, 0);
+            auto id = session.load(std::memory_order_relaxed);
+            if (!id) return;
+            auto& level = e.level();
+            if (!level.isClientSide()) return;
             auto ci = ll::service::getClientInstance();
-            if (auto* local = ci ? ci->getLocalPlayer() : nullptr) {
-                auto id = session.load();
-                smokeview::tick(*local, id);
-                flashview::tick(*local, id);
-                sampleFlights(e.level(), int(local->getDimensionId()));
-                if (id) fireview::tick(e.level(), id, preferences.load(), lamps);
-            }
+            auto* local = ci ? ci->getLocalPlayer() : nullptr;
+            if (!local || !boundPlayer(*local, level)) return;
+            animate(true, 0);
+            smokeview::tick(level, *local, id);
+            flashview::tick(*local, id);
+            sampleFlights(level, int(local->getDimensionId()));
+            fireview::tick(level, id, preferences.load(), lamps);
         });
         mouse =
             bus.emplaceListener<ll::event::MouseInputEvent>([this](ll::event::MouseInputEvent& e) { click(e); });

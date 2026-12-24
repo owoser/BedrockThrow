@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 
+class Level;
 class Player;
 
 namespace bt::smokeview {
@@ -26,7 +27,7 @@ struct Status {
 bool enable();
 void disable();
 void clear();
-void tick(Player& player, std::uint32_t session);
+void tick(Level& level, Player& player, std::uint32_t session);
 void prefs(int quality, bool particlesOnly);
 void rules(bool hideNames, float nameplateThickness);
 Status status();
