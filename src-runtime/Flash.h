@@ -1,0 +1,37 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#pragma once
+#include "config/Rules.h"
+#include "state/Action.h"
+#include "state/FlashRules.h"
+#include "mc/deps/core/math/Vec3.h"
+#include "mc/legacy/ActorUniqueID.h"
+#include <cstddef>
+#include <cstdint>
+
+class Level;
+class Dimension;
+
+namespace bt::effects {
+struct Payload;
+}
+
+namespace bt::flash {
+struct Status {
+    ActorUniqueID actor{};
+    int dimension = 0;
+    std::uint32_t revision = 0;
+    Sample sample{};
+};
+
+Options normalize(effects::Payload const&);
+bool trigger(Level&, Dimension&, Vec3 const& origin, ActorUniqueID owner, Rules const&, Options const&, Tick now);
+bool trigger(Level&, Dimension&, effects::Payload const&, Vec3 const& origin, ActorUniqueID model, Tick now,
+             int face = -1);
+void tick(Level&, Tick now);
+void clear();
+bool forget(ActorUniqueID);
+bool query(ActorUniqueID, Status&, Tick now);
+bool installMessages();
+void uninstallMessages();
+std::size_t size();
+} // namespace bt::flash
