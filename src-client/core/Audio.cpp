@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "Audio.h"
+#include "FlashAudio.h"
 #include "protocol/SoundEvent.h"
 #include "ll/api/mod/NativeMod.h"
 #include "ll/api/service/TargetedBedrock.h"
@@ -34,15 +35,19 @@ Mix current() {
     return mix;
 }
 void clear() {
-    std::lock_guard lock(guard);
-    queue.clear();
-    trace = false;
+    {
+        std::lock_guard lock(guard);
+        queue.clear();
+        trace = false;
+    }
+    flashaudio::clear();
 }
 void play(Cue cue, Vec3 const& pos, float volume, float pitch, std::string_view event) {
     auto settings = current();
     auto ci = ll::service::getClientInstance();
     auto* p = ci ? ci->getLocalPlayer() : nullptr;
     volume *= gain(settings, cue);
+    volume *= flashaudio::environmentScale(cue);
     if (!p || volume <= 0 || cue >= Cue::Count) return;
     if (!settings[Materials] && cue >= Cue::Stone && cue <= Cue::Soft) cue = Cue::Stone;
     auto source = pos;

@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#include "FlashAudio.h"
+#include "FlashView.h"
+#include "state/Flash.h"
+#include <cassert>
+#include <cmath>
+#include <cstdio>
+#include <limits>
+
+static bool near(float a, float b, float eps = .0015f) { return std::abs(a - b) <= eps; }
+
+int main() {
+    using namespace bt;
+    using namespace bt::flashaudio;
+    using namespace bt::flashview;
+
+    assert(near(environmentGain(0.f), 1.f));
+    assert(near(environmentGain(.36f), std::pow(.5f, 1.3f)));
+    assert(environmentGain(.72f) == 0.f && environmentGain(1.f) == 0.f);
+    assert(environmentGain(-1.f) == 1.f && environmentGain(std::numeric_limits<float>::quiet_NaN()) == 1.f);
+
+    assert(near(ringLevel(1.f), defaultRingCap));
+    assert(near(ringLevel(.4f), .34f));
+    assert(near(ringLevel(.2f), .17f));
+    assert(near(ringLevel(.4f, .2f), .2f));
+    auto mix = audio::defaults;
+    assert(near(ringGain(.4f, mix), .34f));
+    mix[audio::Master] = 50;
+    assert(near(ringGain(.4f, mix), .17f));
+    assert(ringGain(.4f, audio::defaults, defaultRingCap, false) == 0.f);
+
+    auto white = frame(.5f, false);
+    assert(near(white.fillAlpha, .5f) && near(white.vignetteAlpha, .275f) && !white.dark);
+    auto dark = frame(.5f, true);
+    assert(near(dark.fillAlpha, .47f) && near(dark.vignetteAlpha, .21f) && dark.dark);
+    assert(frame(-1.f, false).fillAlpha == 0.f);
+    assert(frame(std::numeric_limits<float>::quiet_NaN(), true).fillAlpha == 0.f);
+
+    auto calm = shakePulse(.5f, false);
+    assert(calm && near(calm.amplitude, .11f) && calm.durationMs == 450);
+    auto strongest = shakePulse(1.f, false);
+    assert(strongest && near(strongest.amplitude, .22f) && strongest.durationMs == 650);
+    assert(!shakePulse(1.f, true) && !shakePulse(0.f, false) && !shakePulse(-1.f, false));
+
+    assert(newEpisode(0.f, 0, .12f, 400));
+    assert(!newEpisode(.5f, 300, .5f, 300));
+    assert(!newEpisode(.6f, 300, .5f, 500));
+    assert(newEpisode(.5f, 300, .53f, 100));
+    assert(newEpisode(.5f, 300, .5f, 401));
+    assert(!newEpisode(.5f, 300, 0.f, 0));
+
+    using namespace bt::flash;
+    Received received;
+    Incoming first;
+    first.session = 5;
+    first.revision = 1;
+    first.dimension = 0;
+    first.tinnitusGain = .38f;
+    first.channels[Visual] = {.7f, 100, 200};
+    first.channels[Hearing] = {.6f, 50, 150};
+    first.channels[Concuss] = {.4f, 20, 80};
+    assert(accept(received, first, 1000));
+    auto atArrival = sample(received.state, 1000);
+    assert(near(atArrival.channels[Hearing].intensity, .6f));
+    assert(remainingMs(atArrival.channels[Hearing]) == 200);
+    assert(newEpisode(0.f, 0, atArrival.channels[Hearing].intensity, remainingMs(atArrival.channels[Hearing])));
+    auto midRecover = sample(received.state, 1100);
+    assert(midRecover.channels[Hearing].intensity > 0.f && midRecover.channels[Hearing].intensity < .6f);
+    assert(sample(received.state, 1200).channels[Hearing].intensity == 0.f);
+    assert(remainingMs(sample(received.state, 1200).channels[Hearing]) == 0);
+
+    Incoming duplicate = first;
+    assert(!accept(received, duplicate, 1050));
+    Incoming clear;
+    clear.session = 5;
+    clear.revision = 2;
+    clear.dimension = 0;
+    clear.clear = true;
+    assert(accept(received, clear, 1210));
+    assert(sample(received.state, 1210).channels[Visual].intensity == 0.f);
+
+    Incoming reconnect;
+    reconnect.session = 6;
+    reconnect.revision = 1;
+    reconnect.dimension = 1;
+    reconnect.channels[Visual] = {.12f, 100, 100};
+    assert(accept(received, reconnect, 1300));
+    assert(near(sample(received.state, 1300).channels[Visual].intensity, .12f));
+    assert(received.dimension == 1);
+
+    std::puts("PASS: flash event audio scaling, UI frame, shake gate, episode merge and received lifecycle");
+    return 0;
+}
