@@ -40,6 +40,36 @@ std::vector<smoke::Volume const*> pointers(std::vector<smoke::Volume> const& val
     for (auto const& v : values) out.push_back(&v);
     return out;
 }
+smoke::Volume plume() {
+    smoke::Volume v;
+    v.id = 12;
+    v.session = 7;
+    v.revision = 1;
+    v.dimension = 0;
+    v.source = {.25f, .25f, .25f};
+    v.age = 40;
+    v.config.cellSize = .5f;
+    v.config.radius = 4.f;
+    v.config.height = 5.f;
+    v.config.maxCells = 4096;
+    v.config.durationTicks = 400;
+    v.config.spreadTicks = 80;
+    v.config.fadeTicks = 60;
+    for (int y = 0; y <= 9; ++y)
+        for (int x = -8; x <= 8; ++x)
+            for (int z = -8; z <= 8; ++z) {
+                float dx = (x + .5f) * .5f - .25f;
+                float dz = (z + .5f) * .5f - .25f;
+                float r = 4.f * (.48f + .52f * (y / 9.f));
+                if (dx * dx + dz * dz > r * r) continue;
+                smoke::Cell c{};
+                c.voxel = {x, y, z};
+                c.density = 255;
+                v.cells.push_back(c);
+            }
+    smoke::rebuildIndex(v);
+    return v;
+}
 } // namespace
 
 int main() {
@@ -97,6 +127,83 @@ int main() {
     for (auto const& s : low) assert(s.layer == smokeview::Layer::Surface);
     assert(smokeview::budgetForQuality(0, false) == 64 && smokeview::budgetForQuality(1, false) == 112 &&
            smokeview::budgetForQuality(2, false) == 144 && smokeview::budgetForQuality(2, true) == 64);
+
+    // A tall upward plume must cover its full height with dense base puffs,
+    // staggered crown clusters and interior parallax. The top is a thickness
+    // band, not a single flat face plane.
+    auto tall = plume();
+    std::vector<smoke::Volume> tallList{tall};
+    auto tallSolid = smokeview::sample(tallList, 0, {4.5f, 2.f, 4.5f}, {2, 1, 144, 56.f});
+    assert(tallSolid.size() == 144);
+    int baseCount = 0, topCount = 0, tallSurface = 0, tallEdge = 0, tallInterior = 0;
+    float minY = 1e6f, maxY = -1e6f, topMinY = 1e6f, topMaxY = -1e6f;
+    std::array<bool, 128> yBins{};
+    std::array<int, 12> crownBins{};
+    for (auto const& s : tallSolid) {
+        assert(smoke::densityAt(tall, s.at) >= 24);
+        minY = std::min(minY, s.at.y);
+        maxY = std::max(maxY, s.at.y);
+        if (s.at.y < 1.5f) ++baseCount;
+        if (s.at.y >= 4.5f) {
+            ++topCount;
+            topMinY = std::min(topMinY, s.at.y);
+            topMaxY = std::max(topMaxY, s.at.y);
+        }
+        int bin = std::clamp(int(s.at.y * 16.f), 0, 127);
+        yBins[size_t(bin)] = true;
+        if (s.layer == smokeview::Layer::Surface) ++tallSurface;
+        if (s.layer == smokeview::Layer::Edge) {
+            ++tallEdge;
+            float a = std::atan2(s.at.z - .25f, s.at.x - .25f);
+            auto bin = int((a + 3.14159265359f) / 6.28318530718f * 12.f) % 12;
+            ++crownBins[size_t((bin + 12) % 12)];
+        }
+        if (s.layer == smokeview::Layer::Interior) ++tallInterior;
+    }
+    int nonEmptyBins = 0;
+    for (bool present : yBins) nonEmptyBins += present;
+    assert(maxY - minY > 3.5f && baseCount > 20 && topCount > 20 && nonEmptyBins >= 12);
+    assert(tallSurface >= 60 && tallEdge >= 30 && tallInterior >= 16);
+    assert(topMaxY - topMinY > .12f);
+    int crownPeak = 0, crownFloor = 1 << 30, emptySectors = 0;
+    for (int n : crownBins) {
+        crownPeak = std::max(crownPeak, n);
+        if (n == 0) ++emptySectors;
+        else crownFloor = std::min(crownFloor, n);
+    }
+    assert(emptySectors > 0 || crownPeak >= crownFloor * 2);
+
+    auto tallLow = smokeview::sample(tallList, 0, {4.5f, 2.f, 4.5f}, {0, 1, 64, 32.f});
+    assert(tallLow.size() == 64);
+    int lowBase = 0, lowTop = 0;
+    float lowMinY = 1e6f, lowMaxY = -1e6f;
+    for (auto const& s : tallLow) {
+        assert(s.layer == smokeview::Layer::Surface);
+        lowMinY = std::min(lowMinY, s.at.y);
+        lowMaxY = std::max(lowMaxY, s.at.y);
+        if (s.at.y < 1.5f) ++lowBase;
+        if (s.at.y >= 4.5f) ++lowTop;
+    }
+    assert(lowMaxY - lowMinY > 3.0f && lowBase > 10 && lowTop > 4);
+
+    // Anchors move within their occupied voxel over time. This breaks static
+    // stamped sheets while keeping every sample inside the authoritative cell.
+    auto single = cloud(21, 0);
+    single.source = {.25f, .25f, .25f};
+    std::vector<smoke::Volume> singleList{single};
+    auto beforeSamples = smokeview::sample(singleList, 0, {3.f, 2.f, 3.f}, {2, 1, 64, 16.f});
+    auto afterSamples = smokeview::sample(singleList, 0, {3.f, 2.f, 3.f}, {2, 7, 64, 16.f});
+    assert(!beforeSamples.empty() && beforeSamples.size() == afterSamples.size());
+    bool moved = false;
+    for (size_t i = 0; i < beforeSamples.size(); ++i) {
+        assert(smoke::densityAt(single, beforeSamples[i].at) >= 24);
+        assert(smoke::densityAt(single, afterSamples[i].at) >= 24);
+        auto delta = beforeSamples[i].at - afterSamples[i].at;
+        float distance = std::sqrt(smoke::dot(delta, delta));
+        assert(distance <= .5f);
+        moved |= distance > .01f;
+    }
+    assert(moved);
 
     // A cloud in another dimension or beyond the view distance contributes
     // no samples. An expired volume likewise has no visual instances.

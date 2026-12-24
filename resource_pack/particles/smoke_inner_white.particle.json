@@ -5,7 +5,7 @@
       "identifier": "bedrock_throw:smoke_inner_white",
       "basic_render_parameters": {
         "material": "particles_blend",
-        "texture": "textures/particle/bt_smoke_volume"
+        "texture": "textures/particle/bt_smoke_wisp"
       }
     },
     "components": {
@@ -16,7 +16,7 @@
         "active_time": 0.05
       },
       "minecraft:particle_lifetime_expression": {
-        "max_lifetime": 0.78
+        "max_lifetime": 0.68
       },
       "minecraft:emitter_shape_point": {
         "offset": [
@@ -26,22 +26,27 @@
         ],
         "direction": [
           0,
-          0.1,
+          1,
           0
         ]
       },
-      "minecraft:particle_initial_speed": 0.035,
+      "minecraft:particle_initial_speed": 0.06,
       "minecraft:particle_motion_dynamic": {
         "linear_acceleration": [
           0,
-          0.045,
+          0.12,
           0
-        ]
+        ],
+        "linear_drag_coefficient": 0.3
+      },
+      "minecraft:particle_initial_spin": {
+        "rotation": "math.random(-16, 16)",
+        "rotation_rate": "math.random(-5, 5)"
       },
       "minecraft:particle_appearance_billboard": {
         "size": [
-          "0.72 + 0.4 * (variable.particle_age / variable.particle_lifetime)",
-          "0.72 + 0.4 * (variable.particle_age / variable.particle_lifetime)"
+          "0.5 + 0.3 * (variable.particle_age / variable.particle_lifetime)",
+          "0.5 + 0.3 * (variable.particle_age / variable.particle_lifetime)"
         ],
         "facing_camera_mode": "lookat_xyz",
         "uv": {
@@ -62,7 +67,7 @@
           0.84,
           0.87,
           0.86,
-          "0.24 * (math.min(1, variable.particle_age * 9) * math.min(1, (1 - variable.particle_age / variable.particle_lifetime) * 1.9))"
+          "0.23 * (math.min(1, variable.particle_age * 6) * math.min(1, (1 - variable.particle_age / variable.particle_lifetime) * 2.2))"
         ]
       }
     }
