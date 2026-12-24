@@ -1,15 +1,9 @@
 // SPDX-License-Identifier: MIT
 #pragma once
-#include <stdint.h>
-#if defined(_WIN32)
-#define BT_CALL __cdecl
-#else
-#define BT_CALL
-#endif
+#include "bedrock_throw_common.h"
 #ifdef __cplusplus
 extern "C" {
 #endif
-enum { BT_OK = 0, BT_INVALID = 1, BT_DUPLICATE = 2, BT_NOT_FOUND = 3, BT_CAPACITY = 4, BT_UNAVAILABLE = 5 };
 /* All calls on the client game thread. Strings are UTF-8, copied on registration.
  * icon_key is an optional item_texture.json key. NULL selects the active item icon.
  * Output paths exclude file extension. No engine objects cross this boundary. */
