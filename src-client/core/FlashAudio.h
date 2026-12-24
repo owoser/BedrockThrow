@@ -2,8 +2,10 @@
 #pragma once
 #include "state/Audio.h"
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdint>
+#include <string>
 #include <string_view>
 
 class Player;
@@ -37,11 +39,27 @@ inline float ringGain(float hearing, audio::Mix const& mix, float cap = defaultR
     return ringLevel(hearing, cap) * audio::gain(mix, audio::Cue::Ring);
 }
 
+inline std::string lowerAscii(std::string_view text) {
+    std::string out(text);
+    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return out;
+}
+
+inline bool eligibleSoundName(std::string_view name) {
+    auto lower = lowerAscii(name);
+    if (lower.empty()) return true;
+    for (std::string_view blocked : {"music", "record", "ui.", ".ui", "/ui/", "voice", "chat", "tts", "text_to_speech",
+                                     "menu", "notification", "bedrock_throw.ring", "tinnitus"}) {
+        if (lower.find(blocked) != std::string::npos) return false;
+    }
+    return lower != "random.click" && lower != "ui.click";
+}
+
 bool enable();
 void disable();
 void clear();
 void setRingAllowed(bool allowed) noexcept;
 void update(Player& player, std::uint32_t session, float hearing, std::uint64_t remainingMs,
             bool trigger, std::string_view event, float gainCap);
-float environmentScale(audio::Cue cue) noexcept;
+bool nativeHooks() noexcept;
 } // namespace bt::flashaudio
