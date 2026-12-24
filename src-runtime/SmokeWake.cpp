@@ -29,6 +29,9 @@ constexpr float MaxSweepSquared = MaxSweepDistance * MaxSweepDistance;
 constexpr float MaxSmokeWalkRadius = 2.0f;
 constexpr float MinMoveSquared = 1.0e-6f;
 constexpr float BoundsEpsilon = 1.0e-4f;
+// The production global live-effect limit is at most 192. At 32 bounds per
+// tick, the worst production revisit interval is ceil(192 / 32) = 6 ticks, so
+// 20 ticks retains prior positions across more than three complete rotations.
 constexpr std::uint64_t MaxTrackedGapTicks = 20;
 constexpr std::size_t MaxBoundsPerTick = 32;
 constexpr std::size_t MaxActorsPerTick = 1024;
@@ -47,6 +50,8 @@ struct Candidate {
 
 std::mutex stateMutex;
 std::unordered_map<std::uint64_t, TrackedActor> tracked;
+// Diagnostic last-batch size for rotation probes; scheduling itself uses the
+// per-actor last-visit order below so changing candidate lists cannot starve.
 std::size_t actorCursor = 0;
 std::size_t boundCursor = 0;
 std::uint64_t lastTick = 0;
@@ -164,13 +169,11 @@ void tick(Level& level, std::uint64_t now) {
     });
 
     std::unordered_map<std::uint64_t, TrackedActor> previous;
-    std::size_t cursor = 0;
     std::size_t boundsStart = 0;
     {
         std::lock_guard lock(stateMutex);
         previous = std::move(tracked);
         tracked.clear();
-        cursor = actorCursor;
         boundsStart = boundCursor % allBounds.size();
     }
 
@@ -217,13 +220,32 @@ void tick(Level& level, std::uint64_t now) {
         return;
     }
 
-    std::size_t const selectedCount = std::min<std::size_t>(candidates.size(), MaxActorsPerTick);
-    std::size_t const start = cursor % candidates.size();
+    struct RankedCandidate {
+        std::size_t index = 0;
+        std::uint64_t visited = 0;
+        std::uint64_t id = 0;
+    };
+    std::vector<RankedCandidate> ranked;
+    ranked.reserve(candidates.size());
+    for (std::size_t i = 0; i < candidates.size(); ++i) {
+        auto old = previous.find(candidates[i].id);
+        ranked.push_back(RankedCandidate{
+            i, old == previous.end() ? 0 : old->second.tick, candidates[i].id});
+    }
+    auto oldestFirst = [](RankedCandidate const& a, RankedCandidate const& b) {
+        if (a.visited != b.visited) return a.visited < b.visited;
+        return a.id < b.id;
+    };
+    std::size_t const selectedCount = std::min<std::size_t>(ranked.size(), MaxActorsPerTick);
+    if (selectedCount < ranked.size())
+        std::partial_sort(ranked.begin(), ranked.begin() + selectedCount, ranked.end(), oldestFirst);
+    else
+        std::sort(ranked.begin(), ranked.end(), oldestFirst);
     std::vector<std::size_t> order;
     order.reserve(selectedCount);
     std::vector<unsigned char> selected(candidates.size(), 0);
     for (std::size_t i = 0; i < selectedCount; ++i) {
-        std::size_t const index = (start + i) % candidates.size();
+        std::size_t const index = ranked[i].index;
         selected[index] = 1;
         order.push_back(index);
     }
@@ -288,11 +310,10 @@ void tick(Level& level, std::uint64_t now) {
         if (state.tick < now && now - state.tick <= MaxTrackedGapTicks) next.try_emplace(id, state);
     }
 
-    std::size_t const nextCursor = (start + selectedCount) % candidates.size();
     {
         std::lock_guard lock(stateMutex);
         tracked = std::move(next);
-        actorCursor = nextCursor;
+        actorCursor = selectedCount;
         boundCursor = nextBoundCursor;
     }
 }

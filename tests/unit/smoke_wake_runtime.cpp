@@ -420,23 +420,30 @@ void testActorBatchRotationAndDuplicateTick() {
 
     tick(world.level, 80); // first batch is entirely stationary
     assert(test_state::calls.empty());
-    tick(world.level, 81); // cursor wraps to the last actor as its baseline
+    tick(world.level, 81); // least-recently-visited mover establishes its baseline
     assert(test_state::calls.empty());
     setCenter(mover, {5.5f, 1.f, 1.f});
-    tick(world.level, 82);
+    std::uint64_t selectedTick = 82;
+    for (; selectedTick < 86 && test_state::calls.empty(); ++selectedTick) tick(world.level, selectedTick);
     assert(test_state::calls.size() == 1);
     assert(near(test_state::calls.back().previous.x, 5.f));
     assert(near(test_state::calls.back().current.x, 5.5f));
 
+    std::uint64_t const duplicateTick = selectedTick - 1;
     size_t const callsBefore = test_state::calls.size();
-    int const queriesBefore = world.dimension(0).region.queryCalls;
     setCenter(mover, {6.f, 1.f, 1.f});
     setDelta(mover, {.5f, 0.f, 0.f});
-    tick(world.level, 83);
+    std::uint64_t lastTick = duplicateTick;
+    for (std::uint64_t now = duplicateTick + 1; now < duplicateTick + 8; ++now) {
+        tick(world.level, now);
+        lastTick = now;
+        if (test_state::calls.size() == callsBefore + 1) break;
+    }
     assert(test_state::calls.size() == callsBefore + 1);
-    tick(world.level, 83);
-    assert(test_state::calls.size() == callsBefore + 1); // duplicate tick avoids a second sweep/query
-    assert(world.dimension(0).region.queryCalls == queriesBefore + 1);
+    int const queriesAfter = world.dimension(0).region.queryCalls;
+    tick(world.level, lastTick); // exact same tick must not query or disturb again
+    assert(test_state::calls.size() == callsBefore + 1);
+    assert(world.dimension(0).region.queryCalls == queriesAfter);
 }
 
 void testBoundsRotateAcrossDimensions() {
@@ -480,6 +487,63 @@ void testBoundsRotateAcrossDimensions() {
     }
 }
 
+void testActorFairnessAcrossRotatingBounds() {
+    resetAll();
+    test_state::active = true;
+    World world;
+    constexpr int boundCount = 65;
+    for (int dim = 0; dim < boundCount; ++dim)
+        test_state::bounds.push_back(bound(dim, {0.f, 0.f, 0.f}, {5.f, 5.f, 5.f}, .75f));
+    for (int i = 0; i < 1500; ++i)
+        world.addActor(30000 + i, 0, true, false, {1.f, 1.f, 1.f}, {.3f, .9f, .3f});
+    world.addActor(40000, 32, true, false, {1.f, 1.f, 1.f}, {.3f, .9f, .3f});
+
+    for (int t = 0; t < 80; ++t) tick(world.level, 500 + static_cast<std::uint64_t>(t));
+    assert(test_state::calls.empty());
+
+    std::size_t selected = 0;
+    for (int i = 0; i < 1500; ++i)
+        if (tracked.contains(static_cast<std::uint64_t>(30000 + i))) ++selected;
+    assert(selected == 1500); // changing 32-bound batches cannot starve the dense cloud's tail actors
+    assert(tracked.contains(40000));
+    assert(tracked.size() == 1501);
+}
+
+void testProductionMaxBoundsRetainSweep() {
+    resetAll();
+    test_state::active = true;
+    World world;
+    std::vector<Actor*> actors;
+    actors.reserve(192); // global live-effect limit: at most 192 active volumes
+    for (int dim = 0; dim < 192; ++dim) {
+        test_state::bounds.push_back(bound(dim, {0.f, 0.f, 0.f}, {5.f, 5.f, 5.f}, .75f));
+        actors.push_back(&world.addActor(50000 + dim, dim, true, false, {1.f, 1.f, 1.f}, {.3f, .9f, .3f}));
+    }
+
+    tick(world.level, 0); // first batch: dimensions 0..31
+    for (std::uint64_t t = 1; t <= 6; ++t) {
+        setCenter(*actors[0], {1.f + .15f * float(t), 1.f, 1.f});
+        setCenter(*actors[31], {1.f + .2f * float(t), 1.f, 1.f});
+        tick(world.level, t);
+    }
+
+    assert(test_state::calls.size() == 2); // both dims return after a 6-tick production gap
+    bool sawFirst = false, sawTail = false;
+    for (auto const& call : test_state::calls) {
+        if (call.dimension == 0) {
+            sawFirst = true;
+            assert(near(call.previous.x, 1.f));
+            assert(near(call.current.x, 1.9f));
+        } else if (call.dimension == 31) {
+            sawTail = true;
+            assert(near(call.previous.x, 1.f));
+            assert(near(call.current.x, 2.2f));
+        }
+    }
+    assert(sawFirst && sawTail);
+    assert(tracked.size() == 192);
+}
+
 } // namespace bt::smoke::wake
 
 int main() {
@@ -491,6 +555,8 @@ int main() {
     bt::smoke::wake::testRadiusAndLongSweepFiltering();
     bt::smoke::wake::testActorBatchRotationAndDuplicateTick();
     bt::smoke::wake::testBoundsRotateAcrossDimensions();
-    std::puts("PASS: SmokeWake no-smoke early exit, real-box sweep, stationary dedup, movement, death, teleport, dimension, radius, query, actor/bounds rotation, duplicate tick, budget and clear");
+    bt::smoke::wake::testActorFairnessAcrossRotatingBounds();
+    bt::smoke::wake::testProductionMaxBoundsRetainSweep();
+    std::puts("PASS: SmokeWake no-smoke early exit, real-box sweep, stationary dedup, movement, death, teleport, dimension, radius, query, actor/bounds rotation, production bounds, duplicate tick, budget and clear");
     return 0;
 }
