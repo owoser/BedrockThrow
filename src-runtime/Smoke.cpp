@@ -100,8 +100,7 @@ struct State {
     std::deque<PendingRequest> pendingRequests;
     ll::event::ListenerPtr blockListener;
     std::uint64_t clock = 0;
-    std::uint64_t wakeBudgetTick = ~std::uint64_t{0};
-    std::size_t wakeBudgetUsed = 0;
+    WakeBudget wakeBudget;
     RuntimeStats stats;
     std::atomic_bool anyActiveFlag{false};
 };
@@ -488,11 +487,7 @@ void disturb(int dim, Vec3 const& previousCenter, Vec3 const& currentCenter, Vec
     auto& s = state();
     if (!s.anyActiveFlag.load(std::memory_order_acquire)) return;
     std::lock_guard lock(s.guard);
-    std::uint64_t const tick = s.clock;
-    if (s.wakeBudgetTick != tick) {
-        s.wakeBudgetTick = tick;
-        s.wakeBudgetUsed = 0;
-    }
+    s.wakeBudget.begin(s.clock);
     Vec3f const previous = toVec(previousCenter);
     Vec3f const current = toVec(currentCenter);
     Vec3f const half = toVec(halfSize);
@@ -527,19 +522,19 @@ void disturb(int dim, Vec3 const& previousCenter, Vec3 const& currentCenter, Vec
             minZ > static_cast<float>(box.max.z + 1) * cell)
             continue;
         touched = true;
-        if (s.wakeBudgetUsed >= WakePatchBudgetTotal) {
+        std::size_t const budget = s.wakeBudget.available(volume.id);
+        if (!budget) {
             hitBudget = true;
-            break;
+            if (s.wakeBudget.totalUsed() >= WakePatchBudgetTotal) break;
+            continue;
         }
-        std::size_t const budget =
-            std::min(WakePatchBudgetPerVolume, WakePatchBudgetTotal - s.wakeBudgetUsed);
         auto result = s.world.disturbVolume(volume.id, previous, current, half, radius,
                                             strength, hold, refill, budget);
         s.stats.wakeCells += result.changed;
         s.stats.wakeMaxDrop = std::max<std::uint64_t>(s.stats.wakeMaxDrop, result.maxReduction);
-        s.wakeBudgetUsed += result.changed;
-        if (result.budgetExhausted) hitBudget = true;
-        if (s.wakeBudgetUsed >= WakePatchBudgetTotal) {
+        s.wakeBudget.consume(volume.id, result.changed);
+        if (result.budgetExhausted || s.wakeBudget.available(volume.id) == 0) hitBudget = true;
+        if (s.wakeBudget.totalUsed() >= WakePatchBudgetTotal) {
             hitBudget = true;
             break;
         }
@@ -879,8 +874,7 @@ void clear() {
         state().resync.clear();
         state().pendingRequests.clear();
         state().clock = 0;
-        state().wakeBudgetTick = ~std::uint64_t{0};
-        state().wakeBudgetUsed = 0;
+        state().wakeBudget.reset();
         state().stats = {};
         state().anyActiveFlag.store(false, std::memory_order_release);
     }

@@ -180,6 +180,42 @@ struct SweepResult {
     bool budgetExhausted = false;
 };
 
+class WakeBudget {
+    std::uint64_t tick_ = ~std::uint64_t{0};
+    std::size_t totalUsed_ = 0;
+    std::unordered_map<std::uint32_t, std::size_t> volumeUsed_;
+
+  public:
+    void begin(std::uint64_t tick) {
+        if (tick_ == tick) return;
+        tick_ = tick;
+        totalUsed_ = 0;
+        volumeUsed_.clear();
+    }
+    void reset() {
+        tick_ = ~std::uint64_t{0};
+        totalUsed_ = 0;
+        volumeUsed_.clear();
+    }
+    std::size_t available(std::uint32_t volumeId) const {
+        if (totalUsed_ >= WakePatchBudgetTotal) return 0;
+        auto it = volumeUsed_.find(volumeId);
+        std::size_t const used = it == volumeUsed_.end() ? 0 : it->second;
+        if (used >= WakePatchBudgetPerVolume) return 0;
+        return std::min(WakePatchBudgetPerVolume - used, WakePatchBudgetTotal - totalUsed_);
+    }
+    void consume(std::uint32_t volumeId, std::size_t changed) {
+        if (!changed) return;
+        volumeUsed_[volumeId] += changed;
+        totalUsed_ += changed;
+    }
+    std::size_t totalUsed() const noexcept { return totalUsed_; }
+    std::size_t volumeUsed(std::uint32_t volumeId) const {
+        auto it = volumeUsed_.find(volumeId);
+        return it == volumeUsed_.end() ? 0 : it->second;
+    }
+};
+
 struct Change {
     std::int32_t dimension = 0;
     std::uint32_t volumeId = 0, revision = 0;

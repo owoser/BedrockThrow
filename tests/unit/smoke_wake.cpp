@@ -184,24 +184,6 @@ static void testSweepGeometryAndBudget() {
     std::size_t const delta24Bytes = 56u + walked.front().patches.size() * 20u;
     assert(delta24Bytes == 536u);
 
-    // Several actors in one tick can fill the delta to 64, but never exceed it.
-    auto lane = [&](float z, float y) {
-        return world.disturbVolume(id, {-2.f, y, z}, {2.f, y, z}, half, .75f, 35.f, 0, 10,
-                                   WakePatchBudgetPerVolume);
-    };
-    [[maybe_unused]] auto secondLane = lane(2.25f, 1.25f);
-    [[maybe_unused]] auto thirdLane = lane(-2.25f, 1.25f);
-    auto blockedByUnion = lane(0.25f, 2.75f);
-    auto combined = world.takeChanges();
-    assert(combined.size() == 1);
-    assert(combined.front().patches.size() <= DeltaPatchCells);
-    assert(!combined.front().patches.empty());
-    if (combined.front().patches.size() == DeltaPatchCells)
-        assert(blockedByUnion.changed <= WakePatchBudgetPerVolume);
-    std::size_t const delta64Bytes = 56u + combined.front().patches.size() * 20u;
-    assert(combined.front().patches.size() == DeltaPatchCells);
-    assert(delta64Bytes == 1336u);
-
     // Simulated short walk stays incremental on every tick.
     for (int tick = 0; tick < 6; ++tick) {
         float const x = 2.5f + .25f * float(tick);
@@ -246,17 +228,95 @@ static void testSweepGeometryAndBudget() {
 
     constexpr std::size_t fullChunks = (DefaultMaxCells + SnapshotChunkCells - 1) / SnapshotChunkCells;
     constexpr std::size_t fullSnapshotBytes = fullChunks * 72u + DefaultMaxCells * 20u;
+    constexpr std::size_t delta64Bytes = 56u + DeltaPatchCells * 20u;
     static_assert(fullChunks == 21);
     static_assert(fullSnapshotBytes == 83432);
+    static_assert(delta64Bytes == 1336);
     std::printf("wake budget: per_volume=%zu total=%zu delta24=%zuB delta64=%zuB snapshot=%zuB "
                 "per_view_24=%zuB/s max_delta=%zuB/s\n",
                 WakePatchBudgetPerVolume, WakePatchBudgetTotal, delta24Bytes, delta64Bytes, fullSnapshotBytes,
                 delta24Bytes * 20u, delta64Bytes * 20u);
 }
 
+static void testMultiEntityPerVolumeBudget() {
+    Config cfg;
+    cfg.cellSize = .5f;
+    cfg.radius = 6.f;
+    cfg.height = 5.f;
+    cfg.maxCells = 4096;
+    cfg.maxVolumes = 8;
+    cfg.spreadTicks = 20;
+    cfg.fadeTicks = 60;
+    cfg.durationTicks = 1200;
+    std::uint32_t id = 0;
+    auto world = denseCloud(cfg, {.25f, 1.25f, .25f}, id);
+    Vec3f const half{.2f, .4f, .2f};
+    float const lanes[] = {-2.f, 0.f, 2.f};
+    WakeBudget budget;
+    budget.begin(100);
+    std::size_t total = 0;
+    std::size_t perActor[3]{};
+    int movingActors = 0;
+    for (int i = 0; i < 3; ++i) {
+        std::size_t const available = budget.available(id);
+        if (!available) continue;
+        Vec3f const from{.05f, 1.25f, lanes[i]};
+        Vec3f const to{.15f, 1.25f, lanes[i]};
+        auto result = world.disturbVolume(id, from, to, half, .25f, 35.f, 0, 10, available);
+        budget.consume(id, result.changed);
+        perActor[i] = result.changed;
+        total += result.changed;
+        if (result.changed) ++movingActors;
+    }
+    assert(movingActors >= 2);
+    assert(total == WakePatchBudgetPerVolume);
+    assert(budget.volumeUsed(id) == total);
+    assert(budget.totalUsed() == total);
+    assert(budget.available(id) == 0);
+
+    auto combined = world.takeChanges();
+    assert(combined.size() == 1);
+    assert(combined.front().patches.size() == total);
+    assert(combined.front().patches.size() <= WakePatchBudgetPerVolume);
+    for (auto const& patch : combined.front().patches) {
+        float const z = cellCenter(patch.voxel, cfg.cellSize).z;
+        bool inLane = false;
+        for (float lane : lanes)
+            if (std::abs(z - lane) <= .55f) inLane = true;
+        assert(inLane);
+    }
+
+    // A fourth non-overlapping sweep in the same tick gets no allowance for this volume.
+    assert(budget.available(id) == 0);
+    Vec3f const extraFrom{.05f, 1.25f, -4.f};
+    Vec3f const extraTo{.15f, 1.25f, -4.f};
+
+    // The next tick restores a fresh per-volume allowance.
+    budget.begin(101);
+    assert(budget.available(id) == WakePatchBudgetPerVolume);
+    auto nextTick = world.disturbVolume(id, extraFrom, extraTo, half, .25f, 35.f, 0, 10,
+                                        budget.available(id));
+    budget.consume(id, nextTick.changed);
+    assert(nextTick.changed > 0);
+    assert(budget.volumeUsed(id) <= WakePatchBudgetPerVolume);
+
+    // The global ceiling remains 64 when several distinct volumes share one tick.
+    budget.begin(102);
+    budget.consume(1, 24);
+    budget.consume(2, 24);
+    assert(budget.available(3) == 16);
+    budget.consume(3, budget.available(3));
+    assert(budget.volumeUsed(1) == 24 && budget.volumeUsed(2) == 24 && budget.volumeUsed(3) == 16);
+    assert(budget.totalUsed() == WakePatchBudgetTotal);
+    assert(budget.available(1) == 0 && budget.available(4) == 0);
+    std::printf("multi-entity same-cloud lanes: actor1=%zu actor2=%zu actor3=%zu total=%zu bytes=%zu\n",
+                perActor[0], perActor[1], perActor[2], total, 56u + total * 20u);
+}
+
 int main() {
     testCarveMergeRules();
     testSweepGeometryAndBudget();
+    testMultiEntityPerVolumeBudget();
     std::puts("PASS: smoke wake guards, merge priority, swept volume, incremental budgets and recovery");
     return 0;
 }
