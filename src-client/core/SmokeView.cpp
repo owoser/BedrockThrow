@@ -29,7 +29,8 @@
 
 namespace bt::smokeview {
 namespace {
-constexpr std::size_t maxInbox = 256;
+constexpr std::size_t maxInbox = bt::smoke::MaxInboxPackets;
+static_assert(maxInbox >= static_cast<std::size_t>(bt::smoke::DefaultMaxVolumes) * bt::smoke::MaxSnapshotChunks);
 
 struct Incoming {
     enum class Kind : std::uint8_t { Snapshot, Delta, Event, Remove } kind = Kind::Snapshot;
@@ -190,8 +191,12 @@ void applyInbox(std::uint32_t session, std::int32_t dimension, std::uint32_t now
             result = replica.applyRemove(packet.remove);
             break;
         }
-        if (result == bt::smoke::ApplyResult::Gap || result == bt::smoke::ApplyResult::Invalid)
+        if (result == bt::smoke::ApplyResult::Gap || result == bt::smoke::ApplyResult::Invalid) {
             queueResync(requests, session, dimension, volumeId, known, volumeId ? 0 : bt::smoke::RequestAll, now);
+        } else if (result == bt::smoke::ApplyResult::Applied) {
+            if (packet.kind == Incoming::Kind::Remove && !packet.remove.volumeId) nextResync.clear();
+            else if (volumeId) nextResync.erase(volumeId);
+        }
     }
 }
 

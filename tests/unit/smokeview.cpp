@@ -73,6 +73,11 @@ smoke::Volume plume() {
 } // namespace
 
 int main() {
+    static_assert(smoke::SnapshotPacketBytes <= 4096);
+    static_assert(smoke::MaxSnapshotChunks >= (smoke::DefaultMaxCells + smoke::SnapshotChunkCells - 1) /
+                                                   smoke::SnapshotChunkCells);
+    assert(smoke::MaxInboxPackets >= smoke::MaxActiveVolumes * 21);
+    assert(smoke::MaxInboxPackets >= smoke::DefaultMaxVolumes * smoke::MaxSnapshotChunks);
     auto one = cloud(1, 0);
     std::vector<smoke::Volume> oneList{one};
     auto ptrs = pointers(oneList);
@@ -335,17 +340,17 @@ int main() {
     partial.fadeTicks = 60;
     partial.maxCells = 1024;
     partial.chunkIndex = 0;
-    partial.chunkCount = 2;
-    partial.cellCount = 512;
+    partial.chunkCount = 3;
+    partial.cellCount = smoke::SnapshotChunkCells;
     partial.totalCells = 600;
     partial.cellSize = .5f;
     partial.radius = .5f;
     partial.height = .5f;
     partial.mode = 0;
     partial.flags = smoke::FollowSource;
-    std::vector<smoke::Cell> partialCells(512);
-    for (int i = 0; i < 512; ++i) {
-        partialCells[size_t(i)].voxel = {i % 16, (i / 16) % 16, i / 256};
+    std::vector<smoke::Cell> partialCells(smoke::SnapshotChunkCells);
+    for (int i = 0; i < smoke::SnapshotChunkCells; ++i) {
+        partialCells[size_t(i)].voxel = {i % 20, (i / 20) % 20, 0};
         partialCells[size_t(i)].density = 255;
     }
     assert(partial.valid());
