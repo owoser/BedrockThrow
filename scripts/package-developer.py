@@ -34,45 +34,41 @@ EXAMPLES = (
 )
 
 QUICKSTART = r"""BedrockThrow @VERSION@ 开发者包
-在 PowerShell 当前目录中运行：
+在解压目录打开 PowerShell，按顺序运行以下命令创建 demo 包并完成校验、编译和打包。
 .\btpack.exe create --root . --id demo
 .\btpack.exe validate --root .
 .\btpack.exe compile --root . --output .\out
 .\btpack.exe build --pack .\packs\demo --output .\demo.zip
-验证三份可编辑示例：
+
+修改 packs\demo 下的定义后，重新运行上面的校验、编译和打包命令。
+再校验并编译三份可编辑示例。
 .\btpack.exe validate .\examples --json
 .\btpack.exe compile --root .\examples --output .\out-examples
-修改位置：examples\packs\test 的 data 与 assets；rule_override 改 patches，resource_override 改 patches 与 assets，字段参考 schemas\。
-rule_override 和 resource_override 依赖 default 与 test，需与 test 一并加载。
-将包目录或 ZIP 放到 BedrockThrow 的 packs\ 下，重启客户端或服务器后生效。
-完整教程见项目文档站的附属包开发章节。
+
+修改示例的入口在 examples\packs，字段参考 schemas\。
+rule_override 和 resource_override 依赖 default 与 test，使用时需与 test 一并加载。
+将 demo.zip 放入 mods\BedrockThrow\packs\，然后重启客户端或服务器生效。
 许可与来源见 LICENSES\。
 """
 
-THIRD_PARTY_NOTICE = r"""# 来源与许可
+DEVELOPER_NOTICE_INTRO = r"""# 来源与许可
 
-- BedrockThrow 项目代码（含 `btpack.exe`）由 BedrockThrow contributors 按 [GPL-3.0-only](GPL-3.0-only.txt) 发布。
-- 内置默认包、基础模板，以及 `schemas/`、`examples/` 中的项目原创数据、模型、贴图与说明由 BedrockThrow contributors 按 [CC BY 4.0](CC-BY-4.0.txt) 发布。再分发时请保留署名与许可文本，并注明所作修改。
-- `btpack.exe` 打包了 Python 运行时与 PyInstaller，许可全文见 [btpack-LICENSE.txt](btpack-LICENSE.txt)。
-- 项目维护者提供的参考图和物品图标已用于内置资源，打火机及后续模型附件为项目原创。本开发包不包含完整源码、SDK 或文档站。
-
-## 内置音频素材
-
-以下录音与原始素材采用 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)。项目制作的剪辑、合成与混音中可受保护的新增部分按 CC BY 4.0 提供。
-
-| 来源 | 作者 | 使用位置 |
-| --- | --- | --- |
-| [Grenade with Pin Handling](https://freesound.org/people/loganzsound/sounds/876008/) | loganzsound | 插销、回插、握片、拉环、取出与收回 |
-| [zippo lighter](https://freesound.org/people/getwecked/sounds/765086/) | getwecked | 开盖、滚轮、火星与合盖 |
-| [small metal object fall](https://freesound.org/people/nicktermer/sounds/259553/) | nicktermer | 金属碰撞与握片落地 |
-| [m67_fragmentation_grenade_explosion_2.flac](https://freesound.org/people/qubodup/sounds/67470/) | qubodup | M67、M84 爆炸 |
-| [Bottle Slosh 2](https://freesound.org/people/alegemaate/sounds/667273/) | alegemaate | 晃动、泼洒与落水 |
-| [Breaking a glass bottle](https://freesound.org/people/dasebr/sounds/212698/) | dasebr | 瓶身破碎 |
-| [Fire Crackling 01.wav](https://freesound.org/people/kingsrow/sounds/181563/) | kingsrow | 点火、瓶口轻响与地面火区 |
-| [Blowing out a candle](https://freesound.org/people/tlcolbe/sounds/406646/) | tlcolbe | 收回燃烧瓶时吹灭 |
-| [Pressure Hiss](https://freesound.org/people/unfa/sounds/211096/) | unfa | 放烟与火区熄灭 |
-| [RPG Audio](https://kenney.nl/assets/rpg-audio) | Kenney Vleugels | 衣袖、取出、收回、碰撞与滚动 |
+- `btpack.exe` 所含 BedrockThrow 项目工具与脚本由 BedrockThrow contributors 按 [GPL-3.0-only](GPL-3.0-only.txt) 发布。本开发包不包含完整源码、SDK 或文档站。
+- 文档、自有资源包、行为包、模型工程和美术素材采用 [CC BY 4.0](CC-BY-4.0.txt)。署名使用 BedrockThrow contributors，标明仓库 `owoser/BedrockThrow` 及所作修改。原文件映射见仓库 `docs/MODELING.md`。本包不对 `schemas/` 或未注明许可的配套数据额外授予许可。
+- `btpack.exe` 的打包环境包含 Python 与 PyInstaller，许可全文见 [btpack-LICENSE.txt](btpack-LICENSE.txt)。构建依赖 LeviLamina 26.60.14 与 levibuildscript 0.6.2，按各自上游许可使用。Minecraft 客户端、BDS、加载器运行库、BeDD、Blockbench、辅助 Skill、TaCZ 代码及枪包、其他模组均不随本包分发。
 """
+
+
+def developer_notice() -> str:
+    source = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
+    start = source.find("## 声音素材")
+    if start < 0:
+        raise ValueError("THIRD_PARTY_NOTICES.md is missing the voice-source section")
+    end = source.find("\n在仓库根目录", start)
+    if end < 0:
+        raise ValueError("THIRD_PARTY_NOTICES.md voice-source section boundary not found")
+    voice = source[start:end].rstrip()
+    return DEVELOPER_NOTICE_INTRO.rstrip() + "\n\n" + voice + "\n"
 
 
 def read_version() -> str:
@@ -128,7 +124,7 @@ def build_files(client: Path, version: str) -> dict[str, bytes]:
         "LICENSES/GPL-3.0-only.txt": gpl_path.read_bytes(),
         "LICENSES/CC-BY-4.0.txt": read_repo_file("LICENSES/CC-BY-4.0.txt"),
         "LICENSES/btpack-LICENSE.txt": btpack_license,
-        "LICENSES/THIRD_PARTY_NOTICES.md": THIRD_PARTY_NOTICE.encode("utf-8"),
+        "LICENSES/THIRD_PARTY_NOTICES.md": developer_notice().encode("utf-8"),
     }
     files.update({rel: read_repo_file(rel) for rel in (*SCHEMAS, *EXAMPLES)})
     if len(files) != 22:
