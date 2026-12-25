@@ -1,6 +1,6 @@
 # 基岩投掷 (BedrockThrow) 0.4.0 技术规范 — 体素烟雾、闪光致盲、生物感知遮蔽与内部 TaCZ 适配
 
-> **文档性质** 本文定义 BedrockThrow 0.4.0 的技术契约与截至 2026-12-25 的阶段状态（R6 构建 `92a3a70`，第一批实机；Popper 后续矩阵待补）。仓库已从 0.3.1 进入 0.4.0 开发，体素烟雾、增量同步、穿行与弹道交互、三通道闪光、生物感知、Throw Pack 0.4.0 扩展、只读 C-ABI 与内部 TaCZ 适配均按本文推进。第 1 至 9 节保留完整目标与约束，第 10 节列出阶段实现、已知边界和实机限界；后续新结果另增，不回写为既往通过。离线单测、接口编译和纯算法采样不等同于双端实机验收。
+> **文档性质** 本文定义 BedrockThrow 0.4.0 的技术契约与截至 2026-12-25 的阶段状态（R6 构建 `92a3a70`，第一/二轮实机；`flow-53` 数据与时间证据已记录，R6 收尾清理恢复已完成；`0.4.0` 为本地开发包、非正式发行）。仓库已从 0.3.1 进入 0.4.0 开发，体素烟雾、增量同步、穿行与弹道交互、三通道闪光、生物感知、Throw Pack 0.4.0 扩展、只读 C-ABI 与内部 TaCZ 适配均按本文推进。第 1 至 9 节保留完整目标与约束，第 10 节列出阶段实现、已知边界和实机限界；后续新结果另增，不回写为既往通过。离线单测、接口编译和纯算法采样不等同于双端实机验收。
 
 > **适用范围** M18 体素烟雾、M67 烟雾驱散、M84 三通道闪光、服务端生物视野与听觉双轨遮蔽、Throw Pack 0.4.0 扩展、版本化 C-ABI 以及 BedrockThrow 内部的 TaCZ 兼容适配。玩法权威数据由本地世界内置服务端或独立服持有，客户端只负责输入和表现。
 
@@ -399,40 +399,33 @@ Beta4 仅预留适配位置与能力边界。Beta4 API 稳定前不编写猜测�
 
 ---
 
-## 10. 0.4.0 实际落地限制（2026-12-25 R6 第一批阶段快照）
+## 10. 0.4.0 实际落地限制（2026-12-25 R6 收尾阶段快照）
 
-本节记录 R6 第一批评测后的实现状态与实证边界。`build/bt04-lab/r6/runs/smoke6/READY4.txt` 对应源码 `92a3a70`；Popper 负责的 R6 其余矩阵尚未完成，后续结果另增。R5 已确认的 M67/M84/AI 等记录保留为历史证据，不写成 R6 重跑结论。
+本节记录 R6 第一、二轮实际证据后的实现状态与实证边界。`build/bt04-lab/r6/runs/smoke6/READY4.txt` 对应源码 `92a3a70`；`flow-53` 的数据与时间证据已纳入，清理与恢复已完成；本轮 `0.4.0` 为本地开发包，非正式发行。R5 已确认的 M67/M84/AI 等历史记录保留，不覆盖其原有局限，也不把 R6 局部证据写成完整实机或正式发行通过。
 
 | 范围 | 已确认实现与离线证据 | 当前边界与待验证 |
 | --- | --- | --- |
-| 构建、协议 gen2、输入与目录 | R6 `READY4.txt` 为 `92a3a70` 的双端 release 构建与暂存包，Python `106/106`、原生 `35/35`、必需检查 `4/4`、教程 `8/8`、双端 `265` 项一致通过。R6 `flow-11` `first-input`（`held_ms=158`）与 `flow-12`（`held_ms=1291`）通过；R5 管理器真实控制层已验证 M18 点击、蓄力、菜单/背包/槽位/空手和联机/本地重进 | 仍是隔离暂存包；R6 仅完成第一批，Popper 后续矩阵待补。WebSocket 接口 `ok=true` 不能替代游戏消费和原版阳性对照；TaCZ Beta3 共存下首次联机重连/本地进入遇 `tacz::net::*` 踢出，重试成功，限于该共存环境，不归因 BedrockThrow 握手 |
-| 烟雾同步与规则 | 20 字节权威细胞编码、分块快照、同刻补丁折叠、每烟每刻 24 格/全局 64 格预算、`knownRevision` 增量恢复、32 烟团队列、有限墓碑、无烟早退、锁外发包均已接线；R5 M67 大驱散以完整快照落地：服务端 `disperse_cells=365`/`recovered_cells=365`，客户端 `snapshotsAppliedCells=2529`、`lowCells/disturbed/held=365` 后回填，`patchesApplied=0` 属协议预期 | 独立 `SmokeEvent` 发流尚未启用；大驱散走完整快照应由门禁承认。多观察者丢片乱序、真实网络延迟仍待覆盖 |
-| 体素扰动与唤醒 | `SmokeWake` 按 32 边界 / 1024 actor 分批，`383ad28` 最久未访问优先调度；R6 `912b33b` 生效，`flow-35` wake 记录 `players_seen=1`、`players_near=1`、`players_ok=1`、`moved=1`、`overlap=1`、`disturb_p=1`，`flow-30/35` 均有局部 `walk_p`、`walk_cells` 与回填；`flow-49/50` 对单只 `tag=bt_mob` 猪以命令约每 70 ms 小步 0.2 格推进，均通过 `mode=mob` | 穿行只造成路径附近体素局部降浓并回填，不是整段道路或整团视野畅通。`flow-49/50` 非自由寻路，不能外推到自主寻路；`flow-40/42/43` 的猪未进入烟团，保留为条件无效失败。更多维度、观察者、延迟与性能仍待补 |
-| 烟雾表现 | 标准粒子表面/内部/边缘分层、四色 tint 与自定义粒子；R5 `flow-20/21/22` 保留 M18 外部烟形/台阶外溢/实墙遮挡。R6 第一人称枪在 500/750 ms 可见金块露出，第一人称箭在 750/1050 ms 可见金块露出、2200 ms 恢复遮挡 | 客户端没有世界体素着色器或 GPU 体积光线步进；Arke/Photon、多观察者和所有颜色/自定义粒子分组仍未完整复验。枪箭缺口是短时局部通道，不能写成持续无烟或整条弹道视野畅通 |
+| 构建、协议 gen2 与输入 | R6 `READY4.txt` 为 `92a3a70` 的双端 release 构建与暂存包，Python `106/106`、原生 `35/35`、必需检查 `4/4`、教程 `8/8`、双端 `265` 项一致通过。`flow-11` `first-input`（`held_ms=158`）与 `flow-12`（`held_ms=1291`）通过；`flow-15` 重进与 `flow-16` M18 短投（`held_ms=150`）通过；`flow-91` 本地重进后 M18 短投 `held_ms=157` 有观察记录 | 仍是隔离暂存包，清理与恢复已收尾；本轮 `0.4.0` 本地开发包非正式发行。WebSocket 接口 `ok=true` 不能替代游戏消费和原版阳性对照；`flow-91` 无正式 `gate-result`，只作观察记录 |
+| 界面、空手与重连 | `ui-inventory` 的 `mode=ui-safe` 通过，打开背包/点击空槽/关闭均零 `Throw`；`r6-menu-cua` 留存菜单打开、音效页和关闭回 HUD；`flow-14` `mode=empty-hand` 通过并记录 `no-selection`。首次重连 `flow-15` 在 TaCZ Beta3 共存环境因缺少 `tacz::net::*` 处理器为 `join_failed`，返回菜单重进后第二场 `flow-15` 通过（握手确认、目录 4 件） | `ui-safe-menu` 未识别到安全导航控件，不计自动门禁通过；TaCZ 首次重连异常只限该共存隔离环境，不归因为 BedrockThrow gen2 握手失败，不外推无 TaCZ 或所有联机场景 |
+| 烟雾同步与规则 | 20 字节权威细胞编码、分块快照、同刻补丁折叠、每烟每刻 24 格/全局 64 格预算、`knownRevision` 增量恢复、32 烟团队列、有限墓碑、无烟早退、锁外发包均已接线。R6 `flow-25` 的服务端 M67 `disperse_cells=365`、`recovered_cells=365`；客户端 `snapshotsAppliedCells=2529`、`lowCells/disturbed/held=365`、`patchesApplied=0`，随后 `refilling=365` | 独立 `SmokeEvent` 发流尚未启用；大驱散走完整快照属于协议预期。多观察者丢片乱序、真实网络延迟仍待覆盖 |
+| 体素扰动与唤醒 | `SmokeWake` 按 32 边界 / 1024 actor 分批，`383ad28` 最久未访问优先调度；`912b33b` 在 R6 `flow-30/35` 生效，`flow-31` 回看第一视角通过并留存局部烟尾与恢复。`flow-40` 为采样窗过早：窗口在 08:00:39 结束，08:00:43.145 的后续记录出现 `moved=1`、`overlap=1`、`disturb_m=1`；`flow-49/50` 仅支持受控单猪小步传送的数据，不作视觉闭环。`flow-53` 已核实受控猪移除后 1304 ms 拍 `cleared`，移除后连续 7 条 `disturbed=0`、`minDensity=255`，同时 `samples=144`、`emitted=96..101` 仍发烟 | 穿行只造成路径附近体素局部降浓并回填，不是整段视野畅通。`flow-42/43` 为条件无效；`flow-49/50` 非自由寻路；`flow-53` 远距离画面只支持轻微局部稀释，不能写成强烈尾迹。更多维度、观察者、延迟与性能仍待补 |
+| 烟雾表现 | 标准粒子表面/内部/边缘分层、四色 tint 与自定义粒子；R6 第二轮 `flow-20/21/22` `mode=smoke` 通过，记录外部烟形、台阶外溢与实墙遮挡；`r6-gun-firstperson-goldwall3` 与 `r6-arrow-firstperson-goldwall3` 记录局部烟层开口 | 客户端没有世界体素着色器或 GPU 体积光线步进；Arke/Photon、多观察者和所有颜色/自定义粒子分组仍未完整复验。枪箭缺口是短时局部通道，不能写成持续无烟或整条弹道畅通 |
 | 烟雾性能 | 既往纯共享算法五轮中位数仅作历史离线参考，采样早于 SW1/`912b33b`/R6 调度与粒子改动 | R6 仍没有 TPS、MSPT、客户端帧时、高负载或长时采样数据，不能据此写性能达标 |
-| 枪箭与体素挖洞 | R6 `flow-23/24` 自动数据门禁通过并记录 carve/补丁回填；`r6-gun-firstperson-goldwall` 真实单发 `carve_cells=75`，`r6-arrow-firstperson-goldwall3` `carve_cells=81`/`recovered_cells=74` 且 750/1050 ms 露出、2200 ms 遮挡；`r6-gun-axial-burst` 连发 `carve_calls=9`、`carve_cells=373`、客户端低浓峰值 350，并有 2200 ms 恢复帧 | `r6-arrow-firstperson-goldwall2` 烟已过期，不作为回填证据。单发枪视觉仅采信 `r6-gun-firstperson-goldwall` 的 500/750 ms 图，综合门禁通过不等于所有视觉或完整弹道通过；R6 余项由 Popper 补测 |
-| M84 视觉与镜头 | R5 `flow-26` 两次投出 `held_ms=[130,135]`，正面强白、渐退、背向无强白和恢复均有图像；R6 第一批未重跑 M84 | `mode=throw` 只验证投出，视觉由独立图像复核；R6 未把 R5 结果重写成新结论。无公开客户端镜头摇晃入口，仅屏幕边缘震颤，不宣称世界镜头摇晃 |
-| M84 音频 | 客户端协调器对可挂接声音入口统一应用一次 `g_env`，耳鸣归一上限 `0.38`，聊天/音乐/UI/TTS 排除 | R5/R6 尚未完成音频主观、耳鸣/震荡及其他通道实机验证；已播放声音不能逐帧回调，TaCZ 底层枪声仍需适配或上游入口 |
-| 生物感知 | R5 夜间有顶有目标受控回归（`time 18000`、3x3x2 石质封闭舱、玩家远离）六次 `testfor` 为 `Found / No targets / No targets / Found / Found / Found`；R6 `flow-49/50` 受控单猪小步穿行通过，证明局部降浓和回填，非自由寻路 | 特殊生物动作打断、监守者过载时长/冷却、自主寻路、完整攻击状态机仍待测试；R6 首批未重跑 AI 矩阵 |
-| 外部 ABI 与 TaCZ | 外部 C-ABI 仍只读烟雾/闪光/感知；内部 TaCZ 只在精确 `1.2.0-beta.3` 契约下启用，缺失或版本不符时降级通用扫掠。R6 第一人称枪弹与连发已实测 | 完整宿主注册/托管/写入型 SDK 留给后续；Beta4 仅边界；Beta3 同 tick 生灭、霰弹、音频统一压制、热卸载和 Popper 后续 R6 矩阵未完成 |
+| 枪箭与体素挖洞 | `flow-23/24` 自动数据门禁通过；主视觉证据为 `r6-gun-firstperson-goldwall3`（500/750 ms 金墙露出、1050 ms 与恢复归零，`lowCells/disturbed=78` 后回 `0/255`）与 `r6-arrow-firstperson-goldwall3`（750/1050 ms 露出、2200 ms 回填，`carve_cells=81`/`recovered_cells=74`）；`r6-arrow-axial-highfreq` 与 `r6-gun-axial-burst` 作旁证 | 原 `r6-gun-firstperson-goldwall` 弱于 `goldwall3` 仅作辅助；`r6-gun-firstperson-goldwall2` 恢复帧受整团衰减污染，`r6-arrow-firstperson-goldwall2` 在烟寿命末段启动，均不作为回填闭环。详见 `build/r6-review/summary.md` |
+| M84 视觉与镜头 | 第二轮 `flow-26` 两次投出 `held_ms=[124,127]`，`mode=throw` 通过；`front/fade/back/recovered` 图像记录正面泛白、渐退、背面无强白和恢复 | `mode=throw` 只验证投出，视觉由独立图像复核；本轮不宣称音频、耳鸣或震荡通过。无公开客户端镜头摇晃入口，仅屏幕边缘震颤，不宣称世界镜头摇晃 |
+| M84 音频 | 客户端协调器对可挂接声音入口统一应用一次 `g_env`，耳鸣归一上限 `0.38`，聊天/音乐/UI/TTS 排除 | R5/R6 均未完成音频主观、耳鸣/震荡及其他通道实机验证；已播放声音不能逐帧回调，TaCZ 底层枪声仍需适配或上游入口 |
+| 生物感知 | R6 `flow-52` 在夜间、有顶、实际村民目标与封闭鸡笼条件下通过 `mode=ai`，六次 `testfor` 为 `Found / No targets / No targets / Found / Found / Found`；`flow-49/50` 只支持受控单猪扰动数据，`flow-53` 补充移猪后清零与仍在发烟的数据/时间证据 | `flow-28/51` 因僵尸绕路和原目标框边界不准不计为效果定论；`flow-49/50` 非自由寻路，`flow-53` 远距画面仅轻微局部稀释，不能写成强烈尾迹。特殊生物动作打断、监守者过载时长/冷却、自主寻路、完整攻击状态机仍待测试 |
+| 外部 ABI 与 TaCZ | 外部 C-ABI 仍只读烟雾/闪光/感知；内部 TaCZ 只在精确 `1.2.0-beta.3` 契约下启用，缺失或版本不符时降级通用扫掠；R6 `goldwall3` 复验枪箭局部穿孔与回填 | 完整宿主注册/托管/写入型 SDK 留给后续；Beta4 仅边界；Beta3 同 tick 生灭、霰弹、音频统一压制、热卸载及其他后续结果未完成 |
 
-R6 第一批证据索引（相对仓库根）：
+R6 收尾已执行清理与恢复：正常关闭客户端、隔离服和管理器，活动 TaCZ 移出；双端隔离配置恢复后与原始备份哈希一致，`lab.ps1 restore` 输出客户端 `mod=2 world=9 hashes match original`、服务端 `mod=2 world=30 hashes match original`。最终 `inspect` 为 `activeLabProcesses=[]`、`beddEndpointCount=0`、`currentVersion=0.1.0`、`tacz.active=false`，原始备份存在，R5 证据与备份未改动。未触碰生产与用户实例；本轮 `0.4.0` 是本地开发包，非正式发行。
 
-- `build/bt04-lab/r6/runs/smoke6/READY4.txt`
-- `build/bt04-lab/round6/play/evidence/flow-11-m18-short.flow-20261225-075737018/`
-- `build/bt04-lab/round6/play/evidence/flow-12-m18-charge.flow-20261225-075829973/`
-- `build/bt04-lab/round6/play/evidence/flow-30-player-walk-thirdperson.flow-20261225-081233114/`
-- `build/bt04-lab/round6/play/evidence/flow-35-player-walk-center.flow-20261225-075907035/`
-- `build/bt04-lab/round6/play/evidence/flow-49-mob-clean-smooth.flow-20261225-083822583/`
-- `build/bt04-lab/round6/play/evidence/flow-50-mob-clean-single.flow-20261225-084017533/`
-- `build/bt04-lab/round6/play/evidence/flow-23-fixed-gun-bottom.flow-20261225-080500554/`
-- `build/bt04-lab/round6/play/evidence/flow-24-fixed-arrow-bottom.flow-20261225-080540973/`
-- `build/bt04-lab/round6/play/evidence/r6-gun-firstperson-goldwall/`
-- `build/bt04-lab/round6/play/evidence/r6-arrow-firstperson-goldwall3/`
-- `build/bt04-lab/round6/play/evidence/r6-gun-axial-burst/`
-- R5 的 M67/M84/AI 证据见 `docs/TESTING.md` 与 `build/bt04-lab/round5/play/status.md`
+R6 证据索引（相对仓库根）：
 
----
+- 构建与汇总：`build/bt04-lab/r6/runs/smoke6/READY4.txt`、`build/r6-review/summary.md`、`build/bt04-lab/round6/play/status.md`、`build/bt04-lab/round6/play/backups/hashes.json`
+- 玩家、界面与重进：`build/bt04-lab/round6/play/evidence/flow-11-m18-short.flow-20261225-075737018/`、`build/bt04-lab/round6/play/evidence/flow-12-m18-charge.flow-20261225-075829973/`、`build/bt04-lab/round6/play/evidence/flow-30-player-walk-thirdperson.flow-20261225-081233114/`、`build/bt04-lab/round6/play/evidence/flow-31-player-walk-lookback.flow-20261225-084204377/`、`build/bt04-lab/round6/play/evidence/flow-35-player-walk-center.flow-20261225-075907035/`、`build/bt04-lab/round6/play/evidence/ui-inventory-20261225-084233493/`、`build/bt04-lab/round6/play/evidence/r6-menu-cua/`、`build/bt04-lab/round6/play/evidence/flow-14-empty-hand.flow-20261225-084837703/`、`build/bt04-lab/round6/play/evidence/flow-15-leave-rejoin.flow-20261225-085305497/`、`build/bt04-lab/round6/play/evidence/flow-15-leave-rejoin.flow-20261225-085424731/`、`build/bt04-lab/round6/play/evidence/flow-16-rejoin-m18-short.flow-20261225-085528790/`、`build/bt04-lab/round6/play/evidence/flow-91-local-m18-reenter.flow-20261225-090934905/`
+- 烟雾、闪光与 AI：`build/bt04-lab/round6/play/evidence/flow-20-fixed-outline.flow-20261225-085033300/`、`build/bt04-lab/round6/play/evidence/flow-21-fixed-step-box.flow-20261225-085114672/`、`build/bt04-lab/round6/play/evidence/flow-22-fixed-wall.flow-20261225-085156930/`、`build/bt04-lab/round6/play/evidence/flow-25-fixed-m67-dispel.flow-20261225-085612234/`、`build/bt04-lab/round6/play/evidence/flow-26-fixed-m84-flash.flow-20261225-085707777/`、`build/bt04-lab/round6/play/evidence/flow-28-ai-night-roof.flow-20261225-085749419/`、`build/bt04-lab/round6/play/evidence/flow-40-mob-live-water.flow-20261225-080021525/`、`build/bt04-lab/round6/play/evidence/flow-49-mob-clean-smooth.flow-20261225-083822583/`、`build/bt04-lab/round6/play/evidence/flow-50-mob-clean-single.flow-20261225-084017533/`、`build/bt04-lab/round6/play/evidence/flow-53-mob-clean-recovered.flow-20261225-091459217/`、`build/bt04-lab/round6/play/evidence/flow-51-ai-night-timed.flow-20261225-090002543/`、`build/bt04-lab/round6/play/evidence/flow-52-ai-night-zones.flow-20261225-090158759/`
+- 枪箭与连发：`build/bt04-lab/round6/play/evidence/flow-23-fixed-gun-bottom.flow-20261225-080500554/`、`build/bt04-lab/round6/play/evidence/flow-24-fixed-arrow-bottom.flow-20261225-080540973/`、`build/bt04-lab/round6/play/evidence/r6-gun-firstperson-goldwall3/`、`build/bt04-lab/round6/play/evidence/r6-arrow-firstperson-goldwall3/`、`build/bt04-lab/round6/play/evidence/r6-arrow-axial-highfreq/`、`build/bt04-lab/round6/play/evidence/r6-gun-axial-burst/`
+- R5 历史证据保留在 `docs/TESTING.md` 与 `build/bt04-lab/round5/play/status.md`；R6 `flow-53` 数据与时间证据已纳入本索引；清理与恢复记录见 `build/bt04-lab/round6/play/status.md` 与 `build/bt04-lab/round6/play/backups/hashes.json`。
 
 ## 11. 与现有资料的同步要求
 
