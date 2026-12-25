@@ -4,9 +4,22 @@
 
 下表为验收目标，已测范围单列。离线单测、编辑器预览、双端实机和对外发布分别记录。一个阶段的通过不代替另一个阶段的结果。
 
-## 0.4.0 阶段状态（2026-12-25，R5 构建 `92ea2af`；后置 `912b33b` 待 R6）
+## 0.4.0 R6 阶段状态（2026-12-25，第一批）
 
-本节记录截至本次文档快照的实际状态。R5 隔离暂存包对应源码 `92ea2af`；`912b33b` 是 R5 之后提交，未进入 R5 包，只完成离线新增与公平性回归，实机待 R6。后续结果另增，不回写既往失败，也不把门禁、接口返回或单张截图扩写成完整实机通过。
+本节记录 R6 第一批实际证据。构建收据 `build/bt04-lab/r6/runs/smoke6/READY4.txt` 对应源码 `92a3a70`；Popper 负责的 R6 其余矩阵尚未完成，后续结果另增。本节不把第一批结果扩写为完整 R6 或正式实机通过；R5 与更早记录保留在下文历史节。
+
+- **离线收据与构建**：`build/bt04-lab/r6/runs/smoke6/READY4.txt` 记录 `92a3a70` 的干净导出、Windows x64 release / LeviLamina `26.60.14` 双端构建与归档校验；Python `106/106`、原生 `35/35`、必需检查 `4/4`、教程 `8/8`、双端 `265` 项同名同内容通过。该收据只确认暂存包和离线回归，不代表实机或生产放行。
+- **输入、蓄力与玩家穿行**：R6 `flow-11` `mode=first-input` 通过，M18 `held_ms=158`；`flow-12` `mode=throw` 通过，`held_ms=1291`。玩家 `flow-30` 与 `flow-35` 的 `mode=player` 门禁通过：`flow-35` 的 wake 计数为 `r_players=0`、`r_mobs=1`、`players_seen=1`、`players_near=1`、`players_ok=1`、`moved=1`、`overlap=1`、`disturb_p=1`，服务端 `walk_p=17→18`、`walk_m=0`、`walk_cells=147→128` 并回填，客户端 `disturbed` 峰值 80；`flow-30` 也有 `walk_p=19/11`、客户端峰值 96。`912b33b` 的 `Level::forEachPlayer` 路径由此获得 R6 实机验证，R5 的失败保留为历史。这里的穿行结果是沿路径体素的局部降浓与随后回填，不是整段视野或整团烟被清空。
+- **生物穿行（受控单猪）**：`flow-49` 与 `flow-50` 的 `mode=mob` 门禁通过。两次都是清除其他实体后仅保留一只 `tag=bt_mob` 的猪，沿无遮挡同高中心线从 `z=514.2` 到 `529.0`，由服务端命令约每 70 ms 小步传送 0.2 格，玩家在 23 格外观察；这不是生物自由寻路。`flow-49`/`flow-50` 的 `walk_m` 最高均为 20，`walk_cells` 峰值分别 135/132、回填记录最高 141/153，表明局部扰动和回填成立。`flow-40/42/43` 中猪未真正进入烟团，保留为条件无效失败，不计作自由寻路或鲁棒性通过。
+- **枪弹、箭矢与连发**：`flow-23`（`mode=gun`）与 `flow-24`（`mode=arrow`）均通过自动数据门禁，记录服务端 carve 与客户端补丁；`r6-gun-firstperson-goldwall` 中真实 TaCZ 单发命中并产生 `carve_cells=75`、客户端 `lowCells=75` 后回填，视觉结论只以 `gun-0500ms.png`、`gun-0750ms.png` 的金块露出为准。`r6-arrow-firstperson-goldwall3` 的 `arrow-0750ms.png`、`arrow-1050ms.png` 显示箭穿过处露出金块，`arrow-recovered-2200ms.png` 回到正常遮挡；服务端 `carve_cells=81`、`recovered_cells=74`，客户端补丁累计 81、`lowCells` 峰值 74 后回填。`r6-arrow-firstperson-goldwall2` 因烟已过期不作为回填证据。`r6-gun-axial-burst` 有真实多发子弹，`carve_calls=9`、`carve_cells=373`、客户端 `lowCells` 峰值 350，750 ms 开口在 2200 ms 帧恢复遮挡。上述均为瞬时局部通道与回填，不表示整条弹道或穿烟后整段视野持续畅通。
+- **本批未覆盖与历史衔接**：`flow-25`（M67 完整快照驱散）、`flow-26`（M84 正背闪）和 `flow-28`（夜间有顶受控 AI）仍以 R5 的实测记录为当前证据，R6 第一批没有把它们重跑成新结论。R6 其余矩阵、特殊生物、完整视觉/音频/多人/性能边界仍待 Popper 后续完成并另增记录，不提前写通过。
+- **证据索引（相对仓库根）**：`build/bt04-lab/r6/runs/smoke6/READY4.txt`；R6 首批汇总见 `build/bt04-lab/round6/play/status.md`；关键流目录包括 `build/bt04-lab/round6/play/evidence/flow-11-m18-short.flow-20261225-075737018/`、`build/bt04-lab/round6/play/evidence/flow-12-m18-charge.flow-20261225-075829973/`、`build/bt04-lab/round6/play/evidence/flow-30-player-walk-thirdperson.flow-20261225-081233114/`、`build/bt04-lab/round6/play/evidence/flow-35-player-walk-center.flow-20261225-075907035/`、`build/bt04-lab/round6/play/evidence/flow-49-mob-clean-smooth.flow-20261225-083822583/`、`build/bt04-lab/round6/play/evidence/flow-50-mob-clean-single.flow-20261225-084017533/`、`build/bt04-lab/round6/play/evidence/flow-23-fixed-gun-bottom.flow-20261225-080500554/`、`build/bt04-lab/round6/play/evidence/flow-24-fixed-arrow-bottom.flow-20261225-080540973/`、`build/bt04-lab/round6/play/evidence/r6-gun-firstperson-goldwall/`、`build/bt04-lab/round6/play/evidence/r6-arrow-firstperson-goldwall3/`、`build/bt04-lab/round6/play/evidence/r6-gun-axial-burst/`。
+
+## 0.4.0 R5 阶段记录（2026-12-25，历史）
+
+以下为 R5 构建 92ea2af 的原阶段记录。其玩家扰动失败与 912b33b 待 R6 的边界已在 R6 第一批得到后续证据，见上节；R5 其余已确认和失败事实保留。
+
+以下保留 R5 原阶段记录：R5 隔离暂存包对应源码 `92ea2af`；`912b33b` 当时未进入 R5 包，只完成离线新增与公平性回归，实机待 R6。后续已在 R6 第一批接续的条目见上节，历史失败与边界不回写，也不把门禁、接口返回或单张截图扩写成完整实机通过。
 
 - **离线构建与回归**：`build/bt04-lab/round4/runs/nether5/READY4.txt` 记录 `92ea2af` 的干净导出、Windows x64 release / LeviLamina `26.60.14` 双端编译与打包。Python `106/106`、原生 C/C++ `35/35`、必需检查 `4/4`、发行包检查、教程矩阵 `8/8` 和双端 `265` 项同名同内容校验均通过。该收据只确认离线与暂存包，未启动游戏或服务器，不代表实机验收或生产放行。
 - **协议 gen2 与会话**：`92ea2af` 使用 12 字节 `ProtocolGeneration=2` Greeting/Ack/Confirm，区分 `requestId`、`challenge` 和绑定 `session`，客户端绑定实际 Confirm 来源。R5 新连接、退出重进后连接及本地重入均完成 gen2 握手、`promotion`/`Settings published`，目录为 4 件。R5 首轮 WebSocket 左键注入失败先于游戏输入，不与协议握手混为一谈；后续管理器真实控制层点击已正常进入投掷链路。
@@ -15,7 +28,7 @@
 - **联机与本地重进**：R5 联机退出重进首次遇到 `tacz::net::*` 客户端处理器缺失踢出，第二次连接超时，经管理器点击“返回菜单”后第三次加入成功；新会话完成 gen2 确认与目录发布 4 件，随后 `flow-16` M18 短按 `held_ms=156`、反弹和 7 行烟雾视觉日志通过。同一客户端退出隔离服后首次进入本地档也遇到一次同类 `tacz::net::*` 踢出，返回菜单后第二次进入成功；`flow-90` 聊天补给后 M18 在 slot 0，`flow-91` 退出重入后 M18 短按 `held_ms=159`、局部烟团日志与截图成立。上述首次重连失败只限定在本次 TaCZ Beta3 共存隔离环境，不归因为 BedrockThrow gen2 握手失败，也不外推到无 TaCZ 或所有联机场景。
 - **M18 烟形、M67 与 M84**：`flow-20/21/22` 分别记录外部烟形、台阶外溢和实墙遮挡，自动门禁通过。`flow-25` 中 M18 与 M67 同场，服务端记录 M67 `disperse_cells=365` 与随后 `recovered_cells=365`；客户端通过一次 `snapshotsAppliedCells=2529` 完整快照接收 `lowCells=365`/`disturbed=365`/`held=365`，没有依赖 `patchesApplied`，之后 `refilling=365` 回填。原门禁错误要求 `patchesApplied>0`，按“大驱散超过补丁上限时改发完整快照”的协议复核后同一 run 通过；同场更早的 `walk_m=2/7` 来自移动生物，不计作 M67 效果。`flow-26` 两次 M84 投出 `held_ms=[130,135]`，门禁 `mode=throw` 通过，四帧记录正面强白、渐退、背向无强白和恢复。
 - **夜间有顶有目标 AI**：`flow-27` 日间场景因僵尸暴晒、玩家近处停留而条件无效；首版 `flow-28` 的一格高屋顶也因村民窒息无效。修正为 `time set 18000`、远离玩家、3x3x2 石质封闭舱和区域限定清理后，最终 `flow-28` 六次 `testfor` 依次为 `Found / No targets / No targets / Found / Found / Found`，`held_ms=[1204]`、烟雾日志 4 行、客户端视觉 40 行，`mode=ai` 门禁通过。该证据证明受控条件下无烟接近、烟中阻断和烟散后恢复，不覆盖特殊生物或完整攻击状态机。
-- **玩家穿行与 `912b33b`**：R5 `92ea2af` 的 `flow-30/31/35` 均无玩家扰动。`flow-35` 已定位烟罐实体约 `(-515.38,150.01,521.43)`，玩家从 `(-523.50,150,521.50)` 沿中心线移动到约 `(-514.24,150,521.50)` 并跨过烟罐，仍为服务端 `walk_p=0/walk_cells=0`、客户端 `disturbed=0`，因此不是路线方向或高度未进烟；同轮 `flow-28` 僵尸可产生 `walk_m>0`，问题集中在玩家采样链路。`912b33b` 后置加入 `Level::forEachPlayer` 分支和诊断，离线新增/公平性回归通过，但必须由 R6 在烟团中心复验并读取 `players_seen/r_players/players_near/moved/disturb_p` 与 `walk_p`，当前不能写成已修。
+- **玩家穿行与 `912b33b`**：R5 `92ea2af` 的 `flow-30/31/35` 均无玩家扰动。`flow-35` 已定位烟罐实体约 `(-515.38,150.01,521.43)`，玩家从 `(-523.50,150,521.50)` 沿中心线移动到约 `(-514.24,150,521.50)` 并跨过烟罐，仍为服务端 `walk_p=0/walk_cells=0`、客户端 `disturbed=0`，因此不是路线方向或高度未进烟；同轮 `flow-28` 僵尸可产生 `walk_m>0`，问题集中在玩家采样链路。`912b33b` 后置加入 `Level::forEachPlayer` 分支和诊断，离线新增/公平性回归通过，但必须由 R6 在烟团中心复验并读取 `players_seen/r_players/players_near/moved/disturb_p` 与 `walk_p`，截至 R5 快照不能写成已修。
 - **枪箭数据门禁与视觉边界**：R5 `flow-23`（TaCZ 枪弹）和 `flow-24`（原版箭）的自动数据门禁通过，记录服务端 carve 与客户端补丁/回填；但用户对早期帧的视觉终审为“数据通过、视觉未通过”，后续改用固定机位高频短窗帧另验。门禁通过不等于枪箭视觉通过，本快照不写枪箭穿烟终审通过。
 - **证据索引**：当前状态汇总见 `build/bt04-lab/round5/play/status.md`。
 - **管理器输入、蓄力与 UI 证据**：`build/bt04-lab/round5/play/evidence/cua-manager-click-20261225-0605/`、`build/bt04-lab/round5/play/evidence/cua-manager-short-press-0608/`、`build/bt04-lab/round5/play/evidence/r5-12-m18-charge-0610/`、`build/bt04-lab/round5/play/evidence/r5-03-menu-cua-0612/`、`build/bt04-lab/round5/play/evidence/ui-inventory-20261225-062013685/`、`build/bt04-lab/round5/play/evidence/flow-14-empty-hand.flow-20261225-062202790/`。
