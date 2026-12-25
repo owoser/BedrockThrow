@@ -3,20 +3,15 @@
 BedrockThrow 是面向 Minecraft 基岩版 Windows x64 的开源投掷物模组。它把“短按快投、长按蓄力、引信与脱手”做成双端共享动作，并把道具行为、显示资源与菜单字段统一描述为 **Throw Pack**。
 
 <div class="bt-badge-row">
-  <span class="bt-badge">目标版本 0.4.0</span>
+  <span class="bt-badge">BedrockThrow 1.0.0</span>
   <span class="bt-badge">Windows x64</span>
-  <span class="bt-badge">LeviLamina 26.60.14</span>
+  <span class="bt-badge">LeviLamina &gt;=26.60.14 &lt;26.61.0</span>
   <span class="bt-badge">客户端 + 独立服</span>
 </div>
 
-## 文档版本说明
+## 第一次使用
 
-本站面向 0.4.0 数据基线。属性表读取仓库的 `src-common/config/Rules.h`。安装时请核对双端模组清单中的版本号，内容包有自己的版本号。
-
-0.4.0 使用 141 项规则和 `Hello` gen=3。客户端与独立服请使用同一批构建，旧 gen=1/gen=2 开发包不能混用。单客户端隔离测试已确认 M18 短按和蓄力投掷均可出烟。对局隔离、逐观察者隐藏和换房同步已有离线测试，多人实机范围见[构建与测试](/development/testing)。
-
-0.3.0 引入投掷物包、目录同步和动态菜单，0.3.1 增加材质反弹、水阻、可切换烟源、底面燃烧和分场景爆炸。升级步骤参见[迁移说明](/reference/migration)。
-
+先按[安装指南](/guide/install)选择客户端或独立服。进入游戏后打开创造背包，取出 M18，按住左键蓄力，松开即可投掷。要调整默认规则，请按 `Alt+B`。
 ## 适合谁
 
 | 读者 | 推荐入口 |

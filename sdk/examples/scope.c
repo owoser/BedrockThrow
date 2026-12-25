@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// C11 consumer for the 0.4.0 versioned scope/multi-match table.
+// C11 consumer for the versioned scope/multi-match table.
 #include "bedrock_throw_scope_api.h"
 #ifdef _WIN32
 #include <windows.h>

@@ -6,6 +6,7 @@ import json
 import subprocess
 import sys
 import tempfile
+import tomllib
 from zipfile import ZipFile, ZIP_DEFLATED
 
 OFFICIAL = {"bedrock_throw:" + name for name in ("m67_frag", "m18_smoke", "m84_flash", "molotov")}
@@ -133,6 +134,32 @@ def exercise(mod):
     print("PASS installed CLI, fifth item, rule-only change, stability, rollback, ZIP and disable")
 
 
+def check_lip(version):
+    root = Path(__file__).resolve().parents[1]
+    manifest = tomllib.loads((root / "lip.toml").read_text(encoding="utf8"))
+    assert manifest["format"] == 4 and manifest["version"] == version
+    assert manifest["id"] == "github.com/owoser/BedrockThrow"
+    logo = "website/public/brand/hero.jpg"
+    assert manifest["info"]["logo"] == f"https://raw.githubusercontent.com/owoser/BedrockThrow/v{version}/{logo}"
+    assert (root / logo).is_file()
+    entries = manifest["variants"][""]
+    assert sorted(entry["side"] for entry in entries) == ["client", "server"]
+    for entry in entries:
+        side = entry["side"]
+        assert entry["platform"] == "win-x64"
+        assert entry["deps"]["github.com/LiteLDev/LeviLamina"] == ">=26.60.14 <26.61.0"
+        asset, = entry["assets"]
+        ext = "mcmod" if side == "client" else "zip"
+        assert asset["type"] == ext
+        url, = asset["urls"]
+        assert url.replace("{{id}}", manifest["id"]).replace("{{version}}", version) == (
+            f"https://{manifest['id']}/releases/download/v{version}/BedrockThrow-{side}-v{version}.{ext}"
+        )
+        if side == "server":
+            assert asset["place"] == [{"src": "BedrockThrow/", "dest": "mods/BedrockThrow/"}]
+    print("PASS Lip metadata, loader range, side selection and release URLs")
+
+
 def main(client, server):
     with tempfile.TemporaryDirectory(prefix="BT 发行验收 ") as tmp:
         path = Path(tmp)
@@ -141,6 +168,7 @@ def main(client, server):
         versions = [load(p / "manifest.json") for p in (a, b)]
         assert [v["platform"] for v in versions] == ["client", "server"]
         assert versions[0]["version"] == versions[1]["version"]
+        check_lip(versions[0]["version"])
         for name in ("base", "packs"):
             assert tree(a / name) and tree(a / name) == tree(b / name)
         assert (a / "btpack.exe").read_bytes() == (b / "btpack.exe").read_bytes()

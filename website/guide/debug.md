@@ -11,7 +11,7 @@ BedrockThrow 的问题通常分为四层：**版本与握手、编译与注册�
 | 属性编辑后立即回退 | 版本冲突或权限不足 | 状态栏显示已保存并同步；否则保留草稿并提示原因 |
 | 图标/模型/声音缺失 | 资源包、`display`、`item_texture.json`、资源版本 | 来源端资源已编译；本地客户端已重启，或独立服已重启且客户端已重连 |
 | 修改资源后 `/bt packs reload` 被拒绝 | `sameResources()` 结果或新增/删除物品 | 这是预期行为，资源变更不能热重载 |
-| 独立服用不了 | 双端 0.4.0 是否同一构建（gen=3）、活跃会话、目录是否已发布 | 两端同构建完成握手，`Settings` 为 `published` 且 `viewItems>0` |
+| 独立服用不了 | 双端 1.0.0 是否同一构建（gen=3）、活跃会话、目录是否已发布 | 两端同构建完成握手，`Settings` 为 `published` 且 `viewItems>0` |
 | 手持投掷物无自定义手模、左键仍原版 | 活跃会话与实际来源、`Settings` 是否 `published`、`viewItems` | 无活跃会话或可用目录时这是预期失败隔离；只有 `session` 非零且 `viewItems>0` 仍如此才按缺陷排查 |
 | 伤害不一致 | 规则快照、创造/生存、测试保护 | 对照服务端当前权威配置与目标身份 |
 
@@ -58,8 +58,8 @@ python -B tests/check_audio.py
 
 可在测试进程启动环境中设置 `BT_SMOKE_DEBUG=1`，客户端会输出 `BT input debug` 握手/同步日志；同时对照服务端 `BT protocol` 日志。该变量仅用于诊断，不代表实机验收。
 
-1. **握手链**：客户端应依次看到 `BT input debug lifecycle kind=begin ... request=<非零>`、`BT protocol gen=3 server greeting 0.4.0`、`greeting offer result=acked serial=<challenge> request=<同一请求>`；服务端应看到 `BT protocol gen=3 client acknowledged 0.4.0`；收到 Confirm 后客户端出现 `greeting confirmation result=staged`（重复 Confirm 为 `duplicate`，同来源更新会话可为 `renewed`）以及非零 `BT input debug promotion result=<session>`。Greeting/Ack 使用每连接 `challenge`，Confirm 和后续包使用服务端派生的绑定 `session`，两者不同。客户端只绑定实际 Confirm 来源，`localEqSource` 仅作诊断。
-2. **握手失败**：缺少 `gen=3` 日志时先核对两端是否为同一 0.4.0 构建，旧 gen=1（8 字节 `Hello`）与 gen=2（12 字节 `Hello`）不能混搭当前 gen=3（12 字节）。`wrong_request`、`stale_request`、`no_request` 表示包不属于当前 join；`wrong_source`、`retired`、`superseded` 不会建立或替换当前会话。`promotion result=0` 表示尚未进入关卡或没有有效确认。不要手动复用旧会话或注入字段。
+1. **握手链**：客户端应依次看到 `BT input debug lifecycle kind=begin ... request=<非零>`、`BT protocol gen=3 server greeting 1.0.0`、`greeting offer result=acked serial=<challenge> request=<同一请求>`；服务端应看到 `BT protocol gen=3 client acknowledged 1.0.0`；收到 Confirm 后客户端出现 `greeting confirmation result=staged`（重复 Confirm 为 `duplicate`，同来源更新会话可为 `renewed`）以及非零 `BT input debug promotion result=<session>`。Greeting/Ack 使用每连接 `challenge`，Confirm 和后续包使用服务端派生的绑定 `session`，两者不同。客户端只绑定实际 Confirm 来源，`localEqSource` 仅作诊断。
+2. **握手失败**：缺少 `gen=3` 日志时先核对两端是否为同一 1.0.0 构建。`wrong_request`、`stale_request`、`no_request` 表示包不属于当前 join；`wrong_source`、`retired`、`superseded` 不会建立或替换当前会话。`promotion result=0` 表示尚未进入关卡或没有有效确认。不要手动复用旧会话或注入字段。
 3. **目录同步**：会话激活后应出现 `BT input debug settings result=true reason=published ... viewItems>0`。早于激活的 Settings 会记录 `reason=pending_session_not_active`，随后由 `Change(op=Refresh)` 自动补拉：约 500ms 首次、之后约每 2s、最多 8 次，可用 `BT input debug resync` 核对。持续空目录时检查 `stale_revision`、`invalid_catalog`、`incomplete_catalog`、`invalid_rules` 与宿主端包编译/资源；`cache/preview` 中的预览结果不会自动发布到客户端，必须通过合法的规则热重载，或完全重启客户端/重启服务端并由客户端重新连接。
 4. **恢复流程**：退出世界后重新进入（本地）或断开后重新连接（独立服）会生成新的 `requestId`、清理旧视图并重建会话。独立服未在 200 Tick 内完成 Ack 会移除连接并断开；内置服不因该超时断开房主，但同样必须完成 gen=3 握手。若已超时断开，先确认两端为同一构建再重连。
 5. **失败隔离**：无活跃会话或可用目录时，不显示 BedrockThrow 手持/飞行模型，左键保持原版；只有活跃会话且选中可用投掷物时才显示模型、取消左键并发 `Request`。若日志已有非零 `session` 和 `viewItems>0` 而模型与左键仍相反，记录 `BT input debug click result=... detail=... session=... viewItems=... holding=...` 与完整握手链作为缺陷证据。
@@ -82,7 +82,7 @@ python -B tests/check_audio.py
 
 ## 7. 提交问题的最小信息
 
-报告问题时附：客户端/服务端版本与构建来源、LeviLamina 版本、运行方式（本地/独立服）、`/bt debug` 摘要、`registry.json` 相关条目（移除私有路径）、复现步骤、Alt+B 状态栏文本与相关日志时间范围。涉及握手或同步时，额外附 `BT protocol gen=3` 与 `BT input debug` 中 `lifecycle`、`greeting`、`confirmation`、`promotion`、`settings`、`resync`、`click` 的关键行，说明是否本地世界、是否重进或重连，以及是否混用过旧 0.4.0 gen=1/gen=2 包。
+报告问题时附：客户端/服务端版本与构建来源、LeviLamina 版本、运行方式（本地/独立服）、`/bt debug` 摘要、`registry.json` 相关条目（移除私有路径）、复现步骤、Alt+B 状态栏文本与相关日志时间范围。涉及握手或同步时，额外附 `BT protocol gen=3` 与 `BT input debug` 中 `lifecycle`、`greeting`、`confirmation`、`promotion`、`settings`、`resync`、`click` 的关键行，说明是否本地世界、是否重进或重连，以及双端安装包的完整版本。
 
 ## 8. 游戏内 /bt 命令
 

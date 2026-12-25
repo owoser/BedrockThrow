@@ -1,6 +1,6 @@
 # Throw Pack 清单参考
 
-本页汇总 0.4.0 Throw Pack 的输入、输出与运行时结构。规则表、Schema 7 迁移和编译器已完成离线回归，运行时新能力与实机状态见[构建与测试](/development/testing)。字段较多时，优先从[入门](/guide/packs)和[教程](/development/tutorial-first-pack)开始。
+这里列出 Throw Pack 的输入和编译结果。首次制作请先看[包结构](/guide/packs)和[蓝烟教程](/development/tutorial-first-pack)。
 
 ## pack.json
 
@@ -13,8 +13,8 @@
 | `authors` | string[] | 是 | 1–32 个作者名；不要写本机路径 |
 | `description` | string | 否 | 包说明，最长 4096 字符 |
 | `type` | enum | 是 | `content`、`patch`、`resource` |
-| `requires` | object | 是 | 宿主版本范围；0.4.0 包使用 `{"bedrock_throw": ">=0.4.0 <0.5.0"}` |
-| `dependencies` | object | 否 | 包间依赖，如 `{"default": "^1.1.0"}` |
+| `requires` | object | 是 | 宿主版本范围；填写 `{"bedrock_throw": ">=1.0.0 <2.0.0"}` |
+| `dependencies` | object | 否 | 包间依赖，如 `{"default": "^1.0.0"}` |
 
 官方 `default` 包使用命名空间 `bedrock_throw`；其他包默认用自己的 `id` 作为命名空间。
 
@@ -36,11 +36,11 @@
 
 编译结果会为每个物品增加 `pack` 与 `flight`。`default` 四件保留历史飞行 ID；自定义默认生成 `<id>_flight`。
 
-### 0.4.0 规则扩展与兼容
+### 规则分组
 
-规范规则从 89 项扩展到 141 项，旧字段顺序不变，新字段全部追加在后面；其中末尾 3 项为 `General` 全局烟雾可见性开关。
+共有 141 项规则，其中最后 3 项为 `General` 全局烟雾可见性开关。
 
-| 模块 | 0.4.0 新增范围 |
+| 模块 | 可用字段 |
 | --- | --- |
 | M18 | `smokeVoxelSize`、`smokeHeight`、`smokeVoxels`、`smokeActive`、`smokeCarve*` 射线挖洞、`smokeWalk*` 穿行扰动 |
 | M67 | `dispelRadius`、`dispelStrength`、`dispelHold`、`dispelRefill` |
@@ -48,9 +48,9 @@
 | Perception | 18 项共享感知规则（含 `pvpHideName` 烟外 PvP 名牌开关），供所有 `kind` 的物品菜单与包配置使用 |
 | General（全局新增） | `smokeHidePlayers`、`smokeHideMobs`、`smokeHideOutlines`（默认 1）；全局权威开关，包不可覆盖，Alt+B 通用设置页可调 |
 
-旧 `blind` 和 `ringing` 仍保留旧总时长语义。缺少新曲线字段时，编译器按旧值派生 `blindHold`/`blindFade` 与 `deafHold`/`deafRecover` 并产生 `W_LEGACY_RULE_MIGRATION` 警告。`back` 的默认值改为 12%、步长为 1，显式旧值继续保留。旧 Schema 1–6 若只有合法小 `flashRadius`，迁移会先收敛新半径默认值再校验，Schema 7 的显式冲突值直接拒绝。
+M84 可分别设置 `blindHold`、`blindFade`、`deafHold` 和 `deafRecover`。背向强度 `back` 默认 12%，步长为 1。
 
-M18 的 `smokeHeight` 默认值为 5 格，`smokeRadius` 6 格与 `smokeVoxels` 4096 体素预算保持不变。烟雾由落点地面向上覆盖，烟顶随扩散和烟冠相位起伏。旧存档、预设或第三方包已经显式写入的 `3.5` 会原样保留，不随默认值更新改写。`smokeActive` 已调整为默认 **32**（每作用域活跃烟团上限，原默认 8），旧包、预设或存档显式写入的 `8` 同样原样保留。
+M18 的 `smokeHeight` 默认为 5 格，`smokeRadius` 为 6 格，`smokeVoxels` 为 4096。`smokeActive` 默认每作用域 32 团。烟雾从落点向上扩散，顶部随烟团起伏。
 
 ### 烟色与 `smoke_particle`
 
@@ -181,15 +181,15 @@ ZIP 包会被安全展开；拒绝越界路径与危险条目。绝对路径、�
 | 客户端本地存档 | 包放入客户端 `mods/BedrockThrow/packs/`，**完全退出并重启客户端**；新增、删除、启用/停用、重新扫描与资源替换都不能只靠重进世界生效 |
 | 独立服分发 | 包只放入服务端 `mods/BedrockThrow/packs/` 并重启服务端；客户端保持同版核心并重新连接即可接收目录与资源，不需要安装同一份包 |
 
-已实测仅安装 `default` 的客户端可接收服务端 `test` 并投掷。`default` 包是官方基线，不能被禁用。
+客户端可以只安装 `default` 并接收独立服下发的附属包。`default` 包是官方基线，不能被禁用。
 
 ### 内容版本指纹
 
 基岩版清单的每个版本段都是单段 **16 位**整数（`0–65535`）。编译器在导出后对规范的 `behavior_pack/` 与 `resource_pack/` 载荷计算稳定摘要，并同步行为包与资源包的清单版本：
 
-- 若导出内容与基础模板一致，版本保持当前基线 `[0, 4, 0]`。
+- 若导出内容与基础模板一致，版本保持当前基线 `[1, 0, 0]`。
 - 若导出内容发生变化，取摘要前 32 位编码为三个安全段：
-  `[0, 4 + (high16 % 65531), low16]`，其中 `high16` 与 `low16` 是 16 位片段，三段都严格位于 `0–65535`。
+  `[1, 1 + (high16 % 65534), low16]`，其中 `high16` 与 `low16` 是 16 位片段，三段都严格位于 `0–65535`。
 - 相同的版本列表会写入两个清单的 `header.version`、各 `modules[].version` 以及匹配对端 UUID 的 `dependencies[].version`。
 - 指纹只描述导出的行为包/资源包内容；仅修改规则且导出资源未变化不会误改资源版本。不要手工编辑该版本号。
 - 编译器缓存键包含编译器标签（当前 `btpack-compiler-v5`）、规范化输入、宿主版本与工具输入，不复用不相容版本缓存。
@@ -212,7 +212,7 @@ ZIP 包会被安全展开；拒绝越界路径与危险条目。绝对路径、�
 | 项目 | 上限 / 约束 |
 | --- | --- |
 | 物品总数 | 64 |
-| 规范规则 | 141 项，旧 89 项顺序不变；含 3 项 `General` 全局烟雾可见性开关 |
+| 规范规则 | 141 项，含 3 项 `General` 全局烟雾可见性开关 |
 | 目录/包数量 | 64（运行时快照） |
 | 物品菜单字段 | 256 |
 | 物品声音映射 | 128 |
@@ -244,7 +244,7 @@ ZIP 包会被安全展开；拒绝越界路径与危险条目。绝对路径、�
 
 ## 弹跳与水阻
 
-0.4.0 新字段要求宿主下限 `>=0.4.0`。下表的值放入物品的 `physics` 对象。已有包里的重力、空气阻力和速度仍生效。若 `rules` 中也写了同名物理参数，以 `physics` 为准。Alt+B 给可弹跳的非瓶类物品显示这些选项，碰撞触发的物品不显示这一组。
+下表的值放入物品的 `physics` 对象。已有包里的重力、空气阻力和速度仍生效。若 `rules` 中也写了同名物理参数，以 `physics` 为准。Alt+B 给可弹跳的非瓶类物品显示这些选项，碰撞触发的物品不显示这一组。
 
 | 字段 | 默认值 | 范围及含义 |
 | --- | --- | --- |
@@ -255,7 +255,7 @@ ZIP 包会被安全展开；拒绝越界路径与危险条目。绝对路径、�
 | `materialResponse` | 1 | 0–2，0 关闭材质差异。软地面吸收更多能量，冰面更滑 |
 | `bounceDecay` | 0.65 | 0–1，每次有效反弹后保留的回弹倍率，0 表示只弹一次 |
 
-水中下沉每刻至多 0.085 格。旧包的浮点系数在范围内可以保留，例如 0.2175。燃烧瓶仍走撞击破碎和入水熄灭。
+水中下沉每刻至多 0.085 格。燃烧瓶仍走撞击破碎和入水熄灭。
 
 ## 烟源和罐体
 
@@ -277,7 +277,7 @@ ZIP 包会被安全展开；拒绝越界路径与危险条目。绝对路径、�
 
 - `trigger` 选择何时启动。`releaseMode` 选择启动后从哪里放烟。`fixed` 在触发点持续冒烟并移除罐体。`follow_projectile` 让烟源随飞行和滚动的罐体移动，旧烟团原地消散。失去载体后使用最后位置。
 - `emitter` 控制跟随模式的小股喷口烟流，依赖粒子开关。`retainModel` 决定烟尽后是否短暂留下空罐。`residualTime` 取 0–15 秒，步长 0.5 秒，额外停留不延长烟区。
-- 菜单对应 `smokeFollow`、`smokeEmitter`、`smokeRetain` 和 `smokeResidual`。普通烟色和显式颜色的规则不变。未声明释放模式且直接继承官方 M18 的旧包保持固定爆点。
+- 菜单对应 `smokeFollow`、`smokeEmitter`、`smokeRetain` 和 `smokeResidual`。普通烟色和显式颜色的规则不变。未声明释放模式且直接继承官方 M18 的附属包使用固定爆点。
 
 ## 底面火与爆炸
 

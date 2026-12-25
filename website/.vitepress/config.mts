@@ -15,12 +15,12 @@ function normalizeSiteUrl(value: string): string {
   return url.href
 }
 
-const configuredSiteUrl = process.env.BT_SITE_URL?.trim()
-const siteUrl = configuredSiteUrl ? normalizeSiteUrl(configuredSiteUrl) : null
+const siteUrl = normalizeSiteUrl(process.env.BT_SITE_URL?.trim() || 'https://owoser.github.io/BedrockThrow/')
+const base = new URL(siteUrl).pathname
 const bannerUrl = siteUrl ? new URL('brand/banner.jpg', siteUrl).href : null
 const head: HeadConfig[] = [
-  ['link', { rel: 'icon', type: 'image/png', sizes: '32x32', href: '/brand/favicon-32.png' }],
-  ['link', { rel: 'icon', type: 'image/png', sizes: '128x128', href: '/brand/favicon.png' }],
+  ['link', { rel: 'icon', type: 'image/png', sizes: '32x32', href: base + 'brand/favicon-32.png' }],
+  ['link', { rel: 'icon', type: 'image/png', sizes: '128x128', href: base + 'brand/favicon.png' }],
   ['meta', { name: 'theme-color', content: '#f7f4eb', media: '(prefers-color-scheme: light)' }],
   ['meta', { name: 'theme-color', content: '#10150f', media: '(prefers-color-scheme: dark)' }],
   ['meta', { property: 'og:type', content: 'website' }],
@@ -40,6 +40,7 @@ if (bannerUrl) {
 }
 
 export default defineConfig({
+  base,
   lang: 'zh-CN',
   title: 'BedrockThrow',
   titleTemplate: ':title · BedrockThrow 文档',
@@ -94,7 +95,7 @@ export default defineConfig({
             { text: '属性与自动控件', link: '/development/properties' },
             { text: '模型与动画工作流', link: '/development/models' },
             { text: '资源替换完整示例', link: '/development/resources' },
-            { text: '客户端 C SDK', link: '/development/sdk' },
+            { text: 'C SDK 与对局集成', link: '/development/sdk' },
             { text: '协议与同步', link: '/development/protocol' }
           ]
         }
@@ -114,7 +115,6 @@ export default defineConfig({
           items: [
             { text: 'C SDK 函数表', link: '/reference/api' },
             { text: '网络包与版本协商', link: '/reference/protocol' },
-            { text: '0.3.1 → 0.4.0 迁移', link: '/reference/migration' },
             { text: '许可与来源', link: '/reference/license' }
           ]
         }

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Read-only 0.4.0 server API example. Load after BedrockThrow is enabled.
+// Read-only server API example. Load after BedrockThrow is enabled.
 #include "bedrock_throw_server_api.h"
 #ifdef _WIN32
 #include <windows.h>

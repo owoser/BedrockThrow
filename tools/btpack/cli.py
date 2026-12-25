@@ -201,8 +201,8 @@ def _blue_smoke_files(pack_id: str, pack_name: str, version: str, authors: list[
         "authors": authors,
         "description": "自定义投掷包示例",
         "type": "content",
-        "requires": {"bedrock_throw": ">=0.4.0 <0.5.0"},
-        "dependencies": {"default": "^1.1.0"},
+        "requires": {"bedrock_throw": ">=1.0.0 <2.0.0"},
+        "dependencies": {"default": "^1.0.0"},
     }
     if source_item == "bedrock_throw:m18_smoke":
         definition = {

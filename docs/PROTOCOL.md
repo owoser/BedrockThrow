@@ -1,12 +1,12 @@
-# 网络协议（0.4.0 开发版）
+# 网络协议
 
 [项目首页](../README.md) · [架构](ARCHITECTURE.md) · [SDK](SDK.md)
 
-> 本文记录 **当前 0.4.0 开发版源码中的实际网络包**。0.4.0 仍在集成阶段，双端必须使用同一构建产物；同一 `0.4.0` 版本号下的旧 gen=1（8 字节）与 gen=2（12 字节）包不能与当前 gen=3 包混搭。R6 隔离实机对应历史 gen=2 基线，当前 141 项规则、gen=3、Scope/可见性/流代际仍待统一双端构建与隔离实机复核；验证状态以 [测试计划](TESTING.md) 的记录为准。本文不把源码或离线检查写成实机通过。
+双端使用同一完整模组版本。通道名中的版本、应用层握手代际和数据包结构版本分别校验。
 
 ## 1. 通道与版本
 
-所有包使用 LeviLamina `PacketBase` 自定义通道，通道后缀为完整 `BT_VERSION`，例如 `bedrock_throw:settings/0.4.0`。`Hello` 的 `PacketVersion=1` 是 `PacketBase` 结构版本；应用层协议代际是字节 2 的 `ProtocolGeneration=3`，完整 `BT_VERSION` 仅出现在通道名中，不编码进 `Hello`。0.4.0 开发版旧构建（gen=1、8 字节 `Hello` 与 gen=2、12 字节 `Hello`）都与当前 gen=3（12 字节）共用 `/0.4.0` 通道名但不互通，不能混搭，双端必须来自同一构建产物。
+所有包使用 LeviLamina `PacketBase` 自定义通道，通道后缀为完整 `BT_VERSION`，例如 `bedrock_throw:settings/1.0.0`。`Hello` 的 `PacketVersion=1` 是 `PacketBase` 结构版本；应用层协议代际是字节 2 的 `ProtocolGeneration=3`，完整 `BT_VERSION` 仅出现在通道名中，不编码进 `Hello`。
 
 | 包 | 方向 | 当前长度/上限 | 用途 |
 | --- | --- | --- | --- |
@@ -50,7 +50,7 @@
 5. 客户端只接受当前 join 的 `requestId` 且当前确认窗口非空的 Confirm，并把**实际收到 Confirm 的网络来源**与 Confirm 中的绑定会话号记为待激活结果。Greeting 只用于回复 Ack，不绑定来源或会话。`localNetworkForDebug` / `localEqSource` 只作诊断，不参与放行，客户端也不比较本地网络标识与远端来源。
 6. 只有已进入关卡（`ClientJoinLevelEvent`）且存在有效确认结果后，`session` 才变为活跃会话；确认早于进入关卡时在 `ClientJoinLevelEvent` 中激活，确认晚到时由客户端 tick 通过 `promote` 激活。在此之前仍是 pending，不接收 Settings、姿态或动作等活跃会话数据。激活时会清空旧视图与目录同步状态，随后再接收或重拉目录。
 
-每次新的开始加入、取消加入或退出世界都会清空活跃/待激活来源和会话，清空确认窗口，推进 generation；有界的已退役 source/serial 记录阻止旧包复活，同时允许同一来源在重新加入后使用新请求获取新会话。独立服超过 200 Tick 未完成 Ack 会移除连接并断开；内置服不因该超时断开房主，但同样必须完成 gen=3 握手。本地世界与独立服使用同一套 Greeting/Ack/Confirm 路径，不因本地连接跳过确认。0.4.0 开发版旧 gen=1（8 字节 `Hello`）与 gen=2（12 字节 `Hello`）包不能与当前 gen=3 包混搭，版本号同为 `0.4.0` 也不能替代同一构建校验。
+每次新的开始加入、取消加入或退出世界都会清空活跃/待激活来源和会话，清空确认窗口，推进 generation；有界的已退役 source/serial 记录阻止旧包复活，同时允许同一来源在重新加入后使用新请求获取新会话。独立服超过 200 Tick 未完成 Ack 会移除连接并断开；内置服不因该超时断开房主，但同样必须完成 gen=3 握手。本地世界与独立服使用同一套 Greeting/Ack/Confirm 路径，不因本地连接跳过确认。
 
 ## 3. 动作输入
 
@@ -64,7 +64,7 @@
 | 10 | `slot` | 0–8 槽位 |
 | 11 | `op` | `Begin=1`、`Arm=2`、`Release=3`、`Cancel=4` |
 
-`Begin.held` 选择蓄力提示。0 沿用原版动作栏，1 关闭，2 请求透明背景。其余操作的时长语义不变。新双端通过可选通道 `bedrock_throw:charge/0.4.0` 发送 12 字节的 `ChargeHud`，依次为 `session:u32`、`action:u32`、`filled:u16`（0–16）和 `fuseTicksLeft:u16`（0 隐藏计时）。首次达到阈值后每两刻更新，客户端只绘制本次动作的分段和剩余秒数。松键、取消、退出或超过 350 毫秒未更新时隐藏。力度和引信仍由权威端计算。旧服可能仍显示原版黑底，请同步更新两端。
+`Begin.held` 选择蓄力提示。0 沿用原版动作栏，1 关闭，2 请求透明背景。其余操作的时长语义不变。新双端通过可选通道 `bedrock_throw:charge/1.0.0` 发送 12 字节的 `ChargeHud`，依次为 `session:u32`、`action:u32`、`filled:u16`（0–16）和 `fuseTicksLeft:u16`（0 隐藏计时）。首次达到阈值后每两刻更新，客户端只绘制本次动作的分段和剩余秒数。松键、取消、退出或超过 350 毫秒未更新时隐藏。力度和引信仍由权威端计算。旧服可能仍显示原版黑底，请同步更新两端。
 
 服务端只接收匹配会话、有效槽位的请求，新动作号须递增，后续操作匹配当前动作号。请求进入有界队列后由游戏线程处理。`Begin` 绑定真实物品/飞行定义和规则快照；`Arm` 只对允许温雷的定时物品生效；`Release` 锁定客户端报告力度；`Cancel` 只撤销尚未释放的动作。输入队列满时请求被丢弃，客户端仍以服务端权威结果为准。
 
@@ -85,13 +85,13 @@ catalogSize        u32             // <= 262144
 catalog            u8[catalogSize]
 ```
 
-`rules` 是 141 个规则浮点值（564 字节），旧 89 项顺序不变，新增 52 项追加在末尾；其中末尾 3 项为 `General` 全局开关 `smokeHidePlayers`、`smokeHideMobs`、`smokeHideOutlines`（默认 1）。`Settings` 固定前缀共 588 字节，`Change::Data` 为 704 字节。`permissions` 使用 `CanWrite=1`、`Local=2`、`Creative=4`。`result` 是 `State`、`Applied`、`Conflict`、`Denied`、`Invalid`、`Failed`、`Exported`、`TemplateSaved`。`catalog` 是以 `BTR1` 魔数开头的有界二进制目录，包含包信息、物品真实 ID/飞行 ID/名称、规则、默认值、物理 JSON、效果 JSON、声音映射和菜单字段。目录只编码规范字段，不允许绝对路径、密钥或未解析定义。
+`rules` 是 141 个规则浮点值（564 字节），其中末尾 3 项为 `General` 全局开关 `smokeHidePlayers`、`smokeHideMobs`、`smokeHideOutlines`（默认 1）。`Settings` 固定前缀共 588 字节，`Change::Data` 为 704 字节。`permissions` 使用 `CanWrite=1`、`Local=2`、`Creative=4`。`result` 是 `State`、`Applied`、`Conflict`、`Denied`、`Invalid`、`Failed`、`Exported`、`TemplateSaved`。`catalog` 是以 `BTR1` 魔数开头的有界二进制目录，包含包信息、物品真实 ID/飞行 ID/名称、规则、默认值、物理 JSON、效果 JSON、声音映射和菜单字段。目录只编码规范字段，不允许绝对路径、密钥或未解析定义。
 
 客户端仅处理活跃 `session` 且实际来源与当前已绑定来源一致的 `Settings`。处理结果由 `pack::receive` 返回：`Published` 表示目录有效并已提交；`Stale` 表示同一会话的较低 `registryRevision`，不覆盖当前视图（同修订可接受用于菜单回执）；`Invalid` 表示目录为空、解码/校验失败或规则非法；`Incomplete` 表示目录没有可用物品。只有 `Published` 才更新本机 `pack::view()`、规则、权限与面板；同会话失败保留上一份有效视图。新会话激活时会先清空旧视图，因此不同会话即使 `registryRevision` 较低也可以重新建立，不会沿用上一会话目录。`Settings` 不改变客户端权威规则，独立服中它只告知客户端当前服务端状态。
 
 ### Change
 
-`Change` 用于 `Alt+B` 编辑与预设操作。`itemId[128]` 为空串时编辑全局规则；否则为某个已加载物品的真实 ID（null 结尾，最多 127 字节）。`Apply` 写入当前连接可编辑的世界/服务器规则；`Import` 从预设读取；`Export`/`Template` 写出预设副本。服务端检查会话、修订号、管理员权限、`disable-remote-edit`、字段页与范围；冲突返回 `Conflict`，权限不足返回 `Denied`，规则或迁移失败返回 `Invalid`/`Failed`。全局和 Debug 规则不可由包定义修改，测试保护只影响当前连接。
+`Change` 用于 `Alt+B` 编辑与预设操作。`itemId[128]` 为空串时编辑全局规则；否则为某个已加载物品的真实 ID（null 结尾，最多 127 字节）。`Apply` 写入当前连接可编辑的世界/服务器规则；`Import` 从预设读取；`Export`/`Template` 写出预设副本。服务端检查会话、修订号、管理员权限、`disable-remote-edit`、字段页与范围；冲突返回 `Conflict`，权限不足返回 `Denied`，规则或保存失败返回 `Invalid`/`Failed`。全局和 Debug 规则不可由包定义修改，测试保护只影响当前连接。
 
 ## 5. BottlePose 展示同步
 
@@ -141,27 +141,27 @@ ceilingTicks u16, ceilingLight u16
 
 ## 8. 一致性边界与兼容性
 
-- `Hello` gen=3 通过每 join 的 `requestId` 与服务端 Confirm 绑定实际来源和会话；旧 0.4.0 gen=1（8 字节）与 gen=2（12 字节）包不能混搭。动作号必须在会话内单调，重复、过期、跨会话包不得复活已结束动作或实体。
+- `Hello` gen=3 通过每次加入的 `requestId` 与 Confirm 绑定实际来源和会话。
 - `Settings` 的目录替换是原子的，旧的 `view()` 在解码和校验完成前继续可用；同会话无效或陈旧目录保留上一份有效视图，新会话激活时清空旧视图。
 - 未取得活跃会话或没有可用目录定义时，客户端不显示 BedrockThrow 手持/飞行模型，也不取消左键，点击交给原版；只有活跃会话且选中真实投掷物时，才显示模型、取消原版左键并发送 `Request`。模型与左键必须按各自状态分离，不得互相伪装。
 - 投掷物的库存扣减、碰撞、伤害、引信和持续效果全部由权威端执行；`BottlePose`、`SoundEvent`、`FireArea` 只提供展示数据。
-- 0.3.1 在原 75 个规则后追加 14 项，火区头增加两项。0.4.0 在旧 89 项之后追加 52 项规则，共 141 项。`Settings` 的线上固定前缀为 588 字节，依次为 16 字节标量、564 字节规则、4 字节目录修订和 4 字节目录长度，之后才追加有界目录。`sizeof(Settings::Data)` 含 `std::vector` 宿主布局，不是线上头长。`Change::Data` 为 704 字节定长结构。每版通道后缀随 `BT_VERSION` 变化，双端和客户端必须同版。
+- `Rules` 有 141 项，`Settings` 的固定前缀为 588 字节，`Change::Data` 为 704 字节。
 - 烟雾、闪光、作用域与可见性由权威端维护状态并发送快照/修订，客户端只算表现或读取只读查询。`GetBedrockThrowServerApi` 提供只读烟雾线段、闪光状态和感知查询；`GetBedrockThrowScopeApi` v1 提供作用域生命周期、角色绑定、分范围统计、烟雾线段与隐藏/轮廓查询。作用域隔离是服务端权威分房：不通过 `Input`/`Settings` 传输作用域编号供客户端自选；投掷物、火区、闪光、弹道、粒子与声音按冻结的作用域分配，跨作用域目标在查询与出站过滤中不可见，观众绑定仅接收表现且不能投掷。
-- 逻辑房间同步已通过服务端分房与 `streamEpoch` 实现；投掷实体逐帧同步、完整宿主托管、写入型 SDK 与第三方 DLL 热卸载仍属后续版本，当前源码不把这些规划当作已实现入口。相关演化以 [PROGRESS.md](PROGRESS.md) 和后续协议版本为准。
+- 服务端按作用域分房，客户端通过 `streamEpoch` 丢弃过期烟雾数据。
 
 ## 9. 爆炸与底面火
 
-`bedrock_throw:blast/0.4.0` 是可选下行通道。依次传输会话 `u32`、维度 `i32`、三个 `f32` 坐标、环境 `u8`（0 地面、1 空中、2 水下）和三个置零的保留字节。无需发送逐帧数据。客户端只接收当前会话和维度的合法事件，按距离与本机偏好分层绘制。每刻最多 96 次发射，活动事件上限 64，等待队列上限 256。
+`bedrock_throw:blast/1.0.0` 是可选下行通道。依次传输会话 `u32`、维度 `i32`、三个 `f32` 坐标、环境 `u8`（0 地面、1 空中、2 水下）和三个置零的保留字节。无需发送逐帧数据。客户端只接收当前会话和维度的合法事件，按距离与本机偏好分层绘制。每刻最多 96 次发射，活动事件上限 64，等待队列上限 256。
 
 `FireArea` 的 `face=0` 为方块底面。到达各格延迟后持续 `ceilingTicks` 刻，整个区域寿命优先。`ceilingLight` 取 0 或 1，客户端还要遵循本机光照开关。移除包的格数为零。
 
-## 10. Smoke 同步（0.4.0）
+## 10. Smoke 同步（1.0.0）
 
 烟雾包全部可选且不带独立模组依赖。当前运行时由服务端发送 `SmokeSnapshot`、`SmokeDelta` 和 `SmokeRemove`，客户端发送 `SmokeRequest`。`SmokeEvent` 的编解码与客户端应用路径已保留，但服务端尚未独立发流，挖洞、穿行扰动和 M67 驱散结果并入 `SmokeDelta op=Terrain` 或完整快照。四个下行头（Snapshot、Delta、Event、Remove）尾部均扩展 `uint32_t streamEpoch`：服务端在同一会话内按玩家维度或对局作用域换房递增（换会话从 1 起，回绕跳过 0），客户端 `StreamEpochGate` 丢弃低于当前的旧代际包，遇到更高代际先清空副本和名牌目标再应用新流；`streamEpoch=0` 仅保留给旧测试夹具，当前服务端始终发送 ≥1。
 
 - `SmokeSnapshot` 头 80 字节，每格固定 20 字节。权威细胞以 29 位有符号世界格坐标、四组 11 位计时、8 位浓度、2 位标志和 8 位回填端点压缩编码，保留完整权威状态。单块最多 200 格，整包最大 80 + 200 × 20 = 4080 字节；单团最多 4096 格，需要最多 21 块，协议上限为 32 块。`occlusionMilli` 取值 250–8000，`flags` 使用固定位定义。接收端按修订号和 chunk 元数据暂存，集齐全部块后才替换副本，缺块、重复块、未知标志位或元数据不一致按非法或缺口处理。
 - `SmokeDelta` 头 56 字节（尾部 `streamEpoch` 复用原填充），最多 64 格，每格同样使用 20 字节权威编码。`baseRevision` 指出来源权威修订，客户端必须从当前修订连续应用，非法基础修订返回缺口。`op=Source(0)` 表示跟随源坐标变化，`sourceChanged=1`，可带 0 至 64 格补丁。`op=Terrain(1)` 表示所有非源几何补丁，`sourceChanged=0` 且至少携带 1 格。同一刻同一烟团的多次增删、移动和挖洞折叠为一个最终修订，补丁按体素取最后一次状态，`baseRevision` 保留刻初修订；补丁超过 64 格时改发完整快照。当前运行时把地形变化、弹道挖洞、M67 驱散和玩家或生物穿行扰动统一编码为 `op=Terrain`。
-- `SmokeEvent` 头 72 字节（尾部 `streamEpoch` 复用原填充），携带 `sourceKey`、`segmentKey`、起止点、半径、保持刻数和回填刻数，`Ray` 与 `Sphere` 使用同一校验边界。当前编码器和客户端解析保留该包，0.4.0 权威运行时尚未启用独立事件发流，已接受的挖洞或驱散通过 `SmokeDelta op=Terrain` 或完整快照下发。
+- `SmokeEvent` 头 72 字节（尾部 `streamEpoch` 复用原填充），携带 `sourceKey`、`segmentKey`、起止点、半径、保持刻数和回填刻数，`Ray` 与 `Sphere` 使用同一校验边界。当前编码器和客户端解析保留该包，权威运行时尚未启用独立事件发流，已接受的挖洞或驱散通过 `SmokeDelta op=Terrain` 或完整快照下发。
 - `SmokeRemove` 头 28 字节（尾部扩展 `streamEpoch`）；`volumeId=0` 且 `reason=Resync` 表示整维清空。`SmokeRequest` 头 24 字节。单烟团请求的 `knownRevision` 与服务端当前修订相同则无需回包；若服务端保留的最近增量可连续补齐，按请求顺序发送增量，否则发送完整快照。`RequestAll` 的 `knownRevision=0` 执行整维清空后全量快照；非零时逐个烟团尝试增量补齐，不能补齐的烟团发送快照。
 - 客户端只在当前 `session`、`dimension`、作用域对应的流代际内接受包；低代际包丢弃，高代际先重置副本，同一代际内修订号必须单调递增。缺口/非法包按烟团 12 刻、全集 20 刻节流请求重同步，溢出队列直接请求 `RequestAll`；迟到包不能拼接半张烟体。客户端未完成快照上限为 32，单片静默 60 刻超时；重发下限最多 64 项、300 刻后回收；已移除 ID 以压缩区间记录，区间数量上限 256，超过后推进低水位且不阻断仍活跃的低号烟团。入站队列容量为 1024 包，可覆盖 32 个烟团各 32 块的突发，也覆盖默认 8 烟团 × 32 块的预算检查。
 - 增量可以晚于或早于客户端本地步进到达。服务端在增量中给出权威年龄，客户端对未补丁体素按年龄差统一补步，对延迟到达的补丁先恢复补丁时刻再推进到本地当前年龄，保证真实厚度、名牌和画面使用同一权威细胞状态。
@@ -184,7 +184,7 @@ ceilingTicks u16, ceilingLight u16
 
 教学包 `test:blue_smoke` 由 `effects.smoke.color` 生成并回写 `smoke_particle=test:blue_smoke_smoke`，编译后的固定爆点规则为 `smokeFollow=0`、`pvpHideName=1`、`tint=0`。它的自定义粒子继承 `textures/particle/bt_smoke_volume` 纹理，生成的粒子定义带 8 个瞬时粒子和 0.46 秒寿命。它的权威快照标志应为 `0x18`，即 `PvpHideName(0x08) | CustomParticle(0x10)`，不包含 `FollowSource(0x01)`。
 
-## 11. Flash 三通道同步（0.4.0）
+## 11. Flash 三通道同步（1.0.0）
 
 `FlashSnapshot` 的 `Data` 固定 120 字节，包含 `serverTick:u64`、`session:u32`、`revision:u32`、`dimension:i32`、`flags:u32`、`tinnitusGain:f32`、三个 8 字节通道和 64 字节可选耳鸣事件。每通道为 `intensity:f32`、`holdMs:u16`、`recoverMs:u16`，三通道顺序固定为视觉、听觉、震荡。`flags` 仅允许 `ClearSnapshot=1`，清场包要求三通道全零、耳鸣增益为零且无自定义事件。
 
@@ -194,11 +194,9 @@ ceilingTicks u16, ceilingLight u16
 
 握手诊断可在测试进程启动环境中设置 `BT_SMOKE_DEBUG=1`，结合客户端 `BT input debug` 与服务端 `BT protocol` 日志判断。
 
-1. **确认构建与通道**：两端必须使用同一 0.4.0 构建产物。若客户端没有 `BT protocol gen=3 server greeting 0.4.0`，或服务端没有 `BT protocol gen=3 client acknowledged 0.4.0`，先检查是否混用了旧 gen=1（8 字节）或 gen=2（12 字节）包、是否加载了正确 DLL，以及通道后缀是否为 `bedrock_throw:hello/0.4.0`。
+1. **确认构建与通道**。两端必须使用同版 DLL。检查客户端 `BT protocol gen=3 server greeting 1.0.0`、服务端 `BT protocol gen=3 client acknowledged 1.0.0` 和通道后缀 `bedrock_throw:hello/1.0.0`。
 2. **检查每 join 请求**：客户端 `lifecycle kind=begin` 应带非零 `request`；`greeting offer result=acked` 应带相同的 `request` 与收到的挑战号。若出现 `no_request`、`stale_request`、`wrong_request`，通常是旧包或已离开的 join 迟到，退出当前世界并重新进入以创建新的 `requestId`。
 3. **检查 Confirm 与来源**：`greeting confirmation result=staged`（或重复包的 `duplicate`）应来自与实际 Ack 对应的连接；`wrong_source`、`retired`、`superseded` 不会改变当前来源，不应手动复用旧会话。之后客户端应在 tick 中看到非零 `promotion result=<session>` 和 `phase=in_level`。
 4. **检查目录同步**：`promotion` 后应有 `BT input debug settings result=true reason=published` 并伴随 `viewItems>0`。若最早一份 Settings 早于会话激活，日志会显示 `pending_session_not_active`，客户端在激活后通过 `Change(op=Refresh)` 自动补拉（约 500ms 起、约 2s 间隔、最多 8 次）；日志中的 `BT input debug resync` 可核对尝试次数。持续空目录时检查 `stale_revision`、`invalid_catalog`、`incomplete_catalog` 与宿主端包编译/资源缓存。
 5. **恢复**：协议失败时不伪造会话或手动注入字段。退出世界后重新进入（本地世界）或断开后重新连接（独立服）会生成新的请求号并清理旧视图；若独立服已因 200 Tick 超时断开，更新双端为同一构建后再连接。纯包加载或模型配置错误按各自日志排查，不以空目录继续投掷。
 6. **失败时的可见边界**：在没有活跃会话或没有可用目录时，客户端不显示 BedrockThrow 模型，左键不会被本模组取消，保持原版交互；在活跃会话且选中真实投掷物后，模型显示与左键取消才同时启用。若日志显示 `session`/`viewItems` 正常而模型与左键仍相反，应记录 `BT input debug click` 的 `result`、`session`、`viewItems`、`holding` 与握手链作为缺陷证据。
-
-以上内容描述当前源码协议与离线可核对行为，不代表隔离实机已经通过。

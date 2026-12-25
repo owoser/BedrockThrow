@@ -1233,7 +1233,7 @@ TOP_LEVEL_FIELDS = frozenset({
 
 
 def legacy_migration_warnings(item: Mapping[str, Any], *, legacy: bool = False) -> list[str]:
-    """Describe legacy duration and semantic fields that map into 0.4.0."""
+    """Describe legacy duration and semantic fields that map into 1.0.0."""
     raw_rules = item.get("rules") if isinstance(item.get("rules"), Mapping) else {}
     raw_effects = item.get("effects") if isinstance(item.get("effects"), Mapping) else {}
     flash = raw_effects.get("flash") if isinstance(raw_effects.get("flash"), Mapping) else {}
@@ -1248,13 +1248,13 @@ def legacy_migration_warnings(item: Mapping[str, Any], *, legacy: bool = False) 
     explicit_flash = ("blindHold" in raw_rules or "blindFade" in raw_rules
                       or bool(flash_keys & FLASH_NEW_CURVE_KEYS))
     if legacy_flash and not explicit_flash:
-        notices.append("legacy blind duration maps to blindHold/blindFade; prefer the 0.4.0 curve fields")
+        notices.append("legacy blind duration maps to blindHold/blindFade; prefer the 1.0.0 curve fields")
 
     legacy_hearing = "ringing" in raw_rules or bool(tinnitus_keys & {"duration", "seconds", "ringing"})
     explicit_hearing = ("deafHold" in raw_rules or "deafRecover" in raw_rules
                         or bool(tinnitus_keys & TINNITUS_NEW_CURVE_KEYS))
     if legacy_hearing and not explicit_hearing:
-        notices.append("legacy ringing duration maps to deafHold/deafRecover; prefer the 0.4.0 curve fields")
+        notices.append("legacy ringing duration maps to deafHold/deafRecover; prefer the 1.0.0 curve fields")
 
     back_value: Any = None
     if "back" in raw_rules:
@@ -1266,10 +1266,10 @@ def legacy_migration_warnings(item: Mapping[str, Any], *, legacy: bool = False) 
     if back_value is not None:
         numeric = float(back_value) if _is_number(back_value) and not isinstance(back_value, bool) else None
         if numeric is None or abs(numeric - 12.0) > 1e-9:
-            notices.append("legacy back percentage is preserved as 0-100; the 0.4.0 default is 12")
+            notices.append("legacy back percentage is preserved as 0-100; the 1.0.0 default is 12")
 
     if legacy and ("aiCover" in raw_rules or bool(smoke_keys & {"cover", "aicover", "ai_cover"})):
-        notices.append("legacy aiCover is migrated to 0.4.0 smoke perception coverage; verify the perception fields")
+        notices.append("legacy aiCover is migrated to 1.0.0 smoke perception coverage; verify the perception fields")
 
     radius: float | None = None
     if "flashRadius" in raw_rules and _is_number(raw_rules.get("flashRadius")):
@@ -1304,7 +1304,7 @@ def _effect_rule_for_path(kind: str | None, module: str, param: str) -> str | No
 
 
 def introduced_040_paths(item: Mapping[str, Any]) -> list[str]:
-    """Return explicitly authored 0.4.0-only fields in a raw item definition."""
+    """Return explicitly authored 1.0.0-only fields in a raw item definition."""
     paths: list[str] = []
     kind = item.get("kind") if isinstance(item.get("kind"), str) else None
     for table_name in ("rules", "defaults"):

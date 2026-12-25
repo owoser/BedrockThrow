@@ -2,14 +2,14 @@
   "format_version": 1,
   "id": "default",
   "name": "官方默认包",
-  "version": "1.1.0",
+  "version": "1.0.0",
   "authors": [
     "BedrockThrow"
   ],
   "description": "四件官方投掷物、完整默认规则与可覆盖的展示资源引用。",
   "type": "content",
   "requires": {
-    "bedrock_throw": ">=0.4.0 <0.5.0"
+    "bedrock_throw": ">=1.0.0 <2.0.0"
   },
   "dependencies": {}
 }

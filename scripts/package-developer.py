@@ -34,6 +34,7 @@ EXAMPLES = (
 )
 
 QUICKSTART = r"""BedrockThrow @VERSION@ 开发者包
+在线指南 https://owoser.github.io/BedrockThrow/development/tutorial-first-pack.html
 在解压目录打开 PowerShell，按顺序运行以下命令创建 demo 包并完成校验、编译和打包。
 .\btpack.exe create --root . --id demo
 .\btpack.exe validate --root .

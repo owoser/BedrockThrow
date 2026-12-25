@@ -1,12 +1,12 @@
 # 属性参考（真实数据）
 
-本页的属性表在构建时自动解析 `src-common/config/Rules.h`，0.4.0 当前共 **141 项规则、8 个模块**。字段名称、默认值、范围、步长与源码保持一致，搜索框按显示名、JSON Key 与模块匹配。
+本页的属性表在构建时自动解析 `src-common/config/Rules.h`，共 **141 项规则、8 个模块**。字段名称、默认值、范围、步长与源码保持一致，搜索框按显示名、JSON Key 与模块匹配。
 
-表中显示框架初值，物品定义可以另设默认值。例如 `smokeFollow` 的兼容初值是 0（固定爆点），官方 M18 使用 1（跟随弹体）。`back` 在 0.4.0 的默认值为 12%，步长 1，旧存档或旧包的显式值保持原值。`bounce` 和 `friction` 也随物品变化。见[物理和烟源示例](/reference/packs#弹跳与水阻)。
+表中列出框架初值。单个物品可以另设默认值，例如 `smokeFollow` 初值为 0（固定爆点），官方 M18 选择 1（跟随弹体）。`bounce` 和 `friction` 也随物品变化。见[物理和烟源示例](/reference/packs#弹跳与水阻)。
 
 `smokeHeight` 的默认值为 5 格，半径 6 格与 4096 体素预算保持不变。烟雾以落点地形为底向上覆盖，烟顶随扩散和烟冠相位起伏。已有存档或包显式写入的 `3.5` 会保留为覆盖值，不随默认值更新改写；需要采用新高度时请在包内写 `5` 或在 Alt+B 重置该项。
 
-`smokeActive` 的默认值当前为 **32**，标签为“每作用域活跃烟团上限”（原“每维活跃烟团上限”默认 8）；旧存档、预设或旧包显式写入的 `8` 等值会原样保留，不随默认值调整改写。运行时按 `scopeId + dimension` 预留额度，取消或清场归还。
+`smokeActive` 默认 32。运行时按 `scopeId + dimension` 预留额度，取消或清场后归还。
 
 `General` 页新增三个全局烟雾可见性开关：`smokeHidePlayers`（烟雾中隐藏玩家）、`smokeHideMobs`（烟雾中隐藏生物）、`smokeHideOutlines`（烟雾中隐藏轮廓），默认均为 `1`，只能由全局规则编辑，包不能覆盖。现有 `pvpHideName`（`Perception` 共享页、默认 `1`）继续控制烟外 PvP 名牌。隐藏只影响可见性与轮廓，不阻断穿烟攻击、伤害或弹道。
 
@@ -41,7 +41,7 @@
 - `minDamage <= maxDamage`。
 - 开启近距离必杀时 `killRadius <= radius`。
 - 烟雾 `grow + fade <= smokeLife`。
-- `flashFullRadius <= flashRadius`，`flashConcussRadius <= flashRadius`。旧 Schema 1–6 或未写新半径字段的旧包会在迁移时把新默认值收敛到合法的 `flashRadius`，Schema 7 显式写出的冲突值直接拒绝。
+- `flashFullRadius <= flashRadius`，`flashConcussRadius <= flashRadius`。显式设置冲突的半径会导致校验失败。
 - `back` 的步长为 1，支持 12、13 等任意整数百分比。
 - 数值必须有限、在允许范围内并符合步长。六个 Physics 字段保留范围内的浮点值，0.01 仅是面板调整步长。
 

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// C++20 consumer for the read-only 0.4.0 server query table.
+// C++20 consumer for the read-only server query table.
 #include "bedrock_throw_server_api.h"
 #ifdef _WIN32
 #include <windows.h>

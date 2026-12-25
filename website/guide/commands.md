@@ -79,7 +79,7 @@ Set-Location .\mods\BedrockThrow
   → host::validate()
   → host::sameResources() 比较 preview 与 compiled 的 behavior_pack / resource_pack
   → 资源一致时才调用 panel::reload()
-  → 加载 preview 规则、兼容性检查、迁移/清理规则并同步在线玩家
+  → 加载 preview 规则、兼容性检查、整理规则并同步在线玩家
 ```
 
 - `validate` 失败不会改动当前有效注册表；`reload` 在任一步失败都会保留当前注册表、规则与世界配置。
@@ -103,7 +103,7 @@ Set-Location .\mods\BedrockThrow
 游客:     只接收状态 ──► Alt+B 本机表现 ──► controls.txt
 ```
 
-0.4.0 世界规则文件使用 schema 7；读取 schema 1–6 时按迁移规则转换，写入前会保留旧文件备份。旧 `back` 保存值继续保留，旧 `blind`/`ringing` 会映射到 0.4.0 曲线字段。快捷键、音量及「火焰与爆炸」偏好仍在 `controls.txt`。
+权威端以 schema 7 保存规则。玩家的快捷键、音量和特效偏好保存在本机 `controls.txt`。
 
 ## 编译器诊断与排错
 

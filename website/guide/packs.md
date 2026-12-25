@@ -1,6 +1,6 @@
 # Throw Pack 入门
 
-Throw Pack 是 0.4.0 的内容扩展格式：一个目录或安全展开的 ZIP，根下是 `pack.json`、`data/`、`assets/` 与可选的 `patches/`。它既描述玩法规则，也描述资源和菜单展示。
+Throw Pack 是 1.0.0 的内容扩展格式：一个目录或安全展开的 ZIP，根下是 `pack.json`、`data/`、`assets/` 与可选的 `patches/`。它既描述玩法规则，也描述资源和菜单展示。
 
 ## 目录结构
 
@@ -35,8 +35,8 @@ packs/test/
   "authors": ["示例作者"],
   "description": "示例内容包",
   "type": "content",
-  "requires": { "bedrock_throw": ">=0.4.0 <0.5.0" },
-  "dependencies": { "default": "^1.1.0" }
+  "requires": { "bedrock_throw": ">=1.0.0 <2.0.0" },
+  "dependencies": { "default": "^1.0.0" }
 }
 ```
 
@@ -89,9 +89,9 @@ packs/test/
 
 继承定义只强制 `id` 与 `extends`。编译器会补齐名称、类型、规则默认值、飞行 ID、资源与菜单字段，禁止继承父 `id` 或父 `flight`。
 
-`smokeHeight` 的默认值为 5 格，半径 6 格与 4096 体素预算保持不变。继承时省略该字段会采用 5 格，显式写入 `3.5` 的旧包或存档会保留自己的覆盖。烟雾以落点地面为底向上覆盖，烟顶随扩散和烟冠相位起伏。
+`smokeHeight` 默认 5 格，半径 6 格，单团预算 4096 个体素。省略高度时使用默认值，也可指定 `3.5` 等自定义高度。
 
-`smokeActive` 的默认值当前为 **32（每作用域活跃烟团上限）**。上面的示例特意显式写了 `8`，用于保留与 `examples/packs/test` 一致的旧显式值；新包省略该项会得到 32，而已有存档、预设或包显式写入的 `8` 会原样保留。
+每个作用域内的 `smokeActive` 默认 32。教学包 `test` 显式设为 8。
 
 ### 烟色与预设
 
@@ -110,11 +110,9 @@ packs/test/
 | `flash` | M84 闪光震撼弹 | `timer` |
 | `bottle` | 燃烧瓶 | `impact` |
 
-0.4.0 的规范规则共 141 项。旧 89 项保持原顺序，新增字段涵盖 M18 体素尺寸、有效高度、体素预算、活跃烟团（默认 32，`smokeActive` 标题改为每作用域上限）、射线挖洞和穿行动作，M67 烟雾驱散，M84 满效与震荡半径、保持恢复时间、玻璃透射、烟雾衰减，18 项通用 `Perception` 感知参数（含 `pvpHideName`），以及 3 项 `General` 全局烟雾可见性开关 `smokeHidePlayers`、`smokeHideMobs`、`smokeHideOutlines`（默认 1）。
+[属性表](/reference/properties)列出全部 141 项规则。`General` 中的 `smokeHidePlayers`、`smokeHideMobs` 和 `smokeHideOutlines` 分别控制玩家、生物与轮廓遮挡，默认开启。
 
 `Perception` 是允许所有 `kind` 使用的共享物品页，其余模块仍按物品类别约束。编译器规范化后，`menu.fields[].key` 使用 `Rules.h` 中的规范 Key。包不能修改 `General` 全局规则（包含上述 3 项可见性开关）或 Debug 规则，也不能沿用父飞行实体 ID。实体/轮廓隐藏由权威端控制，现有 `pvpHideName` 继续控制烟外 PvP 名牌；隐藏不阻断穿烟攻击。
-
-旧包若只写 `blind` 或 `ringing`，编译器会保留原字段并按旧总时长派生 0.4.0 曲线字段，同时给出 `W_LEGACY_RULE_MIGRATION` 警告。`back` 默认改为 12%，步长为 1，旧包或旧配置中已保存的百分比保持原值。
 
 ## 示例包与脚手架的区别
 
@@ -152,6 +150,6 @@ Set-Location .\mods\BedrockThrow
 | 独立服分发包 | 只把包放入服务端 `mods/BedrockThrow/packs/` 并重启服务端；客户端保持同版核心，重新连接即可接收目录和资源 |
 | 规则热重载 | 仅规则/菜单兼容更新且资源树未变时，管理员可使用 `/bt packs reload` |
 
-独立服无需把 `test` 包或贴图复制到客户端。当前实测中，仅安装 `default` 的客户端连接包含服务端 `test` 的服务器后，可接收该包并正常投掷。`default` 是基线包，不能被禁用。
+独立服无需把 `test` 包或贴图复制到客户端。仅安装 `default` 的客户端连接包含服务端 `test` 的服务器后，可接收该包并正常投掷。`default` 是基线包，不能被禁用。
 
 下一步请阅读[第一个 Throw Pack 教程](/development/tutorial-first-pack)、[资源替换完整示例](/development/resources)与[Throw Pack 清单参考](/reference/packs)。

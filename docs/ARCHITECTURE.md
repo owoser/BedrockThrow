@@ -1,8 +1,8 @@
 # 架构与构建
 
-[项目首页](../README.md) · [网络协议](PROTOCOL.md) · [进度与决策](PROGRESS.md)
+[项目首页](../README.md) · [网络协议](PROTOCOL.md) · [回归清单](TESTING.md)
 
-本文对应 **0.4.0 开发版**，使用 141 项规则和 Hello gen=3。双端同源构建已完成，单客户端隔离实机覆盖握手与 M18 投掷、出烟和消散。Scope 与逐观察者可见性已完成离线回归，多人验收边界见[进度记录](PROGRESS.md)和[测试记录](TESTING.md)。
+BedrockThrow 共用 141 项规则和 Hello gen=3。单机内置服与独立服使用同一套权威逻辑。
 
 ## 1. 模块依赖
 
@@ -27,10 +27,10 @@ packs/<id>/ ──tools/btpack──► behavior_pack + resource_pack + registry
 
 | 路径 | 职责 |
 | --- | --- |
-| `src-common/config/Rules.h` | 141 个扁平规则字段、8 个页面、范围/步长与跨字段约束。旧 89 项顺序不变；新增 M18/M67/M84、共享 `Perception` 字段以及 `General` 全局开关 `smokeHidePlayers`、`smokeHideMobs`、`smokeHideOutlines` |
+| `src-common/config/Rules.h` | 141 个扁平规则字段、8 个页面、范围/步长与跨字段约束。包含 M18/M67/M84、共享 `Perception` 字段以及 `General` 全局开关 `smokeHidePlayers`、`smokeHideMobs`、`smokeHideOutlines` |
 | `src-common/pack/Registry.h/.cpp` | `Catalog`、`Item`、`Info`、权威/视图快照、`BTR1` 二进制目录编解码、`Settings` 回写与 256 KiB 上限 |
 | `src-common/protocol/` | `Hello`（gen=3）、`Input`、`Settings/Change`、`BottlePose`、`SoundEvent`、`FireArea`、`SmokeSnapshot/Delta/Event/Remove/Request`（四个下行头尾部带 `streamEpoch`）、`FlashSnapshot/Query` |
-| `src-common/state/Smoke.h`、`SmokeReplica.h` | 0.4.0 体素烟雾算法、实际厚度 DDA、挖洞回填、权威容器与客户端修订副本 |
+| `src-common/state/Smoke.h`、`SmokeReplica.h` | 体素烟雾算法、实际厚度 DDA、挖洞回填、权威容器与客户端修订副本 |
 | `src-common/state/Flash.h`、`FlashRules.h`、`Perception.h` | M84 三通道公式、规则到配置映射、生物感知纯状态机 |
 | `src-runtime/pack/Host.cpp` | 读取本地 `packs/`，调用 Python 编译器，维护隔离缓存、部署目标与资源回退 |
 | `src-runtime/pack/Commands.cpp` | `/bt` 管理命令、权限检查、验证/重载/发放入口 |
@@ -40,9 +40,9 @@ packs/<id>/ ──tools/btpack──► behavior_pack + resource_pack + registry
 | `src-runtime/Scope.h/.cpp`、`sdk/include/bedrock_throw_scope_api.h` | 对局作用域生命周期、角色绑定、分范围统计与版本化 C ABI：`create`/`destroy`、`bindPlayer`/`bindMob`/`spectate`、`unbind`、`query_smoke_line`、`query_hidden`/`query_outline`、`query_scope_stats` |
 | `src-runtime/visibility/` | 逐观察者烟雾遮挡、实体隐藏/恢复与轮廓隐藏；`Visibility.h` 生命周期与 `Occlusion.h`/`VisibilityState.h` 判定，`Packets.cpp` 过滤出站包 |
 | `src-runtime/Trajectory.cpp`、`compat/TaczProbe.*` | 内联在现有模组目标内，仅扫描活跃烟雾维度的真实实体轨迹段，精确探测 TaCZ `1.2.0-beta.3` 并按能力报告降级，不链接 TaCZ 库 |
-| `src-runtime/PerceptionApi.cpp`、`sdk/include/bedrock_throw_server_api.h` | 0.4.0 只读服务端查询函数表：烟雾线段、闪光状态、感知结果 |
+| `src-runtime/PerceptionApi.cpp`、`sdk/include/bedrock_throw_server_api.h` | 只读服务端查询函数表：烟雾线段、闪光状态、感知结果 |
 | `src-runtime/Foley.cpp` | 权威端空间音效路由、距离衰减、每物品声音事件覆盖 |
-| `src-runtime/Panel.cpp` | schema 7 规则保存、schema 1–6 备份迁移、全局与每物品编辑、预设导入导出、权威目录发布与同步 |
+| `src-runtime/Panel.cpp` | schema 7 规则保存、全局与每物品编辑、预设导入导出、权威目录发布与同步 |
 | `src-client/core/Client.cpp` | 输入采集、动作预测、视角/姿态插值、注册表视图消费、光束与移动光照，并接入 `SmokeView`、`FlashView`、`LocalPrefs` 的加载、每刻更新、停用和退出清理 |
 | `src-client/core/Audio.cpp`、`FlashAudio.*`、`SmokeView.*`、`SmokeRender.*`、`FlashView.*` | 本机短音与按事件音频压制、按会话/维度/作用域和 `streamEpoch` 管理烟雾副本、远距核心样本与细节采样/名牌遮挡、闪光帧层与耳鸣协调 |
 | `src-client/core/LocalPrefs.h` | `controls.txt` 的本机画质、烟雾粒子回退、深色闪光、关闭屏幕震颤和关闭耳鸣位 |
@@ -74,7 +74,7 @@ packs/<id>/ ──tools/btpack──► behavior_pack + resource_pack + registry
 
 ### 握手与会话
 
-`Hello` 当前固定 12 字节，字节 2 为 `ProtocolGeneration=3`，操作码为 Greeting(`0`)、Ack(`1`)、Confirm(`2`)，`serial` 与 `requestId` 各为 32 位小端。`PacketVersion=1` 是 `PacketBase` 结构版本，不能替代应用层代际。0.4.0 开发版旧 gen=1（8 字节）与 gen=2（12 字节）包都和当前 gen=3 包共用 `/0.4.0` 通道名但不能混搭，双端必须来自同一构建。
+`Hello` 当前固定 12 字节，字节 2 为 `ProtocolGeneration=3`，操作码为 Greeting(`0`)、Ack(`1`)、Confirm(`2`)，`serial` 与 `requestId` 各为 32 位小端。`PacketVersion=1` 是 `PacketBase` 结构版本，不能替代应用层代际。
 
 - 客户端在每次开始加入时生成非零 `requestId` 并推进 generation。服务端为每个连接分配非零挑战号并发送 Greeting；客户端用 Ack 回传挑战号和当前请求号，等待期间每 500ms 重试。
 - 服务端首次收到同来源、同挑战和有效请求号的 Ack 后建立 ready 连接，并由挑战号与请求号派生一个不与其它 ready 连接重复的绑定会话号。Confirm 的 `serial` 是该绑定会话号，不是挑战号；重新发送 Confirm 不会更换已绑定会话。
@@ -84,7 +84,7 @@ packs/<id>/ ──tools/btpack──► behavior_pack + resource_pack + registry
 
 ### 规则编辑与热更新
 
-`Panel` 把全局字段和每物品字段合并为有效规则，落盘后发布新的权威目录并广播 `Settings`。每件物品使用自身 `defaults` 与规则页覆盖，通用和 Debug 字段来自全局规则。配置保存使用 schema 7，可迁移旧 schema 1–6 并在写入前备份旧文件。旧 `back` 保存值保留，旧 `blind`/`ringing` 在缺少新曲线字段时按旧总时长迁移；旧小 `flashRadius` 先协调新半径默认值再校验，schema 7 的显式冲突值直接拒绝。
+`Panel` 把全局字段和每物品字段合并为有效规则，落盘后发布新的权威目录并广播 `Settings`。每件物品使用自身 `defaults` 与规则页覆盖，通用和 Debug 字段来自全局规则。配置保存使用 schema 7，显式冲突的半径会被拒绝。
 
 `/bt packs reload` 的安全顺序固定为：
 
@@ -95,7 +95,7 @@ host::validate()
   → 成功后向在线兼容会话重新发送 Settings
 ```
 
-`validate()` 只写 `cache/preview`。`sameResources()` 为假时拒绝热重载，因为资源或物品结构变化不能通过当前运行中的目录热替换；这包括模型、贴图、声音、粒子及注册物品集合变化。`panel::reload()` 读取预览注册表，检查结构兼容性，迁移/清理规则状态并重新发布有效规则。失败路径保留当前权威规则和目录。
+`validate()` 只写 `cache/preview`。`sameResources()` 为假时拒绝热重载，因为资源或物品结构变化不能通过当前运行中的目录热替换；这包括模型、贴图、声音、粒子及注册物品集合变化。`panel::reload()` 读取预览注册表，检查结构兼容性，整理规则状态并重新发布有效规则。失败路径保留当前权威规则和目录。
 
 ## 3. 运行时数据流
 
@@ -115,7 +115,7 @@ host::validate()
 
 物理步进由 `FlightPhysics.h` 和 `Game.cpp` 执行。每刻最多处理五段碰撞，沿路径比较首个水格与实体方块碰撞的先后。入水限速，水下碰底改用 `waterBounce`。材质影响可调，每次有效反弹后降低后续回弹，法向速度上限为每刻 6 格。静止时复查支撑。燃烧瓶保持碰撞破碎和遇水熄灭。
 
-M18 烟雾由 `bt::smoke::World` 以默认 0.5 格边长、6 格半径、5 格高度、单团 4096 体素预算和 **每作用域 32 个活跃烟团上限**维护；`smokeActive` 的默认值为 32，旧包或存档显式写入的 8 同样保留。烟雾世界按 `bt::scope::Id` 分房（同作用域内再按维度），固定模式在触发点扩散，跟随模式只更新唯一载体烟源，旧位置作为 `Detached` 尾巴衰减，释放后的主体烟体留在释放位置并按寿命消散。投掷开始前按 `scopeId + dimension` 预留烟团额度，取消/清场归还，多个并发投掷不能突破上限。`rule::limit` 按作用域计数，服务端另有全局安全上限 192，避免多个房间耗尽整个关卡。
+M18 烟雾由 `bt::smoke::World` 以默认 0.5 格边长、6 格半径、5 格高度、单团 4096 体素预算和 **每作用域 32 个活跃烟团上限**维护；`smokeActive` 的默认值为 32。烟雾世界按 `bt::scope::Id` 分房（同作用域内再按维度），固定模式在触发点扩散，跟随模式只更新唯一载体烟源，旧位置作为 `Detached` 尾巴衰减，释放后的主体烟体留在释放位置并按寿命消散。投掷开始前按 `scopeId + dimension` 预留烟团额度，取消/清场归还，多个并发投掷不能突破上限。`rule::limit` 按作用域计数，服务端另有全局安全上限 192，避免多个房间耗尽整个关卡。
 
 - 地形密封、局部方块变化、线性有效浓度、实际厚度 DDA、射线/球体/盒体挖洞回填、M67 驱散和重叠上限都在共享状态层完成。
 - 玩家与活体生物穿行按前后 AABB 中心和逐团 `smokeWalkRadius` 做扫掠盒判定，按 `smokeWalkStrength` 相对原始目标浓度降浓并在 `smokeWalkRefill` 内回填。扰动按烟团逐刻累计，单团每刻最多 24 格，所有烟团合计最多 64 格，多个实体同刻作用于同一烟团时共享 24 格额度，交错命中保留更深或更久的孔洞。
@@ -142,7 +142,7 @@ M18 烟雾由 `bt::smoke::World` 以默认 0.5 格边长、6 格半径、5 格�
 
 ## 4. 网络与表现边界
 
-当前网络协议以 [PROTOCOL.md](PROTOCOL.md) 为准。`Hello` gen=3 通过 Greeting/Ack/Confirm 绑定每 join 请求、服务端挑战、实际 Confirm 来源和绑定会话号，旧 gen=1（8 字节）与 gen=2（12 字节）的 0.4.0 包不能混搭；本地世界与独立服走同一确认路径。动作请求只携带会话、动作号、槽位、按住时长与操作码。服务端不信任客户端提供的伤害、命中或效果结果。`Settings` 携带全局规则和最多 256 KiB 的注册表快照，只有活跃会话且目录 `Published` 时才更新客户端视图；`Change` 携带单个物品 ID 或全局编辑。`BottlePose`、`SoundEvent` 和 `FireArea` 是当前展示同步包，不改变权威物理。141 项规则使 `Rules` 为 564 字节、`Settings` 固定前缀为 588 字节、`Change::Data` 为 704 字节；旧 89 项顺序保持不变，新增字段全部追加在末尾。
+当前网络协议以 [PROTOCOL.md](PROTOCOL.md) 为准。`Hello` gen=3 通过 Greeting/Ack/Confirm 绑定每 join 请求、服务端挑战、实际 Confirm 来源和绑定会话号；本地世界与独立服走同一确认路径。动作请求只携带会话、动作号、槽位、按住时长与操作码。服务端不信任客户端提供的伤害、命中或效果结果。`Settings` 携带全局规则和最多 256 KiB 的注册表快照，只有活跃会话且目录 `Published` 时才更新客户端视图；`Change` 携带单个物品 ID 或全局编辑。`BottlePose`、`SoundEvent` 和 `FireArea` 是当前展示同步包，不改变权威物理。141 项规则使 `Rules` 为 564 字节、`Settings` 固定前缀为 588 字节、`Change::Data` 为 704 字节。
 
 客户端 `Client.cpp` 以本地动作时钟做表现插值，提交输入后等待权威结果。`SampleFlights` 追踪已注册飞行实体 ID，只为已知物品的飞行模型补间；`Audio.cpp` 从 `SoundEvent` 读取可选事件名，无法使用时回退到默认 `bedrock_throw.*` 音色。服务端 `Foley.cpp` 在声音映射查找时同时处理近距离爆炸与远距离音色。
 
@@ -177,7 +177,7 @@ M18 烟雾由 `bt::smoke::World` 以默认 0.5 格边长、6 格半径、5 格�
 - `compat/TaczProbe` 只读取 LeviLamina 模组注册表与 `lip.toml` 根表，精确匹配官方仓库 `github.com/MRUIAW/TACZ-Bedrock` 与 `1.2.0-beta.3` 版本契约，并要求只有一个启用候选。未安装、禁用、多候选、版本不符或版本缺失时不启用 `tacz:bullet` 专用分支，保留通用实体投射物扫描和降级报告。
 - `Trajectory.cpp` 只观察 `Actor::moveTo`、`Actor::$remove`、`ProjectileComponent::onHit` 这些实际存在的 Hook，并以每 2 Tick、单次最多 2048 个实体的轮转扫描补充实体位置。纯命中扫描、不创建实体、或绕过这些入口并在两次观测之间完整生灭的弹丸没有可恢复的真实段，`capabilities()` 如实报告缺失能力，不构造准星射线替代。
 - `capabilities().carved` 只统计已提交给烟雾挖洞接口的轨迹段数，不能当作实际改动体素格数。实际写入格数由烟雾运行时调试统计记录。Beta4 仅保留未来边界，不写猜测符号或空实现。
-- 当前可承诺的只是离线验证的探测、通用扫描、去重和降级契约。TaCZ Beta3 的真实霰弹逐颗、同刻生灭、音频统一压制、卸载重载及客户端表现仍需按[进度记录](PROGRESS.md)和[测试记录](TESTING.md)隔离复核，未通过前不得写成已支持的实机结论。
+- TaCZ 的弹道采样依赖运行时可观察到的实体段。请单独验证同刻创建和销毁、霰弹、多模组加载和重载场景。
 
 ## 5. 限制与安全边界
 
@@ -200,9 +200,9 @@ M18 烟雾由 `bt::smoke::World` 以默认 0.5 格边长、6 格半径、5 格�
 
 ## 6. 构建与文档站
 
-- 根构建入口：`scripts/build.ps1`（xmake、clang-cl、双端目标与归档校验）。0.4.0 开发版以 `version.lua` 和主构建记录为准。
+- `scripts/build.ps1` 读取 `version.lua`，构建双端并校验归档。
 - Throw Pack 编译器：`python -B -m tools.btpack <compile|build|validate|inspect|create>`，仅依赖 Python 标准库。
-- 文档站：`website/` 下的 VitePress 工程，命令为 `npm ci`、`npm run dev`、`npm run build`、`npm run check`。站点构建只验证文档与数据页，不等同于游戏模组构建。
+- [在线文档](https://owoser.github.io/BedrockThrow/)的属性表由规则宏生成。
 - 机器可读参考由 `website/scripts/generate-data.mjs` 从 `src-common/config/Rules.h` 和版本文件生成；不要手改生成文件来掩盖源码差异。
 
 内置服在每个世界的服务端命令注册事件中重新绑定 `/bt`，独立服在启用时注册。修改包目录或资源后须重启对应进程。已验证场景见[验收记录](TESTING.md)。

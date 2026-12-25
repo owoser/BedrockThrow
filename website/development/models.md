@@ -105,7 +105,7 @@ assets/<namespace>/
 
 ## 制作连续的场景火焰
 
-沿用官方燃烧瓶的 `effects.fire_area` 即可使用新火焰，旧包无需新增字段。通过[火区参数](../reference/packs.md)调整范围和时间。修改手持瓶口的发光贴图不会改变场景火带。
+沿用官方燃烧瓶的 `effects.fire_area` 即可使用新火焰，无需额外字段。通过[火区参数](../reference/packs.md)调整范围和时间。修改手持瓶口的发光贴图不会改变场景火带。
 
 ![隔离实机图，燃烧瓶顶面的火滴与地面火焰，仅对应这一轮场景](../../docs/fire-ribbon.png)
 

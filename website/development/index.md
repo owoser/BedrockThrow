@@ -18,7 +18,7 @@ BedrockThrow 采用双端共享源码 + 独立运行适配的结构。文档站�
 | `sdk/` | C ABI 头文件与示例 |
 | `tests/` | 纯逻辑、资源和集成验收 |
 
-## 0.4.0 数据流
+## 1.0.0 数据流
 
 ```text
 packs/* (pack.json + data + assets + patches)
@@ -43,7 +43,7 @@ authority Catalog ──► Settings 编码同步 ──► client view Catalog
 
 `/bt packs reload` 只走 `preview → sameResources → panel::reload`，资源或物品结构一旦变化就拒绝。客户端本地包需完全重启客户端；独立服只需更新服务端包并重启服务端，客户端保持同版核心并重新连接接收资源。
 
-0.4.0 使用 141 项规则和 `Hello` gen=3。客户端与独立服请使用同一批构建，旧 gen=1/gen=2 开发包不能混用。单客户端隔离测试已确认 M18 短按和蓄力投掷均可出烟。对局隔离、逐观察者隐藏和换房同步已有离线测试，多人实机范围见[构建与测试](/development/testing)。
+客户端和独立服使用同一套 141 项规则，通过 `Hello` gen=3 确认会话。
 
 ## 修改原则
 

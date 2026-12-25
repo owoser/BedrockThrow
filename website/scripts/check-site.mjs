@@ -9,7 +9,7 @@ const dist = resolve(siteRoot, '.vitepress/dist')
 const errors = []
 
 function expectedSocialImage() {
-  const raw = process.env.BT_SITE_URL?.trim()
+  const raw = process.env.BT_SITE_URL?.trim() || 'https://owoser.github.io/BedrockThrow/'
   if (!raw) return null
   let url
   try {
@@ -113,7 +113,6 @@ const requiredDist = [
   'reference/properties.html',
   'reference/packs.html',
   'reference/license.html',
-  'reference/migration.html',
   'brand/logo.png',
   'brand/favicon.png',
   'brand/favicon-32.png',
@@ -138,17 +137,16 @@ if (socialImage) {
   if (!home.includes('name="twitter:card" content="summary_large_image"')) errors.push('dist/index.html missing Twitter large-image card')
   if (!home.includes(`name="twitter:image" content="${socialImage}"`)) errors.push(`dist/index.html missing absolute Twitter image ${socialImage}`)
   if (!home.includes('name="twitter:image:alt"')) errors.push('dist/index.html missing Twitter image alt text')
-} else if (!process.env.BT_SITE_URL?.trim()) {
-  for (const marker of [
-    'property="og:image"',
-    'property="og:image:width"',
-    'property="og:image:height"',
-    'property="og:image:alt"',
-    'name="twitter:card"',
-    'name="twitter:image"',
-    'name="twitter:image:alt"'
-  ])
-    if (home.includes(marker)) errors.push(`dist/index.html must omit ${marker} when BT_SITE_URL is not configured`)
+  const base = new URL('../', socialImage).pathname
+  for (const file of walk(dist, name => name.endsWith('.html'))) {
+    const html = readFileSync(file, 'utf8')
+    for (const match of html.matchAll(/(?:href|src)="(\/[^"]*)"/g)) {
+      const path = match[1].split(/[?#]/)[0]
+      if (!path.startsWith(base)) errors.push(`${relative(dist, file)}: outside site base ${path}`)
+      else if (!existsSync(join(dist, decodeURIComponent(path.slice(base.length)))))
+        errors.push(`${relative(dist, file)}: missing deployed target ${path}`)
+    }
+  }
 }
 if (home.includes('/logo.svg')) errors.push('dist/index.html still references legacy /logo.svg')
 
@@ -187,8 +185,7 @@ const contentExpectations = {
   'guide/faq.md': ['未指定烟色的 M18 还能切换颜色吗', '仅安装默认 `default` 包', '完全退出并重启客户端进程'],
   'development/tutorial-first-pack.md': ['钴蓝烟雾弹', 'minecraft:blue_dye', '完全退出并重启客户端'],
   'development/resources.md': ['geometry.test.blue_smoke', 'animation.test.blue_smoke.first', 'test.blue_smoke.vent', '完全重启客户端'],
-  'reference/packs.md': ['16 位', '钴蓝烟雾弹', 'blue_dye', '不能被停用', '0.4.0'],
-  'reference/migration.md': ['schema 7', '0.4.0', '>=0.4.0 <0.5.0']
+  'reference/packs.md': ['16 位', '钴蓝烟雾弹', 'blue_dye', '不能被停用', '1.0.0'],
 }
 for (const [rel, needles] of Object.entries(contentExpectations)) {
   const text = readFileSync(join(siteRoot, rel), 'utf8')
@@ -226,7 +223,7 @@ const ingredients = exampleRecipe['minecraft:recipe_shapeless']?.ingredients?.ma
 if (!ingredients.includes('bedrock_throw:m18_smoke') || !ingredients.includes('minecraft:blue_dye'))
   errors.push('examples/packs/test recipe drift: expected M18 + blue dye')
 
-const forbidden = ['同步部署双端', '下一次进入世界后生效', '重启/重进世界']
+const forbidden = ['迁移说明', '0.4.0', '0.3.1', 'npm run dev', '同步部署双端', '下一次进入世界后生效', '重启/重进世界']
 for (const file of markdown) {
   const text = readFileSync(file, 'utf8')
   for (const phrase of forbidden)
@@ -234,7 +231,7 @@ for (const file of markdown) {
 }
 
 const data = JSON.parse(readFileSync(join(siteRoot, 'data/properties.json'), 'utf8'))
-if (data.version !== '0.4.0') errors.push(`property data version drifted: ${data.version}`)
+if (data.version !== '1.0.0') errors.push(`property data version drifted: ${data.version}`)
 if (!Array.isArray(data.fields) || data.fields.length !== 141) errors.push(`expected 141 property rows, found ${data.fields?.length}`)
 const mode = data.fields.find(f => f.key === 'smokeFollow')
 if (!mode?.choice || mode.toggle || mode.options.join('/') !== '固定爆点/跟随弹体') errors.push('smoke mode must be a choice')

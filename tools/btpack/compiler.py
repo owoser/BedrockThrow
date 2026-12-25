@@ -24,7 +24,7 @@ import zipfile
 
 FORMAT_VERSION = 1
 COMPILER_CACHE_TAG = "btpack-compiler-v5"
-DEFAULT_CONTENT_VERSION = "0.4.0"
+DEFAULT_CONTENT_VERSION = "1.0.0"
 
 # Limits mirrored from src-common/pack/Registry.cpp and protocol/Settings.h.
 MAX_REGISTRY_ITEMS = 64
@@ -1188,7 +1188,7 @@ def order_packs(packs: Sequence[PackSpec], order: Sequence[str], bag: Diagnostic
             pack.legacy_compat = True
             bag.warning(
                 "W_REQUIRES_MISSING",
-                "missing requires.bedrock_throw; compile in legacy 0.3.x compatibility mode and declare >=0.4.0 <0.5.0 before using 0.4.0 fields",
+                "missing requires.bedrock_throw; declare >=1.0.0 <2.0.0 before using 1.0.0 fields",
                 path=pack.manifest_location, pack=pack.id, field="requires.bedrock_throw",
             )
         for required, expression in sorted(pack.requires.items()):
@@ -1611,7 +1611,7 @@ def prepare_project(root: str | os.PathLike[str], *, base: str | os.PathLike[str
         for path_name in introduced_040_patch_paths(kind, patch.replace):
             bag.error(
                 "E_LEGACY_040_FIELD",
-                f"{path_name} is a 0.4.0 field; declare requires.bedrock_throw >=0.4.0 before using it",
+                f"{path_name} is a 1.0.0 field; declare requires.bedrock_throw >=1.0.0 before using it",
                 path=patch.location, pack=patch.spec.id, field=path_name,
             )
     _apply_patches(working_items, patches, bag)
@@ -1634,7 +1634,7 @@ def prepare_project(root: str | os.PathLike[str], *, base: str | os.PathLike[str
                 for path_name in new_paths:
                     bag.error(
                         "E_LEGACY_040_FIELD",
-                        f"{path_name} is a 0.4.0 field; declare requires.bedrock_throw >=0.4.0 before using it",
+                        f"{path_name} is a 1.0.0 field; declare requires.bedrock_throw >=1.0.0 before using it",
                         path=owner.location, pack=owner.spec.id, field=path_name,
                     )
                 continue
@@ -1760,7 +1760,7 @@ def _changed_content_version(digest: str) -> Version:
     fingerprint = int(digest[:8], 16)
     hi = (fingerprint >> 16) & 0xFFFF
     lo = fingerprint & 0xFFFF
-    return Version([0, 4 + (hi % 65531), lo])
+    return Version([1, 1 + (hi % 65534), lo])
 
 
 def versionize_manifests(output: Path, base: Path) -> tuple[str, bool]:
@@ -2466,7 +2466,7 @@ def build_pack_zip(pack: str | os.PathLike[str], output: str | os.PathLike[str],
             else:
                 bag.warning(
                     "W_REQUIRES_MISSING",
-                    "missing requires.bedrock_throw; declare >=0.4.0 <0.5.0 before using 0.4.0 fields",
+                    "missing requires.bedrock_throw; declare >=1.0.0 <2.0.0 before using 1.0.0 fields",
                     path=rel_manifest, pack=spec.id, field="requires.bedrock_throw",
                 )
     diagnostics = bag.sorted()

@@ -2,14 +2,18 @@
 
 ## 运行要求
 
-- Minecraft 基岩版 **Windows x64**。
-- 匹配版本的 **LeviLamina 26.60.14** 及对应原生模组运行环境。
-- 客户端与独立服必须使用同一完整 `BedrockThrow` 核心版本。Throw Pack 自身通过 `requires.bedrock_throw` 检查宿主范围，0.4.0 官方与教学包使用 `>=0.4.0 <0.5.0`。
-- 正式替换前关闭游戏/服务器，并备份世界、`mods/BedrockThrow`、包源目录和配置文件。
+- Minecraft 基岩版 Windows x64。请在修改模组前关闭对应进程并备份世界和配置。
+- LeviLamina 正式版 `>=26.60.14 <26.61.0`。客户端和独立服使用同一完整版本的 BedrockThrow。
 
-::: info 0.4.0 验证边界
-0.4.0 使用 141 项规则和 `Hello` gen=3。客户端与独立服请使用同一批构建，旧 gen=1/gen=2 开发包不能混用。单客户端隔离测试已确认 M18 短按和蓄力投掷均可出烟。对局隔离、逐观察者隐藏和换房同步已有离线测试，多人实机范围见[构建与测试](/development/testing)。
-:::
+## 用 Lip 安装
+
+在已配置客户端或服务端的 Lip 实例目录执行以下命令。联机时两端各执行一次。
+
+```powershell
+lip install github.com/owoser/BedrockThrow
+```
+
+安装后启动游戏或独立服。在创造背包里搜索「烟雾弹」，进入世界后按 `Alt+B` 检查面板。手动安装可从 [GitHub Releases](https://github.com/owoser/BedrockThrow/releases/latest) 下载对应文件，按下文放置。
 
 ::: tip 两种运行方式不要混淆
 **本地存档**的包由本机客户端 `mods/BedrockThrow/packs/` 提供，安装、启用、停用或扫描后必须完全重启客户端。**独立服**的包只安装在服务端，客户端只需同版核心并在重启服务端后重新连接，由服务端下发目录与资源包。
@@ -17,8 +21,8 @@
 
 ## 客户端安装与本地包
 
-1. 安装匹配的 LeviLamina 26.60.14，退出游戏，并备份已有 `mods/BedrockThrow`、目标世界和配置。
-2. 将客户端 `.mcmod` 归档内容解压到 `mods/BedrockThrow/`。归档根应直接包含 DLL、清单、独立 `btpack.exe`、基础模板、默认包和 schema：
+1. 在启动器导入客户端 `.mcmod`，或按下一步手动解压。两种方式任选其一。
+2. 手动安装时将客户端 `.mcmod` 归档内容解压到 `mods/BedrockThrow/`。归档根应直接包含 DLL、清单、独立 `btpack.exe`、基础模板、默认包和 schema：
 
 ```text
 mods/BedrockThrow/
@@ -44,10 +48,10 @@ mods/BedrockThrow/
    └─ preview/                   # 仅 validate 隔离编译
 ```
 
-3. **本地存档要使用额外 Throw Pack 时**，把包目录或受支持的 ZIP 放到 `mods/BedrockThrow/packs/<包 ID>/`。客户端模块加载时会执行 `host::prepare()`，用归档内 `btpack.exe` 编译并缓存到 `cache/compiled`，再部署本地兼容包。
+3. **本地存档要使用额外 Throw Pack 时**，把包目录或受支持的 ZIP 放到 `mods/BedrockThrow/packs/`。客户端模块加载时会执行 `host::prepare()`，用归档内 `btpack.exe` 编译并缓存到 `cache/compiled`，再部署本地兼容包。
 4. 本地包的**新增、删除、启用、停用、`config/packs.json` 修改或重新扫描缓存**都只在下次模组加载时生效，因此必须**完全退出并重启客户端进程**。只退出存档再重新进入世界不会重新执行客户端 `load()`，不足以生效。
 5. 客户端只安装默认 `default` 包也可以连接独立服。进入世界后按 `Alt+B` 打开面板；服务端同步的投掷物会出现在注册表中并可正常投掷。
-6. 本地存档规则写入 `config/worlds/<世界 ID 十六进制>.json`，本机快捷键、音量及「火焰与爆炸」偏好写入 `controls.txt`。0.4.0 配置 schema 为 7，可读取 schema 1–6 并在备份后迁移。旧 `back` 已保存值原样保留，旧 `blind`/`ringing` 在缺少新曲线字段时按旧总时长迁移。
+6. 存档规则保存在 `config/worlds/<世界 ID 十六进制>.json`，本机快捷键、音量和特效偏好保存在 `controls.txt`。
 
 ## 独立服安装
 
@@ -56,7 +60,7 @@ mods/BedrockThrow/
 3. **服务端包只安装在独立服。** 把要分发的 `test` 等包放入服务端 `mods/BedrockThrow/packs/`，例如 `mods/BedrockThrow/packs/test/`。客户端不需要复制同一份 `test` 目录、资源包或 `cache/compiled`。
 4. 启动或重启服务器。Host 从 `server.properties` 定位目标世界，用同版 `btpack.exe` 编译到 `mods/BedrockThrow/cache/compiled`，随后部署行为包、资源包并更新世界索引。已有其他模组条目会保留，索引修改前会备份。
 5. 若服务器无法自动定位世界，可将归档 `world/behavior_packs/BedrockThrow`、`world/resource_packs/BedrockThrow` 复制到实际世界，并按 `world/world_behavior_packs.example.json`、`world/world_resource_packs.example.json` 合并 UUID 与版本。
-6. 客户端只需安装**同版核心模组**，然后重新连接服务器以接收目录与资源包。已实测：**客户端仅安装默认 `default` 包时，能接收服务端 `test` 包并成功投掷。**
+6. 客户端仅安装默认 `default` 包即可。重连后接受服务器资源包，检查 `Alt+B` 是否显示服主安装的附属包。
 7. 检查服务器日志中的包编译、部署、握手与资源分发结果。独立服规则写入 `config/server.json`。
 
 ## 重启与热重载矩阵
@@ -101,10 +105,3 @@ Set-Location .\mods\BedrockThrow
 - `order` 影响展示与解析顺序，不替代显式 `dependencies`。
 
 禁止远程玩家通过面板和修改类命令改规则时，在运行端创建空文件 `config/disable-remote-edit`，然后重启对应进程（客户端本地或独立服）。服务器控制台仍按控制台权限处理。
-
-## 升级前检查
-
-- 备份 `config/`、`config/worlds/`、`config/server.json`、世界包目录与 `packs/` 源目录。
-- 确认客户端与服务端核心同版，且 `btpack.exe` 与分发资源来自同一版本归档。
-- 确认新包的 `requires.bedrock_throw` 与依赖满足，0.4.0 新包使用 `>=0.4.0 <0.5.0`，并检查 schema 7 迁移备份。
-- 从 0.2.5 升级时，阅读[迁移说明](/reference/migration)。

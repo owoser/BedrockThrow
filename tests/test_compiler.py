@@ -107,9 +107,9 @@ def make_project(root: Path) -> tuple[Path, Path]:
     packs = root / "packs"
     default = packs / "default"
     write_json(default / "pack.json", {
-        "format_version": 1, "id": "default", "name": "官方默认包", "version": "1.1.0",
+        "format_version": 1, "id": "default", "name": "官方默认包", "version": "1.0.0",
         "authors": ["BedrockThrow"], "description": "default", "type": "content",
-        "requires": {"bedrock_throw": ">=0.4.0 <0.5.0"}, "dependencies": {},
+        "requires": {"bedrock_throw": ">=1.0.0 <2.0.0"}, "dependencies": {},
     })
     default_item = {
         "id": "bedrock_throw:m18_smoke", "name": "M18 烟雾弹", "kind": "smoke",
@@ -132,7 +132,7 @@ def make_project(root: Path) -> tuple[Path, Path]:
     write_json(test / "pack.json", {
         "format_version": 1, "id": "test", "name": "测试包", "version": "1.2.0",
         "authors": ["Tester"], "description": "examples", "type": "content",
-        "requires": {"bedrock_throw": ">=0.4.0 <0.5.0"}, "dependencies": {"default": "^1.1.0"},
+        "requires": {"bedrock_throw": ">=1.0.0 <2.0.0"}, "dependencies": {"default": "^1.0.0"},
     })
     write_json(test / "data" / "test" / "throwables" / "blue_smoke.json", {
         "id": "test:blue_smoke", "extends": "bedrock_throw:m18_smoke", "name": "蓝色烟雾弹", "kind": "smoke",
@@ -412,7 +412,7 @@ class CompileTests(unittest.TestCase):
         self.output = self.sandbox.path / "dist"
 
     def compile(self, *, output: Path | None = None, generate=stub_generate, cache: Path | None = None,
-                host_version: str | None = "0.4.0"):
+                host_version: str | None = "1.0.0"):
         return compile_project(
             self.root, output or self.output, base=self.base,
             host_version=host_version, cache_dir=cache,
@@ -439,37 +439,37 @@ class CompileTests(unittest.TestCase):
 
         bp = json.loads((self.output / "behavior_pack" / "manifest.json").read_text(encoding="utf-8"))
         rp = json.loads((self.output / "resource_pack" / "manifest.json").read_text(encoding="utf-8"))
-        self.assertEqual(bp["header"]["version"], [0, 4, 0])
-        self.assertEqual(rp["header"]["version"], [0, 4, 0])
-        self.assertEqual(bp["modules"][0]["version"], [0, 4, 0])
-        self.assertEqual(rp["dependencies"][0]["version"], [0, 4, 0])
+        self.assertEqual(bp["header"]["version"], [1, 0, 0])
+        self.assertEqual(rp["header"]["version"], [1, 0, 0])
+        self.assertEqual(bp["modules"][0]["version"], [1, 0, 0])
+        self.assertEqual(rp["dependencies"][0]["version"], [1, 0, 0])
 
     def test_resource_content_change_updates_and_syncs_both_manifests(self) -> None:
         result = self.compile(generate=changed_generate)
         self.assertTrue(result.success, [d.format() for d in result.diagnostics])
         bp = json.loads((self.output / "behavior_pack" / "manifest.json").read_text(encoding="utf-8"))
         rp = json.loads((self.output / "resource_pack" / "manifest.json").read_text(encoding="utf-8"))
-        self.assertNotEqual(bp["header"]["version"], [0, 4, 0])
+        self.assertNotEqual(bp["header"]["version"], [1, 0, 0])
         digest = _payload_digest_pair(self.output / "behavior_pack", self.output / "resource_pack")
         fingerprint = int(digest[:8], 16)
-        expected = [0, 4 + (((fingerprint >> 16) & 0xFFFF) % 65531), fingerprint & 0xFFFF]
+        expected = [1, 1 + (((fingerprint >> 16) & 0xFFFF) % 65534), fingerprint & 0xFFFF]
         self.assertEqual(bp["header"]["version"], expected)
         self.assertEqual(rp["header"]["version"], bp["header"]["version"])
         self.assertEqual(bp["modules"][0]["version"], rp["header"]["version"])
         self.assertEqual(bp["dependencies"][0]["version"], rp["header"]["version"])
         self.assertEqual(rp["dependencies"][0]["version"], rp["header"]["version"])
         self.assertTrue(all(0 <= segment <= 65535 for segment in bp["header"]["version"]))
-        self.assertGreaterEqual(bp["header"]["version"][1], 4)
+        self.assertGreaterEqual(bp["header"]["version"][1], 1)
         self.assertLessEqual(bp["header"]["version"][1], 65534)
 
     def test_changed_content_version_uses_two_safe_16_bit_segments(self) -> None:
         version = _changed_content_version("ffff0000" + "0" * 56)
-        self.assertEqual(version.manifest_list(), [0, 8, 0])
+        self.assertEqual(version.manifest_list(), [1, 2, 0])
         for digest in ("00000000", "ffffffff", "12345678", "8000ffff"):
             segments = _changed_content_version(digest + "0" * 56).manifest_list()
-            self.assertEqual(segments[0], 0)
+            self.assertEqual(segments[0], 1)
             self.assertTrue(all(0 <= value <= 65535 for value in segments), segments)
-            self.assertGreaterEqual(segments[1], 4)
+            self.assertGreaterEqual(segments[1], 1)
             self.assertLessEqual(segments[1], 65534)
 
     def test_rule_only_change_keeps_content_version(self) -> None:
@@ -480,7 +480,7 @@ class CompileTests(unittest.TestCase):
         result = self.compile()
         self.assertTrue(result.success, [d.format() for d in result.diagnostics])
         bp = json.loads((self.output / "behavior_pack" / "manifest.json").read_text(encoding="utf-8"))
-        self.assertEqual(bp["header"]["version"], [0, 4, 0])
+        self.assertEqual(bp["header"]["version"], [1, 0, 0])
 
     def test_content_digest_ignores_json_formatting_and_locale_order(self) -> None:
         behavior = self.sandbox.path / "b"
@@ -645,7 +645,7 @@ class CompileTests(unittest.TestCase):
         data = json.loads(path.read_text(encoding="utf-8"))
         data["rules"] = {"flashRadius": 8, "blind": 4, "ringing": 6, "back": 25}
         write_json(path, data)
-        result = compile_project(self.root, self.output, base=self.base, host_version="0.4.0",
+        result = compile_project(self.root, self.output, base=self.base, host_version="1.0.0",
                                  generate_fn=stub_generate)
         self.assertTrue(result.success, [d.format() for d in result.diagnostics])
         warnings = [d for d in result.diagnostics if d.code == "W_LEGACY_RULE_MIGRATION"]
@@ -672,7 +672,7 @@ class CompileTests(unittest.TestCase):
         item = json.loads(item_path.read_text(encoding="utf-8"))
         item["rules"].update({"back": 25, "blind": 4, "ringing": 6})
         write_json(item_path, item)
-        result = compile_project(self.root, self.output, base=self.base, host_version="0.4.0",
+        result = compile_project(self.root, self.output, base=self.base, host_version="1.0.0",
                                  generate_fn=stub_generate)
         self.assertTrue(result.success, [d.format() for d in result.diagnostics])
         self.assertTrue(any(d.code == "W_REQUIRES_MISSING" and d.pack == "test"
@@ -692,7 +692,7 @@ class CompileTests(unittest.TestCase):
         item = json.loads(item_path.read_text(encoding="utf-8"))
         item["rules"]["smokeVoxelSize"] = 0.5
         write_json(item_path, item)
-        result = compile_project(self.root, self.output, base=self.base, host_version="0.4.0",
+        result = compile_project(self.root, self.output, base=self.base, host_version="1.0.0",
                                  generate_fn=stub_generate)
         self.assertFalse(result.success)
         error = next(d for d in result.diagnostics if d.code == "E_LEGACY_040_FIELD")
@@ -709,7 +709,7 @@ class CompileTests(unittest.TestCase):
         write_json(patch / "patches" / "legacy.json", {
             "target": "test:blue_smoke", "replace": {"rules.perceptionThickness": 1.2},
         })
-        result = compile_project(self.root, self.output, base=self.base, host_version="0.4.0",
+        result = compile_project(self.root, self.output, base=self.base, host_version="1.0.0",
                                  generate_fn=stub_generate)
         self.assertFalse(result.success)
         error = next(d for d in result.diagnostics if d.code == "E_LEGACY_040_FIELD")
@@ -732,13 +732,13 @@ class CompileTests(unittest.TestCase):
         write_json(patch / "pack.json", {
             "format_version": 1, "id": "legacy_patch", "name": "Legacy Radius Patch",
             "version": "1.0.0", "authors": ["T"], "type": "patch",
-            "requires": {"bedrock_throw": ">=0.4.0 <0.5.0"},
+            "requires": {"bedrock_throw": ">=1.0.0 <2.0.0"},
             "dependencies": {"test": "^1.2.0"},
         })
         write_json(patch / "patches" / "radius.json", {
             "target": "test:legacy_child", "replace": {"rules.flashRadius": 2.5},
         })
-        result = compile_project(self.root, self.output, base=self.base, host_version="0.4.0",
+        result = compile_project(self.root, self.output, base=self.base, host_version="1.0.0",
                                  generate_fn=stub_generate)
         self.assertTrue(result.success, [d.format() for d in result.diagnostics])
         items = {item["id"]: item for item in result.items}
@@ -754,7 +754,7 @@ class CompileTests(unittest.TestCase):
         item = json.loads(path.read_text(encoding="utf-8"))
         item["rules"].update({"flashRadius": 2, "flashFullRadius": 4, "flashConcussRadius": 6.5})
         write_json(path, item)
-        result = compile_project(self.root, self.output, base=self.base, host_version="0.4.0",
+        result = compile_project(self.root, self.output, base=self.base, host_version="1.0.0",
                                  generate_fn=stub_generate)
         self.assertFalse(result.success)
         self.assertTrue(any(d.code == "E_NORMALIZE" and "flashFullRadius" in d.message
@@ -768,7 +768,7 @@ class CompileTests(unittest.TestCase):
                 "rules": {}, "effects": {}, "physics": {}, "trigger": "timer",
                 "display": "bedrock_throw:m18_smoke", "menu": {"fields": []},
             })
-        result = compile_project(self.root, self.output, base=self.base, host_version="0.4.0",
+        result = compile_project(self.root, self.output, base=self.base, host_version="1.0.0",
                                  generate_fn=stub_generate)
         self.assertTrue(result.success, [d.format() for d in result.diagnostics])
         self.assertEqual(len(result.items), 64)
@@ -895,7 +895,7 @@ class CompileTests(unittest.TestCase):
             data = json.loads(file.read_text(encoding="utf-8"))
             data["effects"]["smoke"]["releaseMode"] = "follow_projectile"
             write_json(file, data)
-            result = compile_project(self.root, self.output, base=self.base, host_version="0.4.0",
+            result = compile_project(self.root, self.output, base=self.base, host_version="1.0.0",
                                      generate_fn=stub_generate)
             self.assertTrue(result.success, [d.format() for d in result.diagnostics])
             reg = json.loads((self.output / "registry.json").read_text(encoding="utf-8"))
@@ -906,11 +906,11 @@ class CompileTests(unittest.TestCase):
     def test_cache_reuse_produces_same_tree(self) -> None:
         cache = self.sandbox.path / "cache"
         first = compile_project(
-            self.root, self.sandbox.path / "out1", base=self.base, host_version="0.4.0", cache_dir=cache,
+            self.root, self.sandbox.path / "out1", base=self.base, host_version="1.0.0", cache_dir=cache,
             normalize_fn=stub_normalize, generate_fn=stub_generate,
         )
         second = compile_project(
-            self.root, self.sandbox.path / "out2", base=self.base, host_version="0.4.0", cache_dir=cache,
+            self.root, self.sandbox.path / "out2", base=self.base, host_version="1.0.0", cache_dir=cache,
             normalize_fn=stub_normalize, generate_fn=stub_generate,
         )
         self.assertTrue(first.success and second.success, [d.format() for r in (first, second) for d in r.diagnostics])
@@ -977,7 +977,7 @@ class CompileTests(unittest.TestCase):
             raise ValueError("missing texture test:entity/nope")
 
         result = validate_project(
-            self.root, base=self.base, host_version="0.4.0",
+            self.root, base=self.base, host_version="1.0.0",
             normalize_fn=stub_normalize, generate_fn=reject_missing_texture,
         )
         self.assertEqual(called, [True])
@@ -998,7 +998,7 @@ class CliAndCreateTests(unittest.TestCase):
         with patch("tools.btpack.compiler._load_normalize", return_value=stub_normalize), \
              patch("tools.btpack.compiler._load_generate", return_value=stub_generate), \
              redirect_stdout(out), redirect_stderr(err):
-            code = cli.main(["validate", "--root", str(self.root), "--base", str(self.root / "base"), "--host-version", "0.4.0", "--json"])
+            code = cli.main(["validate", "--root", str(self.root), "--base", str(self.root / "base"), "--host-version", "1.0.0", "--json"])
         self.assertEqual(code, 0, err.getvalue())
         payload = json.loads(out.getvalue())
         self.assertTrue(payload["ok"])
@@ -1008,7 +1008,7 @@ class CliAndCreateTests(unittest.TestCase):
         with patch("tools.btpack.compiler._load_normalize", return_value=stub_normalize), \
              patch("tools.btpack.compiler._load_generate", return_value=stub_generate), \
              redirect_stdout(out), redirect_stderr(err):
-            code = cli.main(["build", "--root", str(self.root), "--base", str(self.root / "base"), "--host-version", "0.4.0", "--output", str(self.sandbox.path / "out"), "--quiet"])
+            code = cli.main(["build", "--root", str(self.root), "--base", str(self.root / "base"), "--host-version", "1.0.0", "--output", str(self.sandbox.path / "out"), "--quiet"])
         self.assertEqual(code, 0, err.getvalue())
         self.assertTrue((self.sandbox.path / "out" / "registry.json").is_file())
 
@@ -1023,7 +1023,7 @@ class CliAndCreateTests(unittest.TestCase):
         display = json.loads((target / "assets" / "sample" / "display" / "blue_smoke.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["id"], "sample")
         self.assertEqual(manifest["authors"], ["Alice"])
-        self.assertEqual(manifest["requires"], {"bedrock_throw": ">=0.4.0 <0.5.0"})
+        self.assertEqual(manifest["requires"], {"bedrock_throw": ">=1.0.0 <2.0.0"})
         self.assertEqual(item["id"], "sample:blue_smoke")
         self.assertEqual(item["rules"]["smokeVoxels"], 4096)
         self.assertEqual(item["rules"]["smokeHeight"], 5)

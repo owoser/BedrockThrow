@@ -1,8 +1,8 @@
 # C SDK、扩展入口与宿主约定
 
-[项目首页](../README.md) · [架构](ARCHITECTURE.md) · [网络协议](PROTOCOL.md) · [进度](PROGRESS.md)
+[项目首页](../README.md) · [架构](ARCHITECTURE.md) · [网络协议](PROTOCOL.md) · [回归清单](TESTING.md)
 
-本文对应当前 **0.4.0 开发版**。主要内容包扩展入口是 **Throw Pack 数据包**，客户端 C 菜单接口保持兼容。服务端提供只读查询函数表 `GetBedrockThrowServerApi` 与独立的多对局范围函数表 `GetBedrockThrowScopeApi`。完整宿主托管、注册和第三方生命周期管理仍是后续路线。烟雾、闪光、生物感知与内置 TaCZ 适配的设计边界另见[0.4.0 技术规范](<基岩投掷 (BedrockThrow) — 烟雾、闪光、生物感知遮蔽与防腐层技术规范.md>)。
+新增投掷物优先使用 Throw Pack。原生插件通过 `GetBedrockThrowClientApi` 注册菜单，通过 `GetBedrockThrowServerApi` 读取感知状态，通过 `GetBedrockThrowScopeApi` 管理对局。参见[玩法规范](TECHNICAL_SPEC.md)。
 
 ## 1. 当前可用的客户端菜单接口
 
@@ -18,9 +18,9 @@
 
 接口复制 UTF-8 输入，ID/键最长 127 字节，显示名最长 96 字节，表现与菜单条目各最多 128 条。重复 ID 或覆盖内置条目返回 `BT_DUPLICATE`，其他错误码见头文件。图标解析依赖当前资源栈的 `textures/item_texture.json`。解析到路径不代表纹理已被引擎成功加载。这个 C 接口只负责图标与菜单展示，不授予玩法注册、伤害或存档权限。
 
-当前动态库还导出 `BT_SmokeOccludes(dim, ax, ay, az, bx, by, bz)`，用于旧烟团球体近似遮挡判定。该符号未纳入 `BtClientApi`，没有版本化结构或稳定 ABI 承诺。0.4.0 的体素烟雾、闪光与生物感知查询通过第 3 节的 `GetBedrockThrowServerApi` 提供，对局 scope 通过第 4 节的 `GetBedrockThrowScopeApi` 提供，旧客户端菜单 ABI 不变。
+当前动态库还导出 `BT_SmokeOccludes(dim, ax, ay, az, bx, by, bz)`，用于旧烟团球体近似遮挡判定。该符号未纳入 `BtClientApi`，没有版本化结构或稳定 ABI 承诺。体素烟雾、闪光与生物感知查询通过第 3 节的 `GetBedrockThrowServerApi` 提供，对局 scope 通过第 4 节的 `GetBedrockThrowScopeApi` 提供，旧客户端菜单 ABI 不变。
 
-## 2. 0.3.0 首选扩展入口：Throw Pack
+## 2. Throw Pack 扩展
 
 数据包位于 `packs/<包 ID>/`，由 `tools/btpack` 编译为 `behavior_pack/`、`resource_pack/` 和 `registry.json`。官方四件位于 `packs/default/`；自定义包通过 `pack.json` 声明依赖与宿主版本区间，在 `data/<namespace>/throwables/` 定义物品，在 `assets/<namespace>/` 提供显示资源，在 `patches/` 对已有定义做受限深合并。
 
@@ -36,7 +36,6 @@ python -B -m tools.btpack compile --root . --output build/btpack-test
 - [第一个 Throw Pack：蓝色烟雾弹](../website/development/tutorial-first-pack.md)：从脚手架到菜单属性字段的完整教程。
 - [属性与自动控件](../website/development/properties.md)：75 个实际规则字段、步骤、范围与菜单路径解析。
 - [覆盖、补丁与冲突](../website/reference/overrides.md)：补丁目标、允许覆盖分支和冲突优先级。
-- [0.2.5 → 0.3.0 迁移](../website/reference/migration.md)：版本、规则 schema 和资源迁移。
 - [文档站源码](../website/index.md)：VitePress 导航、本地构建与检查入口。
 
 ### 数据与权限契约
@@ -55,7 +54,7 @@ python -B -m tools.btpack compile --root . --output build/btpack-test
 
 运行时注册表快照通过 `Settings` 发送，客户端只读 `pack::view()`；服务端 `pack::authority()` 决定结算。`/bt` 命令的修改入口要求管理员/本机房主并服从服务器远程编辑开关。详细边界见 [架构](ARCHITECTURE.md) 和 [协议](PROTOCOL.md)。
 
-## 3. 0.4.0 只读服务端查询接口
+## 3. 只读服务端查询接口
 
 服务端 `BedrockThrow.dll` 导出 `GetBedrockThrowServerApi`。调用方先检查 `api_version == BT_SERVER_API_VERSION` 和 `struct_size >= sizeof(BtServerApi)`，再读取四个查询函数。公共头文件位于 [bedrock_throw_common.h](../sdk/include/bedrock_throw_common.h) 与 [bedrock_throw_server_api.h](../sdk/include/bedrock_throw_server_api.h)，可编译的 C11 与 C++20 示例位于 [sdk/examples/perception.c](../sdk/examples/perception.c) 和 [sdk/examples/perception.cpp](../sdk/examples/perception.cpp)。
 
@@ -90,10 +89,8 @@ python -B -m tools.btpack compile --root . --output build/btpack-test
 - 弓手与弩手的拉弓中断、女巫与唤魔者的施法完成态重置缺少可链接的 LeviLamina 26.60.14 入口。`Actor::$performRangedAttack`、`ShooterComponent::onShoot` 等符号为 `MCNAVA`/`MCNAPI`，且没有公开的 Mob 施法事件。当前降级方案为 `canSee = false` 加撤销目标，不能宣称已经重置蓄力或攻击冷却。
 - 监守者过载当前只落地状态、冷却与目标过滤，没有可靠的公开 AI 听觉过载调用。末影龙与凋灵的 `bossStunScale` 已映射到控制强度和记忆追踪，实际 Boss 行为未实机验证。
 - `NameTagHidden` 是只读结果标志。服务端查询不修改客户端名牌渲染，宿主或表现层需读取该标志后自行处理。
-- 没有实际游戏进程或隔离服联调前，上述 Hook 生命周期、原版 AI 行为、特殊生物动作和 Boss 规则只能视为源码与隔离编译结果，不能标记为实机通过。
 
-
-## 4. 0.4.0 对局 scope 与多对局服务端 SDK
+## 4. 对局 scope 与多对局服务端 SDK
 
 服务端 `BedrockThrow.dll` 另行导出 `GetBedrockThrowScopeApi`。公共头文件为 [bedrock_throw_scope_api.h](../sdk/include/bedrock_throw_scope_api.h)，可编译 C11 示例为 [scope.c](../sdk/examples/scope.c)。这张表管理多个彼此隔离的对局范围、玩家/生物绑定、只接收观战关系、范围统计与按范围查询。原有 `GetBedrockThrowServerApi` 四个只读函数保持原布局和语义不变。
 
@@ -164,6 +161,6 @@ cleanup:
 
 示例会在任何失败分支销毁已创建 scope。真实宿主还必须在停服和世界替换时停止发送旧 scope 的烟雾和状态，并清理自己持有的旧 scope 编号。
 
-## 5. 验证边界与资料索引
+## 5. 集成验证
 
-客户端 C 菜单示例、Throw Pack 源码示例、0.4.0 只读查询示例与对局 scope 示例是当前可依赖的开发资料。当前 `0.4.0` 的双端构建、资源回退、多人同步、独立服权限、实机表现和站点检查结果以 [PROGRESS.md](PROGRESS.md) 与 [TESTING.md](TESTING.md) 为准。只读查询头文件、C/C++ 示例和独立编译已经交付，不等于原版 AI 行为、特殊生物打断或双端实机验收完成。将这份 SDK 文档用于宿主集成前，请同时核对当前构建、隔离测试记录和 `build/PerceptionContract.md`。
+使用 [C 和 C++ 示例](../sdk/examples)检查接口版本、结构体大小和错误返回。联机行为按[回归清单](TESTING.md)分别验证。

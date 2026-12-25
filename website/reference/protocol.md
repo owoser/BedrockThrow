@@ -1,6 +1,6 @@
 # 网络协议参考
 
-协议实现依据 `src-common/protocol/` 头文件与当前 0.4.0 客户端/服务端握手实现；本节为面向扩展与排错的摘要。0.4.0 当前源码使用 gen=3 的 12 字节 `Hello`，同版本号的旧 gen=1（8 字节）与 gen=2（12 字节）包不能混搭，双端必须来自同一构建产物。本文说明当前源码合同，不代表已经通过隔离实机验收；验证状态以测试计划与记录为准。
+本页说明 `src-common/protocol/` 中的网络格式。双端使用同一完整版本，应用层握手代际为 3。
 
 ## 消息总览
 
@@ -23,9 +23,7 @@
 | `FlashSnapshot` | S → C | M84 三通道状态、耳鸣和清场，固定 120 字节 |
 | `FlashQuery` | C → S | 客户端按会话查询当前闪光状态，固定 8 字节 |
 
-0.4.0 数据层的 `Rules` 共 141 个浮点数（564 字节），`Settings` 的线上固定前缀为 588 字节，依次为 16 字节标量、564 字节规则、4 字节 `registryRevision` 和 4 字节目录长度，之后才追加有界目录。`sizeof(Settings::Data)` 含 `std::vector` 宿主布局，不是线上头长。`Change::Data` 为 704 字节定长结构。旧 89 项顺序保持不变，新增规则追加在末尾；末尾包含 `General` 全局开关 `smokeHidePlayers`、`smokeHideMobs`、`smokeHideOutlines`（默认 1）。飞行载体由游戏同步，跟随烟源由权威端按载体更新。爆炸表现只下发一次，逐帧绘制由客户端完成。
-
-> 0.4.0 的体素烟雾、三通道闪光、生物感知专用通道、Scope 分房与 `streamEpoch` 已进入当前源码与上表；Scope/可见性/烟雾换房为当前工作树新增，统一双端构建与隔离实机验收状态见仓库测试记录与共同规范，本节不把源码定义写成实机通过结论。
+1.0.0 数据层的 `Rules` 共 141 个浮点数（564 字节），`Settings` 的线上固定前缀为 588 字节，依次为 16 字节标量、564 字节规则、4 字节 `registryRevision` 和 4 字节目录长度，之后才追加有界目录。`sizeof(Settings::Data)` 含 `std::vector` 宿主布局，不是线上头长。`Change::Data` 为 704 字节定长结构。末尾包含 `General` 全局开关 `smokeHidePlayers`、`smokeHideMobs`、`smokeHideOutlines`（默认 1）。飞行载体由游戏同步，跟随烟源由权威端按载体更新。爆炸表现只下发一次，逐帧绘制由客户端完成。
 
 ## 烟雾流代际与作用域
 
@@ -33,7 +31,7 @@
 
 ## 蓄力提示
 
-`Begin.held` 选择蓄力提示。0 沿用原版动作栏，1 关闭，2 请求透明背景。其余操作的时长语义不变。新双端通过可选通道 `bedrock_throw:charge/0.4.0` 发送 12 字节的 `ChargeHud`，依次为 `session:u32`、`action:u32`、`filled:u16`（0–16）和 `fuseTicksLeft:u16`（0 隐藏计时）。首次达到阈值后每两刻更新，客户端只绘制本次动作的分段和剩余秒数。松键、取消、退出或超过 350 毫秒未更新时隐藏。力度和引信仍由权威端计算。旧服可能仍显示原版黑底，请同步更新两端。
+`Begin.held` 选择蓄力提示。0 沿用原版动作栏，1 关闭，2 请求透明背景。其余操作的时长语义不变。新双端通过可选通道 `bedrock_throw:charge/1.0.0` 发送 12 字节的 `ChargeHud`，依次为 `session:u32`、`action:u32`、`filled:u16`（0–16）和 `fuseTicksLeft:u16`（0 隐藏计时）。首次达到阈值后每两刻更新，客户端只绘制本次动作的分段和剩余秒数。松键、取消、退出或超过 350 毫秒未更新时隐藏。力度和引信仍由权威端计算。
 
 ## 打包与长度
 
@@ -41,11 +39,11 @@
 - `Settings::Data` 的目录为动态长度，限制 `MaxCatalogBytes = 256 * 1024`；解析时拒绝超限、尾随字节与非法魔数。
 - `FireArea` 等数组使用固定容量与显式计数，不能信任长度字段。
 - 浮点需有限性检查；枚举需范围检查；ID 需长度与字符边界检查。
-- 通道名带 `/BT_VERSION`，更新版本后旧包不会误入新处理器；版本号相同但 `ProtocolGeneration` 不同的 0.4.0 开发构建仍不兼容，不能混搭。
+- 通道名带 `/BT_VERSION`，接收方同时检查握手代际。
 
 ## 握手与兼容
 
-当前 0.4.0 源码的 `Hello` 为 12 字节：`0–1` 为 `BT`，`2` 为 `ProtocolGeneration=3`，`3` 为操作码（`Greeting=0`、`Ack=1`、`Confirm=2`），`4–7` 为 `serial`，`8–11` 为 `requestId`，均为小端。`PacketVersion=1` 是 `PacketBase` 结构版本，不能替代应用层 gen=3；旧 0.4.0 gen=1（8 字节）与 gen=2（12 字节）包不能与当前构建混搭。
+当前 1.0.0 源码的 `Hello` 为 12 字节：`0–1` 为 `BT`，`2` 为 `ProtocolGeneration=3`，`3` 为操作码（`Greeting=0`、`Ack=1`、`Confirm=2`），`4–7` 为 `serial`，`8–11` 为 `requestId`，均为小端。`PacketVersion=1` 是 `PacketBase` 结构版本，不能替代应用层 gen=3。
 
 1. 客户端在每次 `ClientStartJoinLevelEvent` 生成非零 `requestId` 并推进 generation；取消加入、退出世界或重进会清理旧状态，有界的已退役 `source/serial` 记录阻止旧包复活。
 2. 服务端为加入的连接分配非零 `challenge`，发送 Greeting(`serial=challenge`, `requestId=0`)。客户端只在当前 join 有请求且收到 gen=3 Greeting 时回 Ack(`requestId`, `serial=challenge`)，确认前每 500ms 重试；Greeting 不绑定来源或会话。
@@ -94,13 +92,11 @@ void handle(Settings::Data const& data, NetworkIdentifier const& source) {
 
 测试进程可设置环境变量 `BT_SMOKE_DEBUG=1` 输出客户端 `BT input debug` 日志，同时对照服务端 `BT protocol` 日志。
 
-1. 确认客户端出现 `BT protocol gen=3 server greeting 0.4.0`、`lifecycle kind=begin ... request=<非零>` 与 `greeting offer result=acked serial=<challenge> request=<同请求>`；服务端出现 `BT protocol gen=3 client acknowledged 0.4.0`。若没有，先核对双端是否为同一 0.4.0 构建，旧 gen=1 或 gen=2 构建不能混搭。
+1. 确认客户端出现 `BT protocol gen=3 server greeting 1.0.0`、`lifecycle kind=begin ... request=<非零>` 与 `greeting offer result=acked serial=<challenge> request=<同请求>`；服务端出现 `BT protocol gen=3 client acknowledged 1.0.0`。若没有，先核对双端是否为同一 1.0.0 构建。
 2. 客户端应出现 `greeting confirmation result=staged`（重复包可为 `duplicate`，同名来源会话更新可为 `renewed`）和非零 `promotion result=<session>`。`wrong_request`、`stale_request`、`wrong_source`、`retired`、`superseded` 不建立当前会话。
 3. 激活后应有 `BT input debug settings result=true reason=published ... viewItems>0`。`reason=pending_session_not_active` 是早到包被拒，激活后会自动 `resync`；持续为空时检查 `stale_revision`、`invalid_catalog`、`incomplete_catalog`、`invalid_rules` 与宿主包。
 4. 恢复时不要伪造会话或注入字段。本地世界退出后重进、独立服断开后重连都会创建新的 `requestId` 并清理旧视图；独立服若已因 200 Tick Ack 超时断开，先更新双端为同一构建再连接。
 5. 无活跃会话或可用目录时，不显示 BedrockThrow 手持/飞行模型且左键保持原版是预期失败隔离；若日志已有非零 `session` 和 `viewItems>0` 却仍模型/左键相反，附 `BT input debug click result=... session=... viewItems=... holding=...` 与完整握手链作为缺陷证据。
-
-以上描述当前源码协议与离线核对路径，不代表隔离实机已经通过。
 
 ## 安全与资源边界
 

@@ -1,6 +1,6 @@
 # 第一个 Throw Pack：蓝色烟雾弹
 
-本教程可从空目录开始，也可直接使用解压后的 `BedrockThrow-developer-v0.4.0.zip`，制作一个继承 M18 烟雾弹、带自定义烟色和半径属性的测试包。命令示例假设当前目录是含 `btpack.exe` 的工作根（开发者包解压目录或其他同结构目录）；独立工具不需要 Python。
+下载并解压 [BedrockThrow 开发者包](https://github.com/owoser/BedrockThrow/releases/download/v1.0.0/BedrockThrow-developer-v1.0.0.zip)，制作一个继承 M18 烟雾弹、带自定义烟色和半径属性的测试包。命令示例假设当前目录是含 `btpack.exe` 的工作根（开发者包解压目录或其他同结构目录）；独立工具不需要 Python。
 
 解压开发者包后，根目录包含 `btpack.exe`、`快速开始.txt`、`schemas/` 和 `examples/packs/`。`快速开始.txt` 给出从创建到打包的短流程，字段定义在 `schemas/`，三份完整示例位于 `examples/packs/`，其中 `examples` 是它们的工作根。可直接在解压目录运行：
 
@@ -44,8 +44,8 @@ packs/test/
   "version": "1.0.0",
   "authors": ["BedrockThrow"],
   "type": "content",
-  "requires": { "bedrock_throw": ">=0.4.0 <0.5.0" },
-  "dependencies": { "default": "^1.1.0" }
+  "requires": { "bedrock_throw": ">=1.0.0 <2.0.0" },
+  "dependencies": { "default": "^1.0.0" }
 }
 ```
 
@@ -112,9 +112,9 @@ packs/test/
 
 ### 烟雾高度怎么选？
 
-`smokeHeight` 的默认值为 5 格，烟体以落点地面为底向上覆盖，烟顶随扩散和烟冠相位起伏。半径 6 格与 4096 体素预算保持不变。继承时可以省略该字段沿用 5 格，也可以显式写入 `3.5` 保留旧包高度。旧存档中已经显式保存的 `3.5` 同样保留，不会因默认值更新被覆盖。
+`smokeHeight` 默认 5 格，烟体从落点向上扩散。省略该字段可继承默认高度，也可以显式写入 `3.5`。
 
-`smokeActive` 的默认值当前为每作用域 **32**（标签“每作用域活跃烟团上限”）。本例保留 `"smokeActive": 8` 以展示旧显式值不会被默认值改写；新包省略该字段会使用 32。全局开关 `smokeHidePlayers`、`smokeHideMobs`、`smokeHideOutlines`（默认 1）属于 `General` 页，包不能覆盖；现有 `pvpHideName` 控制烟外 PvP 名牌，隐藏不阻断穿烟攻击。
+`smokeActive` 的默认值当前为每作用域 **32**（标签“每作用域活跃烟团上限”）。本例保留 `"smokeActive": 8` 以展示按物品指定上限；新包省略该字段会使用 32。全局开关 `smokeHidePlayers`、`smokeHideMobs`、`smokeHideOutlines`（默认 1）属于 `General` 页，包不能覆盖；现有 `pvpHideName` 控制烟外 PvP 名牌，隐藏不阻断穿烟攻击。
 
 ### 为什么不要写 `flight`？
 
@@ -122,7 +122,7 @@ packs/test/
 
 ### 为什么不能覆盖全局规则？
 
-`rules` 允许当前 `kind` 模块字段与共享的 `Perception` 页字段。通用全局、Debug 与测试保护字段由权威端设置控制，包规则会拒绝篡改。0.4.0 新包使用宿主范围 `>=0.4.0 <0.5.0`，旧范围不会被静默提升为新语义。
+`rules` 允许当前 `kind` 模块字段与共享的 `Perception` 页字段。通用全局、Debug 与测试保护字段由权威端设置控制，包规则会拒绝篡改。附属包使用宿主范围 `>=1.0.0 <2.0.0`。
 
 ## 4. 声明显示与资源
 
@@ -180,6 +180,6 @@ packs/test/
 
 ## 对照实验：固定爆点和跟随弹体
 
-完整示例 `test:blue_smoke` 故意省略释放模式，沿用旧包的固定爆点。先单独装它，与官方 M18 对比。想让蓝烟也边滚边喷，可在它的 `effects.smoke` 内添加 `"releaseMode": "follow_projectile"` 并保留原来的 `color`。若希望在空中提前开始喷烟，另将 `trigger` 改为 `"timer"` 并检查 `smokeFuse`。两种修改相互独立。示例清单已经要求 `>=0.4.0 <0.5.0`，修改后直接校验并编译即可。
+完整示例 `test:blue_smoke` 故意省略释放模式，使用固定爆点。先单独装它，与官方 M18 对比。想让蓝烟也边滚边喷，可在它的 `effects.smoke` 内添加 `"releaseMode": "follow_projectile"` 并保留原来的 `color`。若希望在空中提前开始喷烟，另将 `trigger` 改为 `"timer"` 并检查 `smokeFuse`。两种修改相互独立。示例清单已经要求 `>=1.0.0 <2.0.0`，修改后直接校验并编译即可。
 
 编译后查 `registry.json` 中该物品的 `rules.smokeFollow` 是否为 1。已保存过该物品的世界还需要在 Alt+B 核对当前生效值。更多设置见[烟源和罐体](/reference/packs#烟源和罐体)。

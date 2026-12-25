@@ -8,7 +8,7 @@
 python -m pip install pyinstaller
 pwsh -NoProfile -File scripts/build.ps1
 python -B -m unittest discover -s tests -p "test_*.py"
-python -B tests/check_distribution.py ../Artifacts/BedrockThrow/client/BedrockThrow-client-v0.4.0.mcmod ../Artifacts/BedrockThrow/server/BedrockThrow-server-v0.4.0.zip
+python -B tests/check_distribution.py ../Artifacts/BedrockThrow/client/BedrockThrow-client-v1.0.0.mcmod ../Artifacts/BedrockThrow/server/BedrockThrow-server-v1.0.0.zip
 ```
 
 安装包已附带独立编译器。制作内容包时无需安装上述开发环境。
@@ -49,8 +49,8 @@ python -B tests/check_audio.py
 - 64 项上限与容量错误。
 - `extends`、非法父 ID/飞行 ID、依赖版本、ZIP 安全展开。
 - 字段规范化、越界/步长错误、通用/Debug 防篡改。
-- 141 项规则与 `Rules.h`/`schemas/rules.json`/`item.schema.json` 同步，默认值与边界均对齐步长；`smokeActive` 默认 32 且显式旧值保留，3 项 `General` 全局可见性开关默认 1 且不可被包修改。
-- Schema 1–6 旧配置、旧小半径闪光弹、继承与补丁迁移通过，Schema 7 显式冲突值被拒绝。
+- 141 项规则与 `Rules.h`/`schemas/rules.json`/`item.schema.json` 同步，默认值与边界均对齐步长；`smokeActive` 默认 32 ，3 项 `General` 全局可见性开关默认 1 且不可被包修改。
+- 闪光弹满效和震荡半径不得超过生效半径。
 - 64 物品各含 141 项规则（564 字节规则数组）时仍满足 256 KiB 目录快照上限，第 65 件被拒绝。
 - 资源生成回写 `smoke_particle` / `sounds`、图标与声音路径。
 - 编译失败不替换上次完整输出。
@@ -71,16 +71,6 @@ clang++ -std=c++20 -Wall -Wextra -Wpedantic -Werror -DBT_UNIT_TEST -Isrc-common 
 
 覆盖：模块字段合并与过滤、数字解析与步长校验、开关/枚举步进、包分组与搜索、`packs.json` 解析与默认包保护、烟色锁与只读操作。注意这些是编辑器模型测试，不等同于游戏内点击验证或全量集成编译。
 
-## 正式构建
-
-仓库构建脚本按顺序编译两端并校验清单、资源与归档：
-
-```powershell
-pwsh -NoProfile -File scripts/build.ps1
-```
-
-可用 `-OutputRoot` 指定输出目录。按当前项目约束，日常开发会话未经授权不得直接运行正式构建、部署或发布；使用隔离环境并遵循仓库根 `AGENTS.md`。
-
 ## 手工验收清单
 
 | 范围 | 必须验证 |
@@ -94,17 +84,3 @@ pwsh -NoProfile -File scripts/build.ps1
 | 作用域与可见性 | 默认世界 0 与非零作用域隔离、玩家/生物/观众绑定与销毁不复用；同作用域 9 点烟雾全遮挡连续 2 刻后按 `smokeHidePlayers`/`smokeHideMobs`/`smokeHideOutlines` 隐藏实体/轮廓、`pvpHideName` 控制烟外 PvP 名牌、跨作用域不可见；换房/切维度 `streamEpoch` 递增并丢弃旧流 |
 | 远距烟雾 | 所有画质共享 56 格细节采样距离，远距基础核心样本不占细节预算且不因画质消失，进入浓烟不叠整屏灰幕 |
 | 性能 | 64 项目录加载、菜单滚动、粒子上限、实例清理 |
-
-## 0.4.0 当前验证边界
-
-当前源码（141 项规则/gen=3，Scope、可见性、`streamEpoch`、远距基础核心烟）与 R6 历史基线（`92a3a70`，138 项/gen=2）分开记录：
-
-- 规则数据层：`Rules.h`、`rules.json`、编译器内嵌字段与公开 schema 已同步 141 项；`smokeActive` 默认 32 与显式旧值保留、3 个全局可见性开关、gen=3 旧代际拒绝以及尺寸（`Rules` 564、`Settings` 前缀 588、`Change::Data` 704）有对应数据/单测断言。
-- 离线回归通过原生测试 44/44 和 Python 3.13 测试 106/106。Python 首轮替换临时文件遇到 WinError 5，全量重跑通过。覆盖 Scope 绑定、逐观察者包过滤、换房代际、远距基础层和弹道归属。
-- `2341add` 的 Windows x64 release 双端构建及分发校验通过。单客户端隔离联调确认 gen=3 握手、M18 短按与蓄力出烟、消散复明。未加载 TaCZ。仍需验证 BO 多房隔离、实体和轮廓恢复、穿烟攻击、远距画质差异与满载性能。
-
-上述数据层测试不替代双端构建、客户端实机、独立服联调和性能采样。
-
-## 报告纪律
-
-在变更说明中明确区分：**纯逻辑测试通过**、**完整编译通过**、**资源校验通过**、**隔离实机验证通过**、**生产部署/发布**。未验证项目写“未测”，不要用较小范围的通过替代更大范围结论。

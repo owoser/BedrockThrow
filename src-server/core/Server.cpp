@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "LoaderVersion.h"
 #include "Game.h"
 #include "Effects.h"
 #include "Flash.h"
@@ -204,6 +205,7 @@ class Server {
         if (confirmation) confirmation->sendToClient(id, SubClientId::PrimaryClient);
     }
     bool load() {
+        if (!::bedrock_throw::checkLoaderVersion()) return false;
         if (!loadAttempted) {
             loadAttempted = true;
             registryReady = pack::activate();

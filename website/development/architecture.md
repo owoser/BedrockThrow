@@ -2,7 +2,7 @@
 
 ## 双端共享边界
 
-0.4.0 数据层继续使用“共享纯逻辑 + 端侧适配”的布局。两端编译 `src-common` 与 `src-runtime`，客户端额外编译 `src-client`，本地世界由内置服结算，独立服由服务端结算。规则表（141 项）、配置迁移与数据包编译器已有离线回归；烟雾、闪光、感知、对局作用域、逐观察者可见性与内部 TaCZ 运行时以实际构建和实机验证状态为准，R6 历史记录只对应 138 项/gen=2 基线。
+两端都编译 `src-common`、`src-runtime` 和 `src-server`。客户端额外编译 `src-client`，由内置服处理单机结算。
 
 ```text
 输入 → 客户端预测 → 动作请求 → 权威端校验与库存
@@ -22,14 +22,14 @@
 4. **规范化**：`tools/btpack/fields.py` 的 `normalize(item)` 就地规范化 `rules` 与 `menu.fields`；编译器调用该入口并保留诊断。
 5. **应用补丁**：`patches/*.json` 以 `target` 和 `replace` 深合并允许字段；资源补丁仅修改显示。
 6. **生成资源**：`tools/btpack/resources.py` 的 `generate(base, roots, items, output)` 输出 `behavior_pack/`、`resource_pack/`；写回 `sounds` 与 `smoke_particle`，再生成注册表。
-7. **清单版本指纹**：导出资源/行为包内容变化时，将稳定摘要编码为每个版本段 16 位安全整数 `[0, 4 + (high16 % 65531), low16]`，同步写入两个清单的 header、modules 与匹配依赖。
+7. **清单版本指纹**：导出资源/行为包内容变化时，将稳定摘要编码为每个版本段 16 位安全整数 `[1, 1 + (high16 % 65534), low16]`，同步写入两个清单的 header、modules 与匹配依赖。
 8. **原子发布**：成功构建才写入完整输出与 `registry.json`；失败返回非零并保留上一次完整结果。`MOD/cache/preview` 用于隔离校验，`MOD/cache/compiled` 才是活动结果。
 
 总物品数上限为 64。容量、字符串、JSON 体积、ZIP 条目数和依赖深度都有防卫上限，目的是让不可信内容包不能耗尽内存或覆盖任意路径。
 
 客户端与服务端发行归档都在模组根目录附带独立 `btpack.exe` 和许可文本。客户端在模组进程加载 `Client::load()` 时调用一次 `host::prepare()`，随后进入世界时不再重新执行；服务端在启动时执行。Host 调用该工具编译或复用缓存到 `MOD/cache/compiled` 并部署，作者不需要安装 Python。源码仓库的 `tools/btpack` 仅用于维护与测试，也可打包为 `build/v30/bin/btpack.exe`。
 
-独立服目录与资源由服务端同步给客户端，客户端只需同版核心并重新连接，不需要安装服务端使用的同一份 Throw Pack。仅安装 `default` 的客户端已实测可接收服务端 `test` 并投掷。
+独立服目录与资源由服务端同步给客户端，客户端只需同版核心并重新连接，不需要安装服务端使用的同一份 Throw Pack。仅安装 `default` 的客户端可以接收服务端 `test` 并投掷。
 
 ### 隔离校验与热重载边界
 
@@ -40,7 +40,7 @@
                    → 资源不同：拒绝；本地客户端完全重启，独立服重启服务端后客户端重连
 ```
 
-`sameResources()` 比较 preview 与 compiled 的 `behavior_pack` / `resource_pack` 树。模型、贴图、动画、声音、粒子、行为包或物品集合变化都不能热重载。客户端本地包必须完全重启客户端进程，重进世界不会再次调用 `Client::load()`；独立服只需更新服务端包并重启服务端，客户端保持同版核心并重新连接即可接收目录和资源。`panel::reload()` 还会检查目录结构兼容性、迁移/清理规则并保留失败回退。
+`sameResources()` 比较 preview 与 compiled 的 `behavior_pack` / `resource_pack` 树。模型、贴图、动画、声音、粒子、行为包或物品集合变化都不能热重载。客户端本地包必须完全重启客户端进程，重进世界不会再次调用 `Client::load()`；独立服只需更新服务端包并重启服务端，客户端保持同版核心并重新连接即可接收目录和资源。`panel::reload()` 还会检查目录结构兼容性、整理规则并保留失败回退。
 
 ## 运行时注册表
 
@@ -64,7 +64,7 @@ struct Catalog {
 
 ## 设置同步与编辑
 
-`Settings::Data` 携带全局规则、权限、会话、修订、目录大小、`registryRevision` 与有界 `catalog` 字节。当前 `Rules` 为 141 个浮点（564 字节），`Settings` 线上固定前缀 588 字节，`Change::Data` 704 字节；`Hello` 应用层代际为 gen=3，旧 gen=1/gen=2 不能混搭。目录使用专用二进制编码（含 magic `BTR1`），读取时验证长度、数量、字符串与 JSON 上限。
+`Settings::Data` 携带全局规则、权限、会话、修订、目录大小、`registryRevision` 与有界 `catalog` 字节。当前 `Rules` 为 141 个浮点（564 字节），`Settings` 线上固定前缀 588 字节，`Change::Data` 704 字节；`Hello` 应用层代际为 gen=3。目录使用专用二进制编码（含 magic `BTR1`），读取时验证长度、数量、字符串与 JSON 上限。
 
 编辑流程：
 

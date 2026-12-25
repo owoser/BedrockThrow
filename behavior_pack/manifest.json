@@ -5,8 +5,8 @@
     "description": "BedrockThrow | M67, M18, M84 & Molotov",
     "uuid": "6006694c-c568-46d7-9ef1-a760b4f2d712",
     "version": [
+      1,
       0,
-      4,
       0
     ],
     "min_engine_version": [
@@ -20,8 +20,8 @@
       "type": "data",
       "uuid": "543da377-36b2-44ae-8709-3d18d28cd120",
       "version": [
+        1,
         0,
-        4,
         0
       ]
     }
@@ -30,8 +30,8 @@
     {
       "uuid": "8c0de811-fb8a-4da0-825f-783def990bcc",
       "version": [
+        1,
         0,
-        4,
         0
       ]
     }

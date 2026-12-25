@@ -1,6 +1,6 @@
 # 协议与同步
 
-BedrockThrow 使用 LeviLamina 自定义包通道，通道 ID 带 `bedrock_throw:` 前缀及 `/` + 完整版本后缀。不同版本不允许混用同一通道布局。0.4.0 开发版当前源码使用 `ProtocolGeneration=3`（12 字节 `Hello`）；版本号同为 `0.4.0` 的旧 gen=1（8 字节）与 gen=2（12 字节）包不能与当前 gen=3 包混搭，双端必须来自同一构建产物。本文依据当前源码整理，不代表已经完成实机验收；验证状态以仓库测试计划与记录为准。
+BedrockThrow 使用 LeviLamina 自定义包通道。通道名带完整版本号，`Hello` 固定 12 字节，应用层代际为 3。
 
 ## 包类型速览
 
@@ -40,7 +40,7 @@ BedrockThrow 使用 LeviLamina 自定义包通道，通道 ID 带 `bedrock_throw
 
 ## Settings::Data
 
-0.3.0 为目录同步扩展：
+目录同步使用以下字段。
 
 ```cpp
 struct Data {
@@ -61,7 +61,7 @@ struct Data {
 
 ## Change::Data 与编辑
 
-0.3.0 在 `Change::Data` 末尾增加：
+`Change::Data` 末尾包含以下字段。
 
 ```cpp
 char itemId[128]{};
@@ -120,27 +120,24 @@ char itemId[128]{};
 
 可在测试进程启动环境中设置 `BT_SMOKE_DEBUG=1`，并同时对照客户端 `BT input debug` 与服务端 `BT protocol` 日志。
 
-1. **构建与握手日志**：客户端进入当前服务器后应先看到 `lifecycle kind=begin ... request=<非零>` 和 `BT protocol gen=3 server greeting 0.4.0`，随后 `greeting offer result=acked serial=<challenge> request=<同 join 请求>`；服务端应看到 `BT protocol gen=3 client acknowledged 0.4.0`。没有这些 gen=3 日志时，先核对两端是否为同一 0.4.0 构建，不能混用旧 gen=1 或 gen=2 包。
+1. **构建与握手日志**：客户端进入当前服务器后应先看到 `lifecycle kind=begin ... request=<非零>` 和 `BT protocol gen=3 server greeting 1.0.0`，随后 `greeting offer result=acked serial=<challenge> request=<同 join 请求>`；服务端应看到 `BT protocol gen=3 client acknowledged 1.0.0`。没有这些 gen=3 日志时，先核对两端是否为同一 1.0.0 构建。
 2. **Confirm 与激活**：客户端应出现 `greeting confirmation result=staged`（重复 Confirm 可为 `duplicate`；若当前来源更新了同一连接会话可能为 `renewed`），并随后出现非零 `promotion result=<session>`。`wrong_request`、`stale_request`、`wrong_source`、`retired`、`superseded` 不建立当前会话；不要复用旧会话或手动注入字段。
 3. **目录同步**：激活后应有 `BT input debug settings result=true reason=published ... viewItems>0`。若日志先出现 `reason=pending_session_not_active`，这是等待激活时被拒绝的早到 Settings；激活后自动 `Change(op=Refresh)` 重试，可通过 `BT input debug resync` 核对次数。持续失败时检查 `stale_revision`、`invalid_catalog`、`incomplete_catalog`、`invalid_rules` 与宿主端包编译/资源。
 4. **失败时的可见状态**：没有活跃会话或可用目录时，不显示自定义手持/飞行模型，左键保持原版，不触发模组投掷。日志显示 `session` 非零且 `viewItems>0` 而模型与左键仍相反时，才是需要记录 `BT input debug click result=... session=... viewItems=... holding=...` 继续排查的缺陷。
 5. **恢复流程**：本地世界退出后重新进入，或独立服断开后重新连接，都会创建新的 `requestId` 并清理旧视图；独立服若已因 200 Tick Ack 超时断开，先把两端更新为同一构建再连接。
 
-以上是源码与离线核对路径，不代表隔离实机已通过。
 
-## 0.3.1 变更
+## 火区与爆炸
 
-两端通道后缀一同升级。原规则顺序保留，末尾追加 6 项物理、4 项烟雾、4 项底面火设置。`FireArea` 在操作码后附加两个 16 位字段 `ceilingTicks` 和 `ceilingLight`。`Blast` 是独立的可选下行事件。核对[消息长度和方向](/reference/protocol)后再调整字段。
+`FireArea` 在操作码后包含两个 16 位字段 `ceilingTicks` 和 `ceilingLight`。`Blast` 是独立的可选下行事件。核对[消息长度和方向](/reference/protocol)后再调整字段。
 
-## 0.4.0 数据层变更
+## 设置消息布局
 
-0.4.0 将 `Rules` 从 89 个浮点数扩展到当前 141 个，旧 89 项顺序保持不变，新增字段全部追加。`Change::Data` 随规则数组增长到 704 字节。`Settings` 线上固定前缀为 588 字节，即 16 字节标量、564 字节规则、4 字节 `registryRevision` 和 4 字节目录长度，随后才追加目录，不能用 `sizeof(Settings::Data)` 作为线上头长。所有通道继续使用完整版本后缀，当前为 `/0.4.0` 且应用层代际为 gen=3。
+`Rules` 包含 141 个浮点数，`Change::Data` 固定为 704 字节。`Settings` 线上固定前缀为 588 字节，即 16 字节标量、564 字节规则、4 字节 `registryRevision` 和 4 字节目录长度，随后才追加目录，不能用 `sizeof(Settings::Data)` 作为线上头长。所有通道继续使用完整版本后缀，当前为 `/1.0.0` 且应用层代际为 gen=3。
 
-Schema 7 的配置与规则迁移仍由权威端校验。旧 `blind`、`ringing` 在缺少新曲线字段时映射到 0.4.0 时序，`back` 默认改为 12%、步长 1。Schema 7 对显式半径冲突执行严格拒绝。
+权威端校验 schema 7 的规则，拒绝显式半径冲突。
 
-体素烟雾、三通道闪光、生物感知和内部 TaCZ 适配的专用同步包已定义在当前源码并列入上方消息表，支持能力与隔离实机验收状态以仓库测试计划、记录和共同规范为准；本文不宣称实机通过。
-
-`SmokeDelta` 的 `op=Source(0)` 表示跟随源坐标变化，`sourceChanged=1`，可带 0 至 64 格补丁。`op=Terrain(1)` 当前承载所有非源几何补丁，包括地形变化、弹道挖洞和 M67 驱散，`sourceChanged=0` 且至少带 1 格。`SmokeEvent` 类型与客户端解析保留，但 0.4.0 权威运行时尚未独立发流，补丁超过 64 格时改发完整快照。
+`SmokeDelta` 的 `op=Source(0)` 表示跟随源坐标变化，`sourceChanged=1`，可带 0 至 64 格补丁。`op=Terrain(1)` 当前承载所有非源几何补丁，包括地形变化、弹道挖洞和 M67 驱散，`sourceChanged=0` 且至少带 1 格。`SmokeEvent` 类型与客户端解析保留，但 1.0.0 权威运行时尚未独立发流，补丁超过 64 格时改发完整快照。
 
 `SnapshotHeader.flags` 当前使用 `FollowSource=0x01`、`TintMask=0x06`、`PvpHideName=0x08` 和 `CustomParticle=0x10`。`CustomParticle=1` 时客户端通用分层采样跳过该烟团，由包粒子接管表现，避免叠加白烟，权威体素仍参与遮挡和感知。
 

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "LoaderVersion.h"
 #include "protocol/Input.h"
 #include "protocol/Settings.h"
 #include "protocol/BottlePose.h"
@@ -1145,6 +1146,7 @@ class Client {
         }
     }
     bool load() {
+        if (!::bedrock_throw::checkLoaderVersion()) return false;
         if (!host::prepare()) {
             ll::mod::NativeMod::current()->getLogger().error("BedrockThrow host packages unavailable");
             return false;
