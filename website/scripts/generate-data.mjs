@@ -65,7 +65,8 @@ function parseProperties() {
 
 function parseVersion() {
   const match = read('version.lua').match(/BT_VERSION\s*=\s*"([^"]+)"/)
-  return match?.[1] ?? '1.0.0'
+  if (!match) throw new Error('version.lua must declare BT_VERSION')
+  return match[1]
 }
 
 function parseCommands() {

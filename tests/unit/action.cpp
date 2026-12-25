@@ -8,6 +8,11 @@
 #include <cstdio>
 int main() {
     using namespace bt;
+    ReleaseGuard recovery;
+    assert(!recovery.busy(7, 0));
+    recovery.start(7, 1000);
+    assert(recovery.busy(7, 1000) && recovery.busy(7, 1519));
+    assert(!recovery.busy(7, 1520) && !recovery.busy(8, 1001) && !recovery.busy(0, 1001));
     assert(inWorldInput(true, true, true, false, "hud_screen"));
     for (auto name :
          {"inventory_screen", "chest_screen", "chat_screen", "pause_screen", "modal_screen", "custom_ui", ""})

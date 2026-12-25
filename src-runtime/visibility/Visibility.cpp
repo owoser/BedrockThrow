@@ -153,7 +153,7 @@ void restoreAllHiddenForNoSmoke() {
         model.clear();
         viewers.clear();
     }
-    if (hadHidden) packets::clear();
+    if (hadHidden) packets::clearSmoke();
 }
 
 bool executeAction(PacketAction const& action) {

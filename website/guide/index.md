@@ -3,7 +3,7 @@
 BedrockThrow 是面向 Minecraft 基岩版 Windows x64 的开源投掷物模组。它把“短按快投、长按蓄力、引信与脱手”做成双端共享动作，并把道具行为、显示资源与菜单字段统一描述为 **Throw Pack**。
 
 <div class="bt-badge-row">
-  <span class="bt-badge">BedrockThrow 1.0.0</span>
+  <span class="bt-badge">BedrockThrow 1.0.1</span>
   <span class="bt-badge">Windows x64</span>
   <span class="bt-badge">LeviLamina &gt;=26.60.14 &lt;26.61.0</span>
   <span class="bt-badge">客户端 + 独立服</span>

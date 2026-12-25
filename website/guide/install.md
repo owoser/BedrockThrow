@@ -7,7 +7,7 @@
 
 ## 选择安装方式
 
-**客户端**用 LeviLauncher 导入 [客户端 .mcmod](https://github.com/owoser/BedrockThrow/releases/download/v1.0.0/BedrockThrow-client-v1.0.0.mcmod)。模组目录收录后，也可以在启动器中搜索 BedrockThrow。请只选一种安装方式。
+**客户端**用 LeviLauncher 导入 [客户端 .mcmod](https://github.com/owoser/BedrockThrow/releases/download/v1.0.1/BedrockThrow-client-v1.0.1.mcmod)。模组目录收录后，也可以在启动器中搜索 BedrockThrow。请只选一种安装方式。
 
 **独立服**在已配置游戏和加载器的服务端目录运行 Lip 命令。
 

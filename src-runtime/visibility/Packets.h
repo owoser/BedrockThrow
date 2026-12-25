@@ -18,6 +18,9 @@ void disable();
 // Drops all per-observer visibility state. Any still-live hidden pair is
 // restored first when the level is available. Hooks stay enabled.
 void clear();
+// A smoke reset must not reveal active flight actors from another match.
+void clearSmoke();
+void setFlightHidden(::Player& viewer, ::Actor& target, bool hidden);
 
 // Marks target as hidden (true) or visible (false) for one viewer. Callers
 // must pass only tracked, fully smoke-occluded observer/target pairs for

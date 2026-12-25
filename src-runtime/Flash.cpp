@@ -232,13 +232,14 @@ bool sameTeam(Player& owner, Actor& target) {
     return false;
 }
 
-bool eligible(Level& level, Actor& target, ActorUniqueID ownerId, Rules const& r) {
+bool eligible(Level& level, Actor& target, ActorUniqueID ownerId, Rules const& r, bool managed, bool& ally) {
     if (!target.isAlive() || target.isSpectator()) return false;
     if (target.isPlayer()) {
         bool own = target.getOrCreateUniqueID() == ownerId;
         if (!r.affects(Flash, own, target.isCreative(), false)) return false;
-        if (!own && ownerId.rawID && !r[team]) {
-            if (auto* owner = level.getPlayer(ownerId); owner && sameTeam(*owner, target)) return false;
+        if (!managed && !own && ownerId.rawID) {
+            if (auto* owner = level.getPlayer(ownerId)) ally = sameTeam(*owner, target);
+            if (ally && !r[team]) return false;
         }
         return true;
     }
@@ -250,14 +251,9 @@ bool bossActor(Actor const& actor) {
     return type == ActorType::WitherBoss || type == ActorType::Dragon;
 }
 
-float targetScale(Level& level, Actor& target, ActorUniqueID ownerId, Options const& options) {
+float targetScale(Actor& target, bool ally, Options const& options) {
     if (!target.isPlayer()) return 1.f;
-    float scale = clamp01(options.playerControlScale);
-    if (ownerId.rawID && target.getOrCreateUniqueID() != ownerId) {
-        if (auto* owner = level.getPlayer(ownerId); owner && sameTeam(*owner, target))
-            scale *= clamp01(options.allyControlScale);
-    }
-    return scale;
+    return clamp01(options.playerControlScale) * (ally ? clamp01(options.allyControlScale) : 1.f);
 }
 
 void removeSlow(Actor& actor, Record& rec) {
@@ -475,13 +471,13 @@ bool triggerWithScope(Level& level, Dimension& dim, Vec3 const& origin, ActorUni
     bool changedAny = false;
     std::lock_guard lock(stateLock);
     lastServerTick = now;
+    bool const managed = scope::managed(scopeId);
     for (auto id : ids) {
         if (!sameScope(id, scopeId)) continue;
-#ifndef BT_FLASH_UNIT_TEST
-        if (!scope::mayAffect(scopeId, owner.rawID, id.rawID)) continue;
-#endif
+        bool ally = false;
+        if (!scope::mayAffect(scopeId, owner.rawID, id.rawID, &ally)) continue;
         auto* actor = actorFor(level, id);
-        if (!actor || int(actor->getDimensionId()) != dimension || !eligible(level, *actor, owner, rules))
+        if (!actor || int(actor->getDimensionId()) != dimension || !eligible(level, *actor, owner, rules, managed, ally))
             continue;
         Vec3 eye = actor->getEyePos();
         Vec3 view = actor->getViewVector(1.f);
@@ -499,7 +495,7 @@ bool triggerWithScope(Level& level, Dimension& dim, Vec3 const& origin, ActorUni
         if (!options.hearing) exposure.strength[Hearing] = 0.f;
         if (!options.concuss) exposure.strength[Concuss] = 0.f;
         if (bossActor(*actor)) exposure.strength[Concuss] *= bossControlScale(rules);
-        float scale = targetScale(level, *actor, owner, options);
+        float scale = targetScale(*actor, ally, options);
         for (auto& value : exposure.strength)
             value = clamp01(value * scale);
         if (exposure.strength[Visual] <= 0.f && exposure.strength[Hearing] <= 0.f &&

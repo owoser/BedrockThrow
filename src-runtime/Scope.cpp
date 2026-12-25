@@ -69,6 +69,10 @@ bool manage(Id id) {
     std::lock_guard lock(s.guard);
     auto it = s.scopes.find(id);
     if (!id || it == s.scopes.end()) return false;
+    if (it->second) return true;
+    // Changing policy on a populated room would reinterpret in-flight payloads.
+    for (auto const& [actor, binding] : s.actors)
+        if (binding.scope == id) return false;
     it->second = 1;
     return true;
 }
@@ -82,7 +86,8 @@ bool managed(Id id) {
 }
 
 bool configure(Id id, std::int64_t actor, unsigned team, unsigned flags, int slot) {
-    if (!managed(id) || slot < 0 || slot > 8) return false;
+    if (!managed(id) || slot < 0 || slot > 8 ||
+        (flags & ~(BT_CAN_THROW | BT_TARGETABLE | BT_FRIENDLY_FIRE))) return false;
     auto& s = state();
     std::lock_guard lock(s.guard);
     auto it = s.actors.find(actor);
@@ -104,7 +109,8 @@ bool mayThrow(Id id, std::int64_t actor, int slot) {
     return !s.scopes.at(id) || ((b.flags & BT_CAN_THROW) && b.slot == slot);
 }
 
-bool mayAffect(Id id, std::int64_t owner, std::int64_t target) {
+bool mayAffect(Id id, std::int64_t owner, std::int64_t target, bool* ally) {
+    if (ally) *ally = false;
     auto& s = state();
     std::lock_guard lock(s.guard);
     auto t = s.actors.find(target);
@@ -114,7 +120,9 @@ bool mayAffect(Id id, std::int64_t owner, std::int64_t target) {
     auto from = s.actors.find(owner);
     if (from == s.actors.end() || from->second.scope != id || !(t->second.flags & BT_TARGETABLE)) return false;
     auto const& b = from->second;
-    return owner == target || !b.team || b.team != t->second.team || (b.flags & BT_FRIENDLY_FIRE);
+    bool const teammate = owner != target && b.team && b.team == t->second.team;
+    if (ally) *ally = teammate;
+    return !teammate || (b.flags & BT_FRIENDLY_FIRE);
 }
 
 std::uint64_t consumption(std::int64_t actor, bool commit) {

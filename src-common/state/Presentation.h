@@ -13,6 +13,14 @@ inline bool inWorldInput(bool focused, bool enabled, bool grabbed, bool menu, st
 // The first 300 ms are the swing. The tail keeps the same input guard until both hands settle.
 constexpr unsigned swingMs = 300, settleMs = 220, recoveryMs = swingMs + settleMs;
 constexpr unsigned recoveryDelay(unsigned cooldownTicks) { return std::max(recoveryMs, cooldownTicks * 50); }
+// Only the authoritative host uses this guard to defer inventory swaps.
+// Use the same monotonic time base as the client pose, independent of server TPS.
+struct ReleaseGuard {
+    std::uint64_t scope = 0, until = 0;
+    void start(std::uint64_t id, std::uint64_t now) { scope = id; until = now + recoveryMs; }
+    bool busy(std::uint64_t id, std::uint64_t now) const { return id && id == scope && now < until; }
+};
+
 constexpr unsigned returnDuration(float from, bool bottle) {
     return bottle ? (from < .365f ? 450 : 700) : (from < .35f ? 450 : 600);
 }

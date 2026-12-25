@@ -1,6 +1,6 @@
 # 第一个 Throw Pack：蓝色烟雾弹
 
-下载并解压 [BedrockThrow 开发者包](https://github.com/owoser/BedrockThrow/releases/download/v1.0.0/BedrockThrow-developer-v1.0.0.zip)，制作一个继承 M18 烟雾弹、带自定义烟色和半径属性的测试包。命令示例假设当前目录是含 `btpack.exe` 的工作根（开发者包解压目录或其他同结构目录）；独立工具不需要 Python。
+下载并解压 [BedrockThrow 开发者包](https://github.com/owoser/BedrockThrow/releases/download/v1.0.1/BedrockThrow-developer-v1.0.1.zip)，制作一个继承 M18 烟雾弹、带自定义烟色和半径属性的测试包。命令示例假设当前目录是含 `btpack.exe` 的工作根（开发者包解压目录或其他同结构目录）；独立工具不需要 Python。
 
 解压开发者包后，根目录包含 `btpack.exe`、`快速开始.txt`、`schemas/` 和 `examples/packs/`。`快速开始.txt` 给出从创建到打包的短流程，字段定义在 `schemas/`，三份完整示例位于 `examples/packs/`，其中 `examples` 是它们的工作根。可直接在解压目录运行：
 

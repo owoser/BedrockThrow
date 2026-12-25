@@ -1,12 +1,12 @@
 format = 4
 id = "github.com/owoser/BedrockThrow"
-version = "1.0.0"
+version = "1.0.1"
 
 [info]
 name = "BedrockThrow"
 description = "基岩投掷 · M67、M18、M84 与燃烧瓶，支持单机、独立服和自定义 Throw Pack。"
 tags = ["gameplay", "throwables", "pvp"]
-logo = "https://raw.githubusercontent.com/owoser/BedrockThrow/v1.0.0/website/public/brand/hero.jpg"
+logo = "https://raw.githubusercontent.com/owoser/BedrockThrow/v1.0.1/website/public/brand/hero.jpg"
 
 [[variants.""]]
 side = "client"

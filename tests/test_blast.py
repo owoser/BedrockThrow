@@ -81,12 +81,13 @@ class BlastSourceContractTests(unittest.TestCase):
 
     def test_server_emit_is_visual_only_and_filtered(self) -> None:
         header = (ROOT / "src-runtime/Blast.h").read_text(encoding="utf-8")
-        self.assertIn("void emit(Level& level, Dimension& dim, Vec3 const& pos);", header)
+        self.assertIn("void emit(Level& level, Dimension& dim, Vec3 const& pos, std::uint64_t scopeId);", header)
         source = (ROOT / "src-runtime/Blast.cpp").read_text(encoding="utf-8")
         for token in (
             "level.isClientSide()",
             "level.forEachPlayer",
             "player.getDimensionId()",
+            "scope::of(player.getOrCreateUniqueID().rawID) != scopeId",
             "panel::sessionOf(player)",
             "SendRadius = 64.f",
             "packet.data.session = session;",

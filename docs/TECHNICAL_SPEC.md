@@ -2,7 +2,7 @@
 
 [项目首页](../README.md) · [实现架构](ARCHITECTURE.md) · [协议](PROTOCOL.md)
 
-本规范描述 BedrockThrow 1.0.0 的输入、结算、同步和扩展边界。
+本规范描述 BedrockThrow 1.0.1 的输入、结算、同步和扩展边界。
 
 ## 1. 适用范围
 

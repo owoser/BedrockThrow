@@ -31,7 +31,7 @@ bool manage(Id);
 bool managed(Id);
 bool configure(Id, std::int64_t actor, unsigned team, unsigned flags, int slot);
 bool mayThrow(Id, std::int64_t actor, int slot);
-bool mayAffect(Id, std::int64_t owner, std::int64_t target);
+bool mayAffect(Id, std::int64_t owner, std::int64_t target, bool* ally = nullptr);
 std::uint64_t consumption(std::int64_t actor, bool commit);
 bool destroy(Id id);
 Id of(std::int64_t actorId);

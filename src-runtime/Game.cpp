@@ -10,6 +10,8 @@
 #include "pack/Registry.h"
 #include "protocol/BottlePose.h"
 #include "state/Action.h"
+#include "state/Presentation.h"
+#include "visibility/Packets.h"
 #include "state/Bottle.h"
 #include "state/FlightPhysics.h"
 #include "state/Presentation.h"
@@ -156,7 +158,7 @@ struct Held {
         auto pos = p.getEyePos();
         auto& level = p.getLevel();
         auto& def = item.def;
-        std::uint64_t const soundScope = scopeOf(p);
+        std::uint64_t const soundScope = item.scopeId;
         auto emit = [&](Cue sound, float volume) {
             scopedSound(level, dimension, pos, sound, volume, 1.f, soundFor(def, sound), soundScope);
         };
@@ -278,6 +280,7 @@ struct Flight {
     bool wet = false, enteredWater = false, bounced = false;
     Tick contactAt = 0, rollAt = 0;
     std::unordered_set<uint32_t> heard;
+    std::unordered_set<uint32_t> outside;
 
     void pass(Level& level, Vec3 const& from) {
         auto v = pos - from;
@@ -298,6 +301,7 @@ struct Flight {
     }
     void removeModel(Level& level) {
         if (model) {
+            if (!outside.empty()) visibility::packets::forget(model->rawID);
             if (auto* actor = level.fetchEntity(*model, false)) actor->remove();
             model.reset();
         }
@@ -316,6 +320,17 @@ struct Flight {
         }
         if (!model) return;
         if (auto* actor = level.fetchEntity(*model, false)) {
+            // Native flight actors are separate from our scoped particle packets.
+            // Filter before moving the actor, including observers who change rooms.
+            level.forEachPlayer([&](Player& viewer) {
+                if (int(viewer.getDimensionId()) != dimension) return true;
+                auto session = panel::sessionOf(viewer);
+                if (!session) return true;
+                bool hide = scopeOf(viewer) != item.scopeId;
+                if (hide ? outside.insert(session).second : outside.erase(session) != 0)
+                    visibility::packets::setFlightHidden(viewer, *actor, hide);
+                return true;
+            });
             if (!resting) angle = std::fmod(angle + 24.f, 360.f);
             actor->moveTo(pos, Vec2{0.f, angle});
         }
@@ -325,6 +340,8 @@ struct User {
     uint32_t last = 0;
     unsigned hudMode = 0;
     Tick next = 0;
+    ReleaseGuard release;
+    Tick lastTick = 0;
     std::optional<Held> held;
 };
 std::unordered_map<uint32_t, User> users;
@@ -341,10 +358,10 @@ Flight makeFlight(effects::Payload item, int dimension, Vec3 pos, Vec3 velocity,
     f.end = end;
     return f;
 }
-void drop(User& user) {
+void drop(User& user, bool allowLiveDrop = true) {
     if (!user.held) return;
     auto& h = *user.held;
-    if (h.action.deadline) {
+    if (allowLiveDrop && h.action.deadline && scope::alive(h.item.scopeId)) {
         Flight flight = makeFlight(h.item, h.dimension, h.eye, Vec3{0.f, 0.f, 0.f}, h.action.deadline);
         flight.smokeReserved = h.smokeReserved;
         h.smokeReserved = false;
@@ -381,7 +398,10 @@ void handle(User& user, Player& p, TimedInput const& cmd, Tick tick) {
         constexpr std::size_t ServerGlobalSafetyLimit = 192;
         std::uint64_t const scope = scopeOf(p);
         if (!bt::scope::mayThrow(scope, actorId, input.slot)) return;
-        if (bt::scope::managed(scope)) testing = false;
+        if (bt::scope::managed(scope)) {
+            if (user.release.busy(scope, millis())) return;
+            testing = false;
+        }
         std::size_t globalCount = flights.size() + effects::size();
         std::size_t scoped = bt::smoke::scopeSize(scope, false) + effects::scopeSize(scope);
         for (auto const& flight : flights) {
@@ -442,7 +462,7 @@ void handle(User& user, Player& p, TimedInput const& cmd, Tick tick) {
     } else if (input.op == Op::Release && h.action.release(cmd.received, input.held)) {
         h.direction = p.getViewVector(1.f);
         h.nextPose = 0;
-    } else if (input.op == Op::Cancel && !h.action.released) {
+    } else if (input.op == Op::Cancel && !h.action.released && !h.action.deadline) {
         if (h.visible && user.hudMode != transparentHud) hud(p, "");
         h.eye = p.getEyePos();
         h.present(p, tick, BottlePose::Cancel);
@@ -576,6 +596,7 @@ bool advance(Flight& f, Dimension& dimension, int& impactFace, bool& collided, L
 
 void game::input(Player& p, uint32_t session, Tick now, std::vector<TimedInput> const& batch) {
     auto& user = users[session];
+    user.lastTick = now;
     for (auto const& input : batch) handle(user, p, input, now);
     if (!user.held) return;
     auto& h = *user.held;
@@ -587,7 +608,8 @@ void game::input(Player& p, uint32_t session, Tick now, std::vector<TimedInput> 
             log().info("Throw in-hand expiry id={}", h.item.def.id);
         }
         h.present(p, now, BottlePose::Cancel);
-        drop(user);
+        // Unbinding and round teardown must not turn a held item into a live grenade.
+        drop(user, !scope::managed(h.item.scopeId) || scopeOf(p) == h.item.scopeId);
         return;
     }
     h.eye = p.getEyePos();
@@ -605,6 +627,7 @@ void game::input(Player& p, uint32_t session, Tick now, std::vector<TimedInput> 
         log().info("Throw released id={} held_ms={} flight_ticks={}", h.item.def.id, action.lockedMs,
                    flights.back().end - now);
         if (h.visible && user.hudMode != transparentHud) hud(p, "");
+        if (scope::managed(h.item.scopeId)) user.release.start(h.item.scopeId, millis());
         user.next = now + (h.item.debug && h.item.rules[rule::noCooldown] ? 0 : h.item.rules.ticks(rule::cooldown));
         user.held.reset();
         return;
@@ -635,27 +658,41 @@ int32_t BT_CALL matchStatus(int64_t actor, BtMatchStatus* out) {
     auto session = panel::sessionOf(*p);
     auto it = users.find(session);
     out->ready = session && panel::current()[rule::enabled];
-    out->busy = session && it != users.end() && it->second.held.has_value();
+    auto const id = scope::of(actor);
+    out->busy = session && it != users.end() &&
+                (it->second.held.has_value() || it->second.release.busy(id, millis()));
+    std::fill_n(out->reserved, sizeof(out->reserved), 0);
     out->consumed = scope::consumption(actor, false);
     return BT_OK;
 }
 int32_t BT_CALL configureActor(uint64_t id, int64_t actor, uint32_t team, uint32_t flags, int32_t slot) {
     if (!scope::configure(id, actor, team, flags, slot)) return BT_INVALID;
-    if (!(flags & BT_CAN_THROW)) {
-        auto level = ll::service::getLevel();
-        if (auto* p = level ? level->getPlayer(ActorUniqueID{actor}) : nullptr) {
-            auto it = users.find(panel::sessionOf(*p));
-            if (it != users.end() && it->second.held && it->second.held->item.scopeId == id) {
-                it->second.held->present(*p, it->second.held->action.start, BottlePose::Cancel);
-                drop(it->second);
-            }
-        }
+    auto level = ll::service::getLevel();
+    auto* p = level ? level->getPlayer(ActorUniqueID{actor}) : nullptr;
+    if (!p) return BT_OK;
+    auto it = users.find(panel::sessionOf(*p));
+    if (it == users.end()) return BT_OK;
+    auto& user = it->second;
+    if (user.held && user.held->item.scopeId == id &&
+        (!(flags & BT_CAN_THROW) || user.held->slot != slot)) {
+        auto& h = *user.held;
+        if (h.visible && user.hudMode != transparentHud) hud(*p, "");
+        h.present(*p, user.lastTick, BottlePose::Cancel);
+        // An administrative revoke disarms the item. Death keeps an already
+        // armed fuse only while its original room and owner are still bound.
+        drop(user, !p->isAlive());
     }
     return BT_OK;
 }
 int32_t BT_CALL resetActor(uint64_t id, int64_t actor) {
     if (!scope::managed(id) || scope::of(actor) != id) return BT_NOT_FOUND;
     flash::forget(ActorUniqueID{actor});
+    if (auto level = ll::service::getLevel()) {
+        if (auto* p = level->getPlayer(ActorUniqueID{actor})) {
+            auto it = users.find(panel::sessionOf(*p));
+            if (it != users.end() && it->second.release.scope == id) it->second.release = {};
+        }
+    }
     return BT_OK;
 }
 int32_t BT_CALL hasItem(char const* id) {
@@ -676,7 +713,7 @@ extern "C" __declspec(dllexport) BtMatchApi const* BT_CALL GetBedrockThrowMatchA
 void game::leave(uint32_t session) {
     auto it = users.find(session);
     if (it != users.end()) {
-        drop(it->second);
+        drop(it->second, !it->second.held || !scope::managed(it->second.held->item.scopeId));
         users.erase(it);
     }
 }
@@ -748,7 +785,7 @@ void game::step(Level& level, Tick now) {
             if (!f.live(level)) {
                 log().warn("Smoke emitter expired id={}", f.item.def.id);
                 f.following = false;
-                f.model.reset();
+                f.removeModel(level);
                 f.retained = false;
                 f.done = true;
                 continue;
@@ -768,7 +805,7 @@ void game::step(Level& level, Tick now) {
         }
         if (f.triggered && f.retained) {
             if (!f.live(level)) {
-                f.model.reset();
+                f.removeModel(level);
                 f.retained = false;
                 f.done = true;
                 continue;

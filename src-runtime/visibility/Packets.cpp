@@ -125,6 +125,7 @@ struct RecipientKeyHash {
 struct HiddenTarget {
     std::int64_t uniqueId = 0;
     std::uint64_t runtimeId = 0;
+    bool flight = false;
     bool player = false;
     bool hasUuid = false;
     ::mce::UUID uuid{};
@@ -673,7 +674,7 @@ void disable() {
 
 #endif
 
-void setHidden(::Player& viewer, ::Actor& target, bool hidden) {
+static void updateHidden(::Player& viewer, ::Actor& target, bool hidden, bool flight) {
     if (&viewer == &target) return;
     auto const viewerUniqueId = unwrap(viewer.getOrCreateUniqueID()).rawID;
     auto const targetUniqueId = unwrap(target.getOrCreateUniqueID()).rawID;
@@ -691,6 +692,7 @@ void setHidden(::Player& viewer, ::Actor& target, bool hidden) {
                 auto& state = viewerIt->second;
                 viewerMatches = state.uniqueId == 0 || state.uniqueId == viewerUniqueId;
                 if (auto targetIt = state.targets.find(targetUniqueId); targetIt != state.targets.end()) {
+                    if (targetIt->second.flight != flight) return;
                     if (targetIt->second.runtimeId != 0) {
                         auto runtimeIt = state.byRuntime.find(targetIt->second.runtimeId);
                         if (runtimeIt != state.byRuntime.end() && runtimeIt->second == targetUniqueId) {
@@ -721,6 +723,7 @@ void setHidden(::Player& viewer, ::Actor& target, bool hidden) {
     }
 
     HiddenTarget info;
+    info.flight = flight;
     info.uniqueId = targetUniqueId;
     info.runtimeId = targetRuntimeId;
     if (target.isPlayer()) {
@@ -740,6 +743,7 @@ void setHidden(::Player& viewer, ::Actor& target, bool hidden) {
             state.runtimeId = unwrap(viewer.getRuntimeID()).rawID;
         }
         if (auto targetIt = state.targets.find(targetUniqueId); targetIt != state.targets.end()) {
+            if (flight) targetIt->second.flight = true;
             if (targetIt->second.runtimeId != targetRuntimeId) {
                 if (targetIt->second.runtimeId != 0) {
                     auto runtimeIt = state.byRuntime.find(targetIt->second.runtimeId);
@@ -766,6 +770,13 @@ void setHidden(::Player& viewer, ::Actor& target, bool hidden) {
         refreshEmptyLocked();
     }
     if (sendRemove) detail::sendRemoveActor(viewer, targetUniqueId);
+}
+
+void setHidden(::Player& viewer, ::Actor& target, bool hidden) {
+    updateHidden(viewer, target, hidden, false);
+}
+void setFlightHidden(::Player& viewer, ::Actor& target, bool hidden) {
+    updateHidden(viewer, target, hidden, true);
 }
 
 void forget(std::int64_t actorId) {
@@ -804,12 +815,28 @@ void forget(std::int64_t actorId) {
     refreshEmptyLocked();
 }
 
-void clear() {
+static void restoreHidden(bool keepFlights) {
     std::unordered_map<RecipientKey, ViewerState, RecipientKeyHash> snapshot;
     {
         std::unique_lock lock(cacheMutex);
-        snapshot.swap(viewers);
-        hiddenPairs = 0;
+        if (!keepFlights) {
+            snapshot.swap(viewers);
+            hiddenPairs = 0;
+        } else {
+            for (auto& [key, state] : viewers) {
+                std::erase_if(state.targets, [&](auto const& entry) {
+                    auto const& [id, target] = entry;
+                    if (target.flight) return false;
+                    auto& restore = snapshot[key];
+                    restore.uniqueId = state.uniqueId;
+                    restore.targets.emplace(id, target);
+                    state.byRuntime.erase(target.runtimeId);
+                    --hiddenPairs;
+                    return true;
+                });
+            }
+            std::erase_if(viewers, [](auto const& entry) { return entry.second.targets.empty(); });
+        }
         refreshEmptyLocked();
     }
     if (snapshot.empty()) return;
@@ -835,6 +862,9 @@ void clear() {
         }
     }
 }
+
+void clear() { restoreHidden(false); }
+void clearSmoke() { restoreHidden(true); }
 
 std::vector<std::int64_t> tracked(::Player& viewer) {
     std::vector<std::int64_t> result;

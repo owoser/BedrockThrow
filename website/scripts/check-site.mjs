@@ -180,6 +180,8 @@ for (const match of readme.matchAll(/!\[[^\]]*\]\(([^)\s]+)(?:\s+["'][^"']*["'])
 }
 
 const contentExpectations = {
+  'development/sdk.md': ['GetBedrockThrowMatchApi', 'BT_TARGETABLE', '520', 'reset_actor'],
+  'reference/api.md': ['BtMatchStatus', 'configure_actor', 'damage_item', 'BT_FRIENDLY_FIRE'],
   'guide/install.md': ['完全重启客户端', '只安装在独立服', '仅安装默认 `default` 包', '不能禁用'],
   'guide/commands.md': ['不需要在客户端手工安装该包', '不能停用'],
   'guide/faq.md': ['未指定烟色的 M18 还能切换颜色吗', '仅安装默认 `default` 包', '完全退出并重启客户端进程'],
@@ -231,7 +233,8 @@ for (const file of markdown) {
 }
 
 const data = JSON.parse(readFileSync(join(siteRoot, 'data/properties.json'), 'utf8'))
-if (data.version !== '1.0.0') errors.push(`property data version drifted: ${data.version}`)
+const siteVersion = JSON.parse(readFileSync(join(siteRoot, 'package.json'), 'utf8')).version
+if (data.version !== siteVersion) errors.push(`property data version drifted: ${data.version}`)
 if (!Array.isArray(data.fields) || data.fields.length !== 141) errors.push(`expected 141 property rows, found ${data.fields?.length}`)
 const mode = data.fields.find(f => f.key === 'smokeFollow')
 if (!mode?.choice || mode.toggle || mode.options.join('/') !== '固定爆点/跟随弹体') errors.push('smoke mode must be a choice')

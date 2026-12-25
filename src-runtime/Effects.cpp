@@ -275,7 +275,7 @@ bool eligible(Actor& a, Player* owner, Payload const& item) {
     if (!scope::managed(item.scopeId) && (item.def.kind == Frag || item.def.kind == Bottle) && panel::protectedTester(static_cast<Player&>(a)))
         return false;
     if (own) return true;
-    if (owner && !r[team]) {
+    if (!scope::managed(item.scopeId) && owner && !r[team]) {
         for (auto& tag : owner->getTags())
             if (tag.starts_with("bt_team:") && a.hasTag(tag)) return false;
     }
@@ -509,7 +509,7 @@ void particleEffect(Level& level, Dimension& dim, Vec3 pos, Payload const& item,
     if (part.defaults || !cfg) {
         if (item.def.kind == Frag) {
             auto explosion = component(item, "explosion", true);
-            if (!has(explosion.cfg, {"particle"})) bt::blast::emit(level, dim, pos);
+            if (!has(explosion.cfg, {"particle"})) bt::blast::emit(level, dim, pos, item.scopeId);
         }
         else if (item.def.kind == Flash) burst(level, dim, pos, "bedrock_throw:flash", 1, 0, 0, item.scopeId);
         return;
@@ -885,7 +885,7 @@ std::string quenchParticle(Payload const& item) {
 }
 void marker(Level& level, Payload const& item, int dim, Vec3 const& pos) {
     auto* p = level.getPlayer(item.owner);
-    if (!p || !p->isCreative() || int(p->getDimensionId()) != dim) return;
+    if (!p || !p->isCreative() || int(p->getDimensionId()) != dim || scopeOf(*p) != item.scopeId) return;
     SpawnParticleEffectPacket packet(pos, "minecraft:basic_crit_particle", static_cast<uchar>(dim), std::nullopt);
     packet.sendTo(*p);
 }

@@ -8,7 +8,7 @@
 python -m pip install pyinstaller
 pwsh -NoProfile -File scripts/build.ps1
 python -B -m unittest discover -s tests -p "test_*.py"
-python -B tests/check_distribution.py ../Artifacts/BedrockThrow/client/BedrockThrow-client-v1.0.0.mcmod ../Artifacts/BedrockThrow/server/BedrockThrow-server-v1.0.0.zip
+python -B tests/check_distribution.py ../Artifacts/BedrockThrow/client/BedrockThrow-client-v1.0.1.mcmod ../Artifacts/BedrockThrow/server/BedrockThrow-server-v1.0.1.zip
 ```
 
 安装包已附带独立编译器。制作内容包时无需安装上述开发环境。

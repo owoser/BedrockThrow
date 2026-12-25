@@ -18,7 +18,7 @@ BedrockThrow 采用双端共享源码 + 独立运行适配的结构。文档站�
 | `sdk/` | C ABI 头文件与示例 |
 | `tests/` | 纯逻辑、资源和集成验收 |
 
-## 1.0.0 数据流
+## 1.0.1 数据流
 
 ```text
 packs/* (pack.json + data + assets + patches)

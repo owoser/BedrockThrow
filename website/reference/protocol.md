@@ -23,7 +23,7 @@
 | `FlashSnapshot` | S → C | M84 三通道状态、耳鸣和清场，固定 120 字节 |
 | `FlashQuery` | C → S | 客户端按会话查询当前闪光状态，固定 8 字节 |
 
-1.0.0 数据层的 `Rules` 共 141 个浮点数（564 字节），`Settings` 的线上固定前缀为 588 字节，依次为 16 字节标量、564 字节规则、4 字节 `registryRevision` 和 4 字节目录长度，之后才追加有界目录。`sizeof(Settings::Data)` 含 `std::vector` 宿主布局，不是线上头长。`Change::Data` 为 704 字节定长结构。末尾包含 `General` 全局开关 `smokeHidePlayers`、`smokeHideMobs`、`smokeHideOutlines`（默认 1）。飞行载体由游戏同步，跟随烟源由权威端按载体更新。爆炸表现只下发一次，逐帧绘制由客户端完成。
+1.0.1 数据层的 `Rules` 共 141 个浮点数（564 字节），`Settings` 的线上固定前缀为 588 字节，依次为 16 字节标量、564 字节规则、4 字节 `registryRevision` 和 4 字节目录长度，之后才追加有界目录。`sizeof(Settings::Data)` 含 `std::vector` 宿主布局，不是线上头长。`Change::Data` 为 704 字节定长结构。末尾包含 `General` 全局开关 `smokeHidePlayers`、`smokeHideMobs`、`smokeHideOutlines`（默认 1）。飞行载体由游戏同步，跟随烟源由权威端按载体更新。爆炸表现只下发一次，逐帧绘制由客户端完成。
 
 ## 烟雾流代际与作用域
 
@@ -31,7 +31,7 @@
 
 ## 蓄力提示
 
-`Begin.held` 选择蓄力提示。0 沿用原版动作栏，1 关闭，2 请求透明背景。其余操作的时长语义不变。新双端通过可选通道 `bedrock_throw:charge/1.0.0` 发送 12 字节的 `ChargeHud`，依次为 `session:u32`、`action:u32`、`filled:u16`（0–16）和 `fuseTicksLeft:u16`（0 隐藏计时）。首次达到阈值后每两刻更新，客户端只绘制本次动作的分段和剩余秒数。松键、取消、退出或超过 350 毫秒未更新时隐藏。力度和引信仍由权威端计算。
+`Begin.held` 选择蓄力提示。0 沿用原版动作栏，1 关闭，2 请求透明背景。其余操作的时长语义不变。新双端通过可选通道 `bedrock_throw:charge/1.0.1` 发送 12 字节的 `ChargeHud`，依次为 `session:u32`、`action:u32`、`filled:u16`（0–16）和 `fuseTicksLeft:u16`（0 隐藏计时）。首次达到阈值后每两刻更新，客户端只绘制本次动作的分段和剩余秒数。松键、取消、退出或超过 350 毫秒未更新时隐藏。力度和引信仍由权威端计算。
 
 ## 打包与长度
 
@@ -43,7 +43,7 @@
 
 ## 握手与兼容
 
-当前 1.0.0 源码的 `Hello` 为 12 字节：`0–1` 为 `BT`，`2` 为 `ProtocolGeneration=3`，`3` 为操作码（`Greeting=0`、`Ack=1`、`Confirm=2`），`4–7` 为 `serial`，`8–11` 为 `requestId`，均为小端。`PacketVersion=1` 是 `PacketBase` 结构版本，不能替代应用层 gen=3。
+当前 1.0.1 源码的 `Hello` 为 12 字节：`0–1` 为 `BT`，`2` 为 `ProtocolGeneration=3`，`3` 为操作码（`Greeting=0`、`Ack=1`、`Confirm=2`），`4–7` 为 `serial`，`8–11` 为 `requestId`，均为小端。`PacketVersion=1` 是 `PacketBase` 结构版本，不能替代应用层 gen=3。
 
 1. 客户端在每次 `ClientStartJoinLevelEvent` 生成非零 `requestId` 并推进 generation；取消加入、退出世界或重进会清理旧状态，有界的已退役 `source/serial` 记录阻止旧包复活。
 2. 服务端为加入的连接分配非零 `challenge`，发送 Greeting(`serial=challenge`, `requestId=0`)。客户端只在当前 join 有请求且收到 gen=3 Greeting 时回 Ack(`requestId`, `serial=challenge`)，确认前每 500ms 重试；Greeting 不绑定来源或会话。
@@ -92,7 +92,7 @@ void handle(Settings::Data const& data, NetworkIdentifier const& source) {
 
 测试进程可设置环境变量 `BT_SMOKE_DEBUG=1` 输出客户端 `BT input debug` 日志，同时对照服务端 `BT protocol` 日志。
 
-1. 确认客户端出现 `BT protocol gen=3 server greeting 1.0.0`、`lifecycle kind=begin ... request=<非零>` 与 `greeting offer result=acked serial=<challenge> request=<同请求>`；服务端出现 `BT protocol gen=3 client acknowledged 1.0.0`。若没有，先核对双端是否为同一 1.0.0 构建。
+1. 确认客户端出现 `BT protocol gen=3 server greeting 1.0.1`、`lifecycle kind=begin ... request=<非零>` 与 `greeting offer result=acked serial=<challenge> request=<同请求>`；服务端出现 `BT protocol gen=3 client acknowledged 1.0.1`。若没有，先核对双端是否为同一 1.0.1 构建。
 2. 客户端应出现 `greeting confirmation result=staged`（重复包可为 `duplicate`，同名来源会话更新可为 `renewed`）和非零 `promotion result=<session>`。`wrong_request`、`stale_request`、`wrong_source`、`retired`、`superseded` 不建立当前会话。
 3. 激活后应有 `BT input debug settings result=true reason=published ... viewItems>0`。`reason=pending_session_not_active` 是早到包被拒，激活后会自动 `resync`；持续为空时检查 `stale_revision`、`invalid_catalog`、`incomplete_catalog`、`invalid_rules` 与宿主包。
 4. 恢复时不要伪造会话或注入字段。本地世界退出后重进、独立服断开后重连都会创建新的 `requestId` 并清理旧视图；独立服若已因 200 Tick Ack 超时断开，先更新双端为同一构建再连接。

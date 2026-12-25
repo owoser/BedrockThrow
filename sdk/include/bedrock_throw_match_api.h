@@ -17,7 +17,11 @@ typedef struct BtMatchStatus {
 
 /* Authoritative thread only. Manage a fresh nonzero scope before binding.
  * A managed scope denies actions until configure_actor. Team zero is FFA.
- * consumed is monotonic for the binding. busy includes the release animation.
+ * Revoke while alive to disarm (spent items are not refunded). Destroy the
+ * scope at round end. Death while still bound may drop an armed item.
+ * consumed is monotonic for the binding. busy includes 520 ms after release.
+ * status requires a player and caller-initialized struct_size and api_version.
+ * reset_actor clears flash and release recovery, not permissions or consumed.
  * damage_item copies the id only inside a synchronous matching hurt call.
  * No pointers are retained. Actor ids are signed ActorUniqueID.rawID. */
 typedef struct BtMatchApi {

@@ -256,6 +256,11 @@ int main() {
     assert(api->query_scope_stats(&countRequest, &count) == BT_NOT_FOUND);
     assert(api->query_smoke_line(&line, &lineResult) == BT_NOT_FOUND);
 
+    auto const ordinary = bt::scope::create();
+    assert(bt::scope::bindPlayer(ordinary, 10100));
+    assert(!bt::scope::manage(ordinary) && bt::scope::mayThrow(ordinary, 10100, 0));
+    assert(bt::scope::destroy(ordinary));
+    assert(!bt::scope::manage(0));
     auto const arena = bt::scope::create();
     assert(bt::scope::manage(arena));
     assert(bt::scope::bindPlayer(arena, 10101));
@@ -268,6 +273,18 @@ int main() {
     assert(!bt::scope::mayAffect(0, 777, 10102));
     assert(bt::scope::configure(arena, 10102, 1, BT_TARGETABLE, 2));
     assert(!bt::scope::mayAffect(arena, 10101, 10102));
+    assert(!bt::scope::configure(arena, 10101, 1, 8, 2));
+    assert(!bt::scope::configure(arena, 10101, 1, BT_CAN_THROW, 9));
+    assert(bt::scope::spectate(arena, 10103));
+    assert(!bt::scope::configure(arena, 10103, 1, BT_TARGETABLE, 2));
+    assert(!bt::scope::mayAffect(arena, 10101, 10103));
+    assert(bt::scope::configure(arena, 10101, 1, BT_CAN_THROW | BT_FRIENDLY_FIRE, 2));
+    bool ally = false;
+    assert(bt::scope::mayAffect(arena, 10101, 10102, &ally) && ally);
+    assert(bt::scope::configure(arena, 10101, 0, BT_CAN_THROW | BT_TARGETABLE, 2));
+    assert(bt::scope::mayAffect(arena, 10101, 10102, &ally) && !ally);
+    assert(bt::scope::mayAffect(arena, 10101, 10101, &ally) && !ally);
+    assert(bt::scope::configure(arena, 10101, 1, BT_CAN_THROW, 2));
     assert(bt::scope::configure(arena, 10102, 2, BT_TARGETABLE, 2));
     assert(bt::scope::mayAffect(arena, 10101, 10102));
     assert(bt::scope::consumption(10101, true) == 1);

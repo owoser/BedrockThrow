@@ -375,6 +375,14 @@ template <class Derived, class Packet, PacketSide Side>
 struct PacketHandlerBase {};
 }
 
+namespace bt::scope {
+inline bool managedRoom = false, friendly = false, allowed = true;
+inline bool managed(std::uint64_t) { return managedRoom; }
+inline bool mayAffect(std::uint64_t, std::int64_t, std::int64_t, bool* ally) {
+    *ally = friendly;
+    return allowed;
+}
+}
 #include "../../src-runtime/Flash.cpp"
 
 namespace bt::flash::test {
@@ -518,6 +526,18 @@ void testEligibilityAndChannels() {
         target.tags = {"bt_team:red"};
         rules[team] = 0;
         assert(!trigger(world.level, world.dimension, origin, owner.id, rules, options, 100));
+        bt::scope::managedRoom = true;
+        auto managedOptions = options;
+        managedOptions.allyControlScale = 0.f;
+        assert(trigger(world.level, world.dimension, origin, owner.id, rules, managedOptions, 100));
+        clear();
+        bt::scope::friendly = true;
+        assert(!trigger(world.level, world.dimension, origin, owner.id, rules, managedOptions, 100));
+        bt::scope::friendly = false;
+        bt::scope::allowed = false;
+        assert(!trigger(world.level, world.dimension, origin, owner.id, rules, options, 100));
+        bt::scope::allowed = true;
+        bt::scope::managedRoom = false;
         rules[team] = 1;
         assert(trigger(world.level, world.dimension, origin, owner.id, rules, options, 100));
         assert(size() == 1);

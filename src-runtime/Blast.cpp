@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "Blast.h"
 #include "Panel.h"
+#include "Scope.h"
 #include "protocol/Blast.h"
 #include "mc/deps/core/math/Vec3.h"
 #include "mc/world/actor/player/Player.h"
@@ -34,7 +35,7 @@ BlastSurface surfaceAt(BlockSource& region, Vec3 const& pos) {
 }
 } // namespace
 
-void emit(Level& level, Dimension& dim, Vec3 const& pos) {
+void emit(Level& level, Dimension& dim, Vec3 const& pos, std::uint64_t scopeId) {
     if (level.isClientSide()) return;
     bt::Blast packet;
     packet.data.session = 1; // Temporarily nonzero for coordinate validation.
@@ -47,7 +48,8 @@ void emit(Level& level, Dimension& dim, Vec3 const& pos) {
     packet.data.surface = surfaceAt(region, pos);
 
     level.forEachPlayer([&](Player& player) {
-        if (int(player.getDimensionId()) != packet.data.dimension) return true;
+        if (int(player.getDimensionId()) != packet.data.dimension ||
+            scope::of(player.getOrCreateUniqueID().rawID) != scopeId) return true;
         auto session = panel::sessionOf(player);
         if (!session) return true;
         auto delta = pos - player.getEyePos();

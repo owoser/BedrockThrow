@@ -436,6 +436,19 @@ int main() {
         assert(!needsRecipientFiltering(p));
     }
 
+    // Clearing smoke or an old smoke pair must not reveal a foreign flight.
+    {
+        TestPacket<MinecraftPacketIds::SetActorData, SetActorDataPacketPayload> p;
+        body(p).mId = {2000};
+        setFlightHidden(alice, other, true);
+        setHidden(alice, other, false);
+        clearSmoke();
+        assert(dropped(alice, p) && !dropped(bob, p));
+        setFlightHidden(alice, other, false);
+        assert(!dropped(alice, p));
+        detail::removed.clear();
+        detail::restored.clear();
+    }
     // Self-hide is rejected by pointer and by shared unique ID.
     setHidden(alice, alice, true);
     assert(detail::removed.empty());

@@ -2,7 +2,7 @@
 
 [项目首页](../README.md) · [架构](ARCHITECTURE.md) · [网络协议](PROTOCOL.md) · [回归清单](TESTING.md)
 
-新增投掷物优先使用 Throw Pack。原生插件通过 `GetBedrockThrowClientApi` 注册菜单，通过 `GetBedrockThrowServerApi` 读取感知状态，通过 `GetBedrockThrowScopeApi` 管理对局。参见[玩法规范](TECHNICAL_SPEC.md)。
+新增投掷物优先使用 Throw Pack。原生插件通过 `GetBedrockThrowClientApi` 注册菜单，通过 `GetBedrockThrowServerApi` 读取感知状态，通过 `GetBedrockThrowScopeApi` 管理对局成员，通过 `GetBedrockThrowMatchApi` 管理对局权限与结算。参见[玩法规范](TECHNICAL_SPEC.md)。
 
 ## 1. 当前可用的客户端菜单接口
 
@@ -77,7 +77,7 @@ python -B -m tools.btpack compile --root . --output build/btpack-test
 - 默认情况下 `now = 0` 使用 `bt::perception::now()` 返回的权威服务端刻，与 `Effects` 和 `Flash` 共用同一 tick；非零时使用调用方指定刻。不要改用 `Level::getCurrentTick()` 的历史 tick 代替。
 - `query_smoke_line` 与 `query_flash` 不检查 `bt::perception::enabled()`；整体停用 BedrockThrow 后宿主不应继续调用该 DLL 的查询入口。
 - 旧 `GetBedrockThrowClientApi` 的 56 字节布局、函数顺序和菜单语义保持不变。新服务端头文件共享公共返回码和 `BT_CALL` 定义，不引入引擎类型或写入能力。
-- 完整宿主托管、第三方生命周期、注册和写入型服务端 SDK 属于 0.5.0 路线。本节的只读函数表不提供动态新增投掷物或修改服务端状态的能力。
+- 受管对局使用第 5 节的独立函数表。本节的只读函数表不提供动态新增投掷物或修改服务端状态的能力。
 
 ## 感知运行时行为与已知边界
 
@@ -163,12 +163,12 @@ cleanup:
 
 ## 5. 受管对局
 
-服务端附加接口 [GetBedrockThrowMatchApi](../sdk/include/bedrock_throw_match_api.h) 使用独立版本号。调用前检查导出、版本和表长。接口缺失时宿主应关闭对局投掷物。只在游戏线程调用。
+服务端附加接口 [GetBedrockThrowMatchApi](../sdk/include/bedrock_throw_match_api.h) 自核心 1.0.1 提供，独立版本为 1。参看 [C11 示例](../sdk/examples/match.c) 与[在线函数表](https://owoser.github.io/BedrockThrow/reference/api.html#受管对局接口)。调用前检查导出、版本和表长。接口缺失时宿主应关闭对局投掷物。只在游戏线程调用。
 
 1. 先用 Scope API 创建非零作用域，立即调用 `manage`，再绑定玩家和观战者。每局或每回合结束销毁作用域。
-2. `configure_actor` 指定队号、权限位和从零开始的快捷栏下标。队号 0 代表个人模式。参战者按需开放投掷、被命中及友伤，保护期关闭被命中权限。撤销投掷权限会取消未完成的动作。
-3. `status` 返回会话准备状态、动作占用状态与当前绑定的累计消耗量。按差值结算，动作结束再换栈。物品必须由 `has_item` 确认。受管投掷始终消耗物品，不点燃地形。
-4. 只在伤害回调内调用 `damage_item` 获取匹配的投掷来源。死亡、复活或退出前调用 `reset_actor` 清除闪光，另行撤销权限和解绑。已出手的投掷物保留对局归属，作用域销毁后清除。
+2. `configure_actor` 指定队号、权限位和从零开始的快捷栏下标。队号 0 代表个人模式。参战者按需开放投掷、被命中及友伤，保护期关闭被命中权限。队伍与友伤由宿主管理，忽略旧 `bt_team:` 标签。存活时撤权或改槽会取消准备，已温雷的消耗不退。若宿主希望死亡掉雷，应保留绑定，让权威端先观察到死亡。
+3. `status` 返回会话准备状态、动作占用状态与当前绑定的累计消耗量。用本次绑定的计数差值结算，出手后 520 ms 内仍忙，等 `busy == 0` 再换栈。物品必须由 `has_item` 确认。受管投掷始终消耗物品，不点燃地形。
+4. 只在伤害回调内调用 `damage_item` 获取匹配的投掷来源。死亡、复活或退出前调用 `reset_actor` 清除闪光，另行撤销权限和解绑。已出手的投掷物保留对局归属。原绑定仍在时可结算死亡后的命中，解绑后不能再用该来源对原房成员造成伤害。回合结束销毁作用域，下一次推进清理飞行物和火区。
 
 ## 6. 集成验证
 

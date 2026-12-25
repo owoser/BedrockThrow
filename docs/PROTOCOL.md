@@ -6,7 +6,7 @@
 
 ## 1. 通道与版本
 
-所有包使用 LeviLamina `PacketBase` 自定义通道，通道后缀为完整 `BT_VERSION`，例如 `bedrock_throw:settings/1.0.0`。`Hello` 的 `PacketVersion=1` 是 `PacketBase` 结构版本；应用层协议代际是字节 2 的 `ProtocolGeneration=3`，完整 `BT_VERSION` 仅出现在通道名中，不编码进 `Hello`。
+所有包使用 LeviLamina `PacketBase` 自定义通道，通道后缀为完整 `BT_VERSION`，例如 `bedrock_throw:settings/1.0.1`。`Hello` 的 `PacketVersion=1` 是 `PacketBase` 结构版本；应用层协议代际是字节 2 的 `ProtocolGeneration=3`，完整 `BT_VERSION` 仅出现在通道名中，不编码进 `Hello`。
 
 | 包 | 方向 | 当前长度/上限 | 用途 |
 | --- | --- | --- | --- |
@@ -64,7 +64,7 @@
 | 10 | `slot` | 0–8 槽位 |
 | 11 | `op` | `Begin=1`、`Arm=2`、`Release=3`、`Cancel=4` |
 
-`Begin.held` 选择蓄力提示。0 沿用原版动作栏，1 关闭，2 请求透明背景。其余操作的时长语义不变。新双端通过可选通道 `bedrock_throw:charge/1.0.0` 发送 12 字节的 `ChargeHud`，依次为 `session:u32`、`action:u32`、`filled:u16`（0–16）和 `fuseTicksLeft:u16`（0 隐藏计时）。首次达到阈值后每两刻更新，客户端只绘制本次动作的分段和剩余秒数。松键、取消、退出或超过 350 毫秒未更新时隐藏。力度和引信仍由权威端计算。旧服可能仍显示原版黑底，请同步更新两端。
+`Begin.held` 选择蓄力提示。0 沿用原版动作栏，1 关闭，2 请求透明背景。其余操作的时长语义不变。新双端通过可选通道 `bedrock_throw:charge/1.0.1` 发送 12 字节的 `ChargeHud`，依次为 `session:u32`、`action:u32`、`filled:u16`（0–16）和 `fuseTicksLeft:u16`（0 隐藏计时）。首次达到阈值后每两刻更新，客户端只绘制本次动作的分段和剩余秒数。松键、取消、退出或超过 350 毫秒未更新时隐藏。力度和引信仍由权威端计算。旧服可能仍显示原版黑底，请同步更新两端。
 
 服务端只接收匹配会话、有效槽位的请求，新动作号须递增，后续操作匹配当前动作号。请求进入有界队列后由游戏线程处理。`Begin` 绑定真实物品/飞行定义和规则快照；`Arm` 只对允许温雷的定时物品生效；`Release` 锁定客户端报告力度；`Cancel` 只撤销尚未释放的动作。输入队列满时请求被丢弃，客户端仍以服务端权威结果为准。
 
@@ -151,11 +151,11 @@ ceilingTicks u16, ceilingLight u16
 
 ## 9. 爆炸与底面火
 
-`bedrock_throw:blast/1.0.0` 是可选下行通道。依次传输会话 `u32`、维度 `i32`、三个 `f32` 坐标、环境 `u8`（0 地面、1 空中、2 水下）和三个置零的保留字节。无需发送逐帧数据。客户端只接收当前会话和维度的合法事件，按距离与本机偏好分层绘制。每刻最多 96 次发射，活动事件上限 64，等待队列上限 256。
+`bedrock_throw:blast/1.0.1` 是可选下行通道。服务端只向投出时所属对局内、同维度、64 格内已握手的观察者发送。依次传输会话 `u32`、维度 `i32`、三个 `f32` 坐标、环境 `u8`（0 地面、1 空中、2 水下）和三个置零的保留字节。无需发送逐帧数据。客户端只接收当前会话和维度的合法事件，按距离与本机偏好分层绘制。每刻最多 96 次发射，活动事件上限 64，等待队列上限 256。
 
 `FireArea` 的 `face=0` 为方块底面。到达各格延迟后持续 `ceilingTicks` 刻，整个区域寿命优先。`ceilingLight` 取 0 或 1，客户端还要遵循本机光照开关。移除包的格数为零。
 
-## 10. Smoke 同步（1.0.0）
+## 10. Smoke 同步（1.0.1）
 
 烟雾包全部可选且不带独立模组依赖。当前运行时由服务端发送 `SmokeSnapshot`、`SmokeDelta` 和 `SmokeRemove`，客户端发送 `SmokeRequest`。`SmokeEvent` 的编解码与客户端应用路径已保留，但服务端尚未独立发流，挖洞、穿行扰动和 M67 驱散结果并入 `SmokeDelta op=Terrain` 或完整快照。四个下行头（Snapshot、Delta、Event、Remove）尾部均扩展 `uint32_t streamEpoch`：服务端在同一会话内按玩家维度或对局作用域换房递增（换会话从 1 起，回绕跳过 0），客户端 `StreamEpochGate` 丢弃低于当前的旧代际包，遇到更高代际先清空副本和名牌目标再应用新流；`streamEpoch=0` 仅保留给旧测试夹具，当前服务端始终发送 ≥1。
 
@@ -184,7 +184,7 @@ ceilingTicks u16, ceilingLight u16
 
 教学包 `test:blue_smoke` 由 `effects.smoke.color` 生成并回写 `smoke_particle=test:blue_smoke_smoke`，编译后的固定爆点规则为 `smokeFollow=0`、`pvpHideName=1`、`tint=0`。它的自定义粒子继承 `textures/particle/bt_smoke_volume` 纹理，生成的粒子定义带 8 个瞬时粒子和 0.46 秒寿命。它的权威快照标志应为 `0x18`，即 `PvpHideName(0x08) | CustomParticle(0x10)`，不包含 `FollowSource(0x01)`。
 
-## 11. Flash 三通道同步（1.0.0）
+## 11. Flash 三通道同步（1.0.1）
 
 `FlashSnapshot` 的 `Data` 固定 120 字节，包含 `serverTick:u64`、`session:u32`、`revision:u32`、`dimension:i32`、`flags:u32`、`tinnitusGain:f32`、三个 8 字节通道和 64 字节可选耳鸣事件。每通道为 `intensity:f32`、`holdMs:u16`、`recoverMs:u16`，三通道顺序固定为视觉、听觉、震荡。`flags` 仅允许 `ClearSnapshot=1`，清场包要求三通道全零、耳鸣增益为零且无自定义事件。
 
@@ -194,7 +194,7 @@ ceilingTicks u16, ceilingLight u16
 
 握手诊断可在测试进程启动环境中设置 `BT_SMOKE_DEBUG=1`，结合客户端 `BT input debug` 与服务端 `BT protocol` 日志判断。
 
-1. **确认构建与通道**。两端必须使用同版 DLL。检查客户端 `BT protocol gen=3 server greeting 1.0.0`、服务端 `BT protocol gen=3 client acknowledged 1.0.0` 和通道后缀 `bedrock_throw:hello/1.0.0`。
+1. **确认构建与通道**。两端必须使用同版 DLL。检查客户端 `BT protocol gen=3 server greeting 1.0.1`、服务端 `BT protocol gen=3 client acknowledged 1.0.1` 和通道后缀 `bedrock_throw:hello/1.0.1`。
 2. **检查每 join 请求**：客户端 `lifecycle kind=begin` 应带非零 `request`；`greeting offer result=acked` 应带相同的 `request` 与收到的挑战号。若出现 `no_request`、`stale_request`、`wrong_request`，通常是旧包或已离开的 join 迟到，退出当前世界并重新进入以创建新的 `requestId`。
 3. **检查 Confirm 与来源**：`greeting confirmation result=staged`（或重复包的 `duplicate`）应来自与实际 Ack 对应的连接；`wrong_source`、`retired`、`superseded` 不会改变当前来源，不应手动复用旧会话。之后客户端应在 tick 中看到非零 `promotion result=<session>` 和 `phase=in_level`。
 4. **检查目录同步**：`promotion` 后应有 `BT input debug settings result=true reason=published` 并伴随 `viewItems>0`。若最早一份 Settings 早于会话激活，日志会显示 `pending_session_not_active`，客户端在激活后通过 `Change(op=Refresh)` 自动补拉（约 500ms 起、约 2s 间隔、最多 8 次）；日志中的 `BT input debug resync` 可核对尝试次数。持续空目录时检查 `stale_revision`、`invalid_catalog`、`incomplete_catalog` 与宿主端包编译/资源缓存。

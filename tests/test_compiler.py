@@ -439,17 +439,17 @@ class CompileTests(unittest.TestCase):
 
         bp = json.loads((self.output / "behavior_pack" / "manifest.json").read_text(encoding="utf-8"))
         rp = json.loads((self.output / "resource_pack" / "manifest.json").read_text(encoding="utf-8"))
-        self.assertEqual(bp["header"]["version"], [1, 0, 0])
-        self.assertEqual(rp["header"]["version"], [1, 0, 0])
-        self.assertEqual(bp["modules"][0]["version"], [1, 0, 0])
-        self.assertEqual(rp["dependencies"][0]["version"], [1, 0, 0])
+        self.assertEqual(bp["header"]["version"], [1, 0, 1])
+        self.assertEqual(rp["header"]["version"], [1, 0, 1])
+        self.assertEqual(bp["modules"][0]["version"], [1, 0, 1])
+        self.assertEqual(rp["dependencies"][0]["version"], [1, 0, 1])
 
     def test_resource_content_change_updates_and_syncs_both_manifests(self) -> None:
         result = self.compile(generate=changed_generate)
         self.assertTrue(result.success, [d.format() for d in result.diagnostics])
         bp = json.loads((self.output / "behavior_pack" / "manifest.json").read_text(encoding="utf-8"))
         rp = json.loads((self.output / "resource_pack" / "manifest.json").read_text(encoding="utf-8"))
-        self.assertNotEqual(bp["header"]["version"], [1, 0, 0])
+        self.assertNotEqual(bp["header"]["version"], [1, 0, 1])
         digest = _payload_digest_pair(self.output / "behavior_pack", self.output / "resource_pack")
         fingerprint = int(digest[:8], 16)
         expected = [1, 1 + (((fingerprint >> 16) & 0xFFFF) % 65534), fingerprint & 0xFFFF]
@@ -480,7 +480,7 @@ class CompileTests(unittest.TestCase):
         result = self.compile()
         self.assertTrue(result.success, [d.format() for d in result.diagnostics])
         bp = json.loads((self.output / "behavior_pack" / "manifest.json").read_text(encoding="utf-8"))
-        self.assertEqual(bp["header"]["version"], [1, 0, 0])
+        self.assertEqual(bp["header"]["version"], [1, 0, 1])
 
     def test_content_digest_ignores_json_formatting_and_locale_order(self) -> None:
         behavior = self.sandbox.path / "b"

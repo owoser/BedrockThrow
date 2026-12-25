@@ -204,6 +204,7 @@ inline void clear() {
     packetEvents.push_back(PacketEvent{PacketEvent::Clear});
 }
 inline std::vector<std::int64_t> tracked(Player&) { return trackedIds; }
+inline void clearSmoke() { clear(); }
 inline void setHidden(Player& viewer, Actor& target, bool hidden) {
     // Must be able to query visibility without blocking: no state lock is held.
     auto v = viewer.id.rawID;

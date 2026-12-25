@@ -120,7 +120,7 @@ char itemId[128]{};
 
 可在测试进程启动环境中设置 `BT_SMOKE_DEBUG=1`，并同时对照客户端 `BT input debug` 与服务端 `BT protocol` 日志。
 
-1. **构建与握手日志**：客户端进入当前服务器后应先看到 `lifecycle kind=begin ... request=<非零>` 和 `BT protocol gen=3 server greeting 1.0.0`，随后 `greeting offer result=acked serial=<challenge> request=<同 join 请求>`；服务端应看到 `BT protocol gen=3 client acknowledged 1.0.0`。没有这些 gen=3 日志时，先核对两端是否为同一 1.0.0 构建。
+1. **构建与握手日志**：客户端进入当前服务器后应先看到 `lifecycle kind=begin ... request=<非零>` 和 `BT protocol gen=3 server greeting 1.0.1`，随后 `greeting offer result=acked serial=<challenge> request=<同 join 请求>`；服务端应看到 `BT protocol gen=3 client acknowledged 1.0.1`。没有这些 gen=3 日志时，先核对两端是否为同一 1.0.1 构建。
 2. **Confirm 与激活**：客户端应出现 `greeting confirmation result=staged`（重复 Confirm 可为 `duplicate`；若当前来源更新了同一连接会话可能为 `renewed`），并随后出现非零 `promotion result=<session>`。`wrong_request`、`stale_request`、`wrong_source`、`retired`、`superseded` 不建立当前会话；不要复用旧会话或手动注入字段。
 3. **目录同步**：激活后应有 `BT input debug settings result=true reason=published ... viewItems>0`。若日志先出现 `reason=pending_session_not_active`，这是等待激活时被拒绝的早到 Settings；激活后自动 `Change(op=Refresh)` 重试，可通过 `BT input debug resync` 核对次数。持续失败时检查 `stale_revision`、`invalid_catalog`、`incomplete_catalog`、`invalid_rules` 与宿主端包编译/资源。
 4. **失败时的可见状态**：没有活跃会话或可用目录时，不显示自定义手持/飞行模型，左键保持原版，不触发模组投掷。日志显示 `session` 非零且 `viewItems>0` 而模型与左键仍相反时，才是需要记录 `BT input debug click result=... session=... viewItems=... holding=...` 继续排查的缺陷。
@@ -133,11 +133,11 @@ char itemId[128]{};
 
 ## 设置消息布局
 
-`Rules` 包含 141 个浮点数，`Change::Data` 固定为 704 字节。`Settings` 线上固定前缀为 588 字节，即 16 字节标量、564 字节规则、4 字节 `registryRevision` 和 4 字节目录长度，随后才追加目录，不能用 `sizeof(Settings::Data)` 作为线上头长。所有通道继续使用完整版本后缀，当前为 `/1.0.0` 且应用层代际为 gen=3。
+`Rules` 包含 141 个浮点数，`Change::Data` 固定为 704 字节。`Settings` 线上固定前缀为 588 字节，即 16 字节标量、564 字节规则、4 字节 `registryRevision` 和 4 字节目录长度，随后才追加目录，不能用 `sizeof(Settings::Data)` 作为线上头长。所有通道继续使用完整版本后缀，当前为 `/1.0.1` 且应用层代际为 gen=3。
 
 权威端校验 schema 7 的规则，拒绝显式半径冲突。
 
-`SmokeDelta` 的 `op=Source(0)` 表示跟随源坐标变化，`sourceChanged=1`，可带 0 至 64 格补丁。`op=Terrain(1)` 当前承载所有非源几何补丁，包括地形变化、弹道挖洞和 M67 驱散，`sourceChanged=0` 且至少带 1 格。`SmokeEvent` 类型与客户端解析保留，但 1.0.0 权威运行时尚未独立发流，补丁超过 64 格时改发完整快照。
+`SmokeDelta` 的 `op=Source(0)` 表示跟随源坐标变化，`sourceChanged=1`，可带 0 至 64 格补丁。`op=Terrain(1)` 当前承载所有非源几何补丁，包括地形变化、弹道挖洞和 M67 驱散，`sourceChanged=0` 且至少带 1 格。`SmokeEvent` 类型与客户端解析保留，但 1.0.1 权威运行时尚未独立发流，补丁超过 64 格时改发完整快照。
 
 `SnapshotHeader.flags` 当前使用 `FollowSource=0x01`、`TintMask=0x06`、`PvpHideName=0x08` 和 `CustomParticle=0x10`。`CustomParticle=1` 时客户端通用分层采样跳过该烟团，由包粒子接管表现，避免叠加白烟，权威体素仍参与遮挡和感知。
 

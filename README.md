@@ -14,7 +14,7 @@
 
 支持 Windows x64，使用 LeviLamina 正式版 `>=26.60.14 <26.61.0`。
 
-**客户端**使用 LeviLauncher 导入 [客户端 .mcmod](https://github.com/owoser/BedrockThrow/releases/download/v1.0.0/BedrockThrow-client-v1.0.0.mcmod)，或在启动器模组目录收录后搜索 BedrockThrow 安装。
+**客户端**使用 LeviLauncher 导入 [客户端 .mcmod](https://github.com/owoser/BedrockThrow/releases/download/v1.0.1/BedrockThrow-client-v1.0.1.mcmod)，或在启动器模组目录收录后搜索 BedrockThrow 安装。
 
 **独立服**在已配置游戏和加载器的服务端目录执行
 
@@ -38,6 +38,8 @@ lip install github.com/owoser/BedrockThrow
 ![投掷物设置面板](website/public/images/control-panel.png)
 
 ## 扩展
+
+小游戏宿主可用 [Match API](https://owoser.github.io/BedrockThrow/development/sdk.html#受管对局) 管理每回合的投掷权限、队伍、出生保护和快捷栏，在伤害回调中识别具体投掷物。联机时请让客户端和独立服都使用 **1.0.1**。普通存档无需配置对局。
 
 复制[教学包](examples/packs)即可开始制作新物品、规则补丁和外观覆盖。开发者 ZIP 包含独立 `btpack.exe`、示例、字段定义和快速说明。四件[官方道具](packs/default)也使用相同的包格式。
 

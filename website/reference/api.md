@@ -1,6 +1,6 @@
 # C SDK 函数表参考
 
-完整教程与生命周期见 [C SDK 开发指南](/development/sdk)。本文同时列出客户端菜单表和服务端对局 scope 表的接口速查与边界。
+完整教程与生命周期见 [C SDK 开发指南](/development/sdk)。本页列出客户端菜单、服务端作用域和受管对局接口。
 
 ## 客户端菜单 API
 
@@ -154,3 +154,28 @@ if (api && api->create_scope(&request, &created) == BT_OK) {
 ```
 
 更多调用顺序和错误清理见 [C SDK 开发指南](/development/sdk#服务端对局-scope-sdk) 与 `sdk/examples/scope.c`。
+
+## 受管对局接口
+
+[头文件](https://github.com/owoser/BedrockThrow/blob/v1.0.1/sdk/include/bedrock_throw_match_api.h) · [接入步骤](../development/sdk.md#受管对局)
+
+`GetBedrockThrowMatchApi` 自核心 1.0.1 提供。Windows x64 下 `BT_MATCH_API_VERSION = 1`，`BtMatchApi` 为 56 字节，`BtMatchStatus` 为 24 字节。使用头文件中的 `sizeof` 和版本常量校验。实体标识使用有符号 64 位 `ActorUniqueID.rawID`，所有接口限权威游戏线程。
+
+| 调用 | 约定 |
+| --- | --- |
+| `manage(scope)` | 在首次绑定前托管新建非零房间。成功后重复调用返回成功。默认世界、无效房间和已有成员的未托管房间返回 `BT_INVALID` |
+| `configure_actor(scope, actor, team, flags, slot)` | 覆盖当前队号、权限位和 0–8 快捷栏下标。未绑定、观众、未知位或非法下标返回 `BT_INVALID` |
+| `reset_actor(scope, actor)` | 清除闪光状态与玩家收势保护，不改权限、绑定或已扣数量。绑定不匹配返回 `BT_NOT_FOUND` |
+| `status(actor, out)` | 先初始化 `BtMatchStatus` 的 `struct_size`、`api_version`。头部错误返回 `BT_INVALID`，找不到玩家返回 `BT_NOT_FOUND` |
+| `has_item(id)` | 传完整物品 ID，权威目录有该条目时返回 `BT_OK`，否则返回 `BT_NOT_FOUND` |
+| `damage_item(target, owner, out, capacity)` | 仅匹配受管投掷物的同步受伤回调，输出以零结尾的 ID。来源、目标不匹配或缓冲区不足返回 `BT_NOT_FOUND`，建议容量 256 字节 |
+
+队号 0 代表个人模式。相同非零队号为队友，友伤由投掷者的权限位决定。受管对局忽略 `bt_team:` 标签，仍按物品规则计算伤害、范围、队友闪光倍率及自伤。受管投掷始终扣除物品，不炸方块，不点燃地形，不附加原版持续着火，火区内仍有周期伤害。
+
+| 权限位 | 数值 | 含义 |
+| --- | --- | --- |
+| `BT_CAN_THROW` | 1 | 玩家可从指定槽位投掷 |
+| `BT_TARGETABLE` | 2 | 可被伤害、击退和闪光命中。出生保护期间移除此位 |
+| `BT_FRIENDLY_FIRE` | 4 | 允许影响同队可命中的成员 |
+
+`ready` 表示会话已握手且全局投掷开关开启。它不代表当前槽位有权限。`busy` 包括准备、持有和出手后 520 毫秒的收势，技能冷却单独计算。`consumed` 是本次绑定内累计消耗件数，温雷成功时或未温雷出手时计一次。所有函数只在返回 `BT_OK` 时读取输出。

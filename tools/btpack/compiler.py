@@ -24,7 +24,7 @@ import zipfile
 
 FORMAT_VERSION = 1
 COMPILER_CACHE_TAG = "btpack-compiler-v5"
-DEFAULT_CONTENT_VERSION = "1.0.0"
+DEFAULT_CONTENT_VERSION = "1.0.1"
 
 # Limits mirrored from src-common/pack/Registry.cpp and protocol/Settings.h.
 MAX_REGISTRY_ITEMS = 64

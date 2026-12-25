@@ -1,6 +1,6 @@
 # C SDK 开发指南
 
-`BedrockThrow.dll` 提供两套彼此独立的版本化 C 函数表。客户端菜单表用于附属界面，服务端对局表用于多对局范围、成员绑定、统计与范围查询。消费者不需要链接核心导入库，也不传递引擎对象。
+BedrockThrow 提供四张独立版本化的 C 函数表。客户端菜单表用于界面扩展，服务端只读表用于感知查询，Scope 表管理房间与成员，Match 表管理投掷权限和结算。后两张表配合使用，宿主无需链接核心导入库。
 
 ## 客户端菜单 SDK
 
@@ -166,3 +166,29 @@ void destroy_match(const BtScopeApi* api, uint64_t scope_id) {
 ```
 
 上面的创建函数在任何失败分支都会销毁已创建 scope。生产宿主仍应在停服和世界替换时调用 `destroy_match`，并清除自己持有的旧 scope 编号。更多字段和函数签名见 [SDK 函数表参考](/reference/api#服务端对局-scope-api)。
+
+## 受管对局
+
+从 BedrockThrow 1.0.1 起，小游戏可以通过 `GetBedrockThrowMatchApi` 接管一局内的投掷物。单人存档和普通附属包不需要这个接口。所有调用都在权威游戏线程执行。
+
+1. **检查能力。** 从已加载的模块取得 Scope 和 Match 两张表。检查版本、表长和需要的函数指针。缺少任一能力时关闭本局投掷功能，避免在默认世界发放比赛道具。
+2. **建立房间。** 每回合调用一次 `create_scope`，紧接着调用 `manage`，成功后再绑定玩家、生物和观众。不要直接复用上面已经绑定成员的示例房间。中途失败时销毁新房间。
+3. **设置参赛者。** 先确认 `status.ready` 和 `has_item`。下例使用快捷栏第 3 格，队号为 1。观众只调用 `spectate`。生物可配置为目标，不能代替玩家投掷。
+4. **结算和回收。** 以这次绑定的 `consumed` 差值记账，库存由核心扣减，宿主不要重复扣。等待 `busy` 清零再换栈，出手后仍有 520 毫秒收势。解绑前读完计数，下一次绑定重新建立基线。
+
+```c
+// match、room 和 actor 已通过上述检查。实际宿主须处理每个非 BT_OK 返回值。
+uint32_t flags = BT_CAN_THROW;
+if (!spawn_protected) flags |= BT_TARGETABLE;
+if (friendly_fire) flags |= BT_FRIENDLY_FIRE;
+int32_t result = match->configure_actor(room, actor, 1, flags, 2);
+```
+
+### 死亡、复活与离场
+
+- 伤害回调内立即调用 `damage_item`，将返回的物品 ID 复制到战报。回调退出后不能补查。
+- 存活时撤销投掷权限或更换授权槽位会收回手中物品，已温雷的消耗不退。若要让已温雷的玩家死亡掉雷，先保留其绑定并让核心观察到死亡，再撤权。已出手的效果按原房间结算，解绑后来源会失效。
+- 复活前调用 `reset_actor` 清除闪光、耳鸣、减速与收势保护，再根据出生保护配置权限。该调用不会解绑、撤权或清空消耗计数。
+- 回合结束时先结算计数、重置成员，再调用 `destroy_scope`。下一回合创建新房间，不能复用旧编号。
+
+参见 [C11 接入示例](https://github.com/owoser/BedrockThrow/blob/v1.0.1/sdk/examples/match.c) 和 [Match 函数表](../reference/api.md#受管对局接口)。
