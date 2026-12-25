@@ -4,17 +4,17 @@
 
 [0.4.0 技术规范](<基岩投掷 (BedrockThrow) — 烟雾、闪光、生物感知遮蔽与防腐层技术规范.md>)
 
-> 阶段快照（2026-12-25，`0.4.0` 为本地开发包、非正式发行）：R6 构建 `92a3a70`（138 项规则、gen=2、第一/二轮隔离实机并完成收尾）是历史基线；当前工作树在 R6 之后接入 141 项规则、gen=3、Scope/可见性、`streamEpoch`、每作用域默认 32 烟团与远距基础核心烟，已通过 Windows x64 release 双端编译与链接（已生成仓库内候选包 `build/scope-integration/candidate`，未写正式 Artifacts），尚待隔离实机验收。详细离线数据、R5/R6 实机记录和输入/门禁规则统一放在[验收记录](TESTING.md)，本页保留实现摘要与未决风险；后续新验证另增，不回写为既往通过。
+> 本地开发版基线 `2341add` 已完成双端构建、离线回归与单客户端 M18 隔离联调。多人验收范围见[测试记录](TESTING.md)。R6 的 `92a3a70` 使用 138 项规则与 gen=2，仅供历史对照。
 
-## 当前集成工作树（2026-12-25 后续，待构建与实机验证）
+## 0.4.0 对局隔离与烟雾（2026-12-25）
 
-以下为 R6 历史基线之后的当前源码变更，只记录实现与数据/单测范围，**未通过统一双端构建，也未完成实机验收**：
+本轮双端使用统一的 141 项规则和 gen=3 协议。
 
 - 规则与协议：规则表扩展为 **141 项**（`Rules` 564 字节）。新增 `General` 全局开关 `smokeHidePlayers`、`smokeHideMobs`、`smokeHideOutlines`（默认 1，包不可改写），现有 `pvpHideName` 继续控制烟外 PvP 名牌。`smokeActive` 默认改为每作用域 **32** 并改标签“每作用域活跃烟团上限”，旧存档/旧包显式写入的 8 等值保留；迁移缺少新开关时补 1。`Hello` 升为 **gen=3**（12 字节），旧 gen=1（8 字节）与 gen=2（12 字节）不可混搭；`Settings` 固定前缀 588 字节，`Change::Data` 704 字节。离线规则/迁移/Schema/协议测试已同步到 141，但与完整双端构建分开记账。
 - Scope 与 SDK：`src-runtime/Scope.*` 和 `GetBedrockThrowScopeApi` v1 提供默认世界作用域 0、非零进程唯一代次、玩家/生物/观众绑定、解绑/清场、分范围统计（含 `active_smoke`）及烟雾线段/隐藏/轮廓查询。投掷物在 `effects::Payload.scopeId` 冻结作用域，弹道首次观测冻结投掷者作用域；烟雾、火区、闪光、波束、粒子、声音、弹幕与烟团额度按作用域隔离，`rule::limit` 按作用域计数并保留服务端全局安全上限 192。
 - 可见性：`src-runtime/visibility/*` 接入服务端生命周期（enable/disable/clear/forget/tick），按同作用域、同维度与 `aiCover` 有效烟团做 9 点 AABB 全遮挡判定；连续 2 个权威刻确认后隐藏目标实体，任一点可见即恢复；轮廓独立受 `smokeHideOutlines` 控制；跨作用域目标始终隐藏且轮廓不可见。出站包过滤/恢复覆盖生成、移动、装备、粒子与声音等，隐藏不阻断穿烟攻击、伤害和弹道。实现参考 MIT 许可的 HologramLib，未引入其 LGPL 成分。
-- 烟雾同步与表现：`SmokeSnapshotHeader`/`DeltaHeader`/`EventHeader`/`RemoveHeader` 尾部均扩展 `uint32_t streamEpoch`（头大小分别 80/56/72/28 字节，Snapshot 整包上限 4080 字节）；服务端在会话内维度或作用域变化时递增，客户端丢弃旧代际并在更高代际时先清空副本与名牌目标。客户端为每个可见活跃烟团生成不占细节预算的确定性核心样本作为远距基础烟（约 12–48 个，随占据体素规模变化，避开眼前 1.45 格），所有画质共享 56 格可见距离、画质只改变 64/112/144 细节预算，近眼细节每刻至多 2 个。
-- 离线与构建状态：`build/scope-integration/compile-server-5.log` 与 `compile-client-4.log` 记录当前工作树的 Windows x64 release 双端配置、编译与链接均通过（各 100%，exit 0），并生成仓库内候选包 `build/scope-integration/candidate`（`build-candidate.log`，两端归档均通过 `package.ps1` 校验，未写正式 Artifacts）；`build/scope-integration/sdk-exports.log` 核对两端 DLL 均导出 `GetBedrockThrowScopeApi` 与 `GetBedrockThrowServerApi`，客户端 DLL 另导出 `GetBedrockThrowClientApi`。未在隔离环境启动客户端/服务端。Scope/可见性/远距核心烟/换房代际的实机多人、穿烟攻击保持允许与性能仍属未测，不把构建通过写成实机通过。
+- 烟雾同步与表现：`SmokeSnapshotHeader`/`DeltaHeader`/`EventHeader`/`RemoveHeader` 尾部均扩展 `uint32_t streamEpoch`（头大小分别 80/56/72/28 字节，Snapshot 整包上限 4080 字节）；服务端在会话内维度或作用域变化时递增，客户端丢弃旧代际并在更高代际时先清空副本与名牌目标。客户端为每个可见活跃烟团生成不占细节预算的确定性核心样本作为远距基础烟（约 12–48 个，随占据体素规模变化，避开眼前 1.45 格），所有画质共享 56 格细节采样距离、画质只改变 64/112/144 细节预算，近眼细节每刻至多 2 个。
+- 验证范围见[验收记录](TESTING.md)。离线验证覆盖逐观察者过滤、切房与首帧同步。隔离实机已核对握手、M18 短按和蓄力出烟、消散及环境恢复。多人跨房、轮廓恢复、穿烟攻击和负载仍待实机验证。
 
 ## 0.4.0 开发版（R6 历史基线，138 项/gen=2）
 

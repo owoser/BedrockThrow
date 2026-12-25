@@ -61,7 +61,7 @@ assets/<namespace>/
 
 ### 烟雾粒子的两条路径
 
-- 标准路径不写 `smoke_particle`。客户端从权威烟雾副本采样七种形态，`cloud` 主体、`root` 根部、`edge` 烟冠、`inner` 内部、`wisp` 卷丝、`thin` 薄烟与完全回填、`vortex` 洞口与局部回填，再配合白、红、绿、紫四色形成 28 个内置粒子 ID。四张 32×32 贴图和粒子定义由仓库 `scripts/smoke_art.py` 生成，普通包作者无需重建。所有画质共享 56 格可见距离，每个可见烟团另有确定性核心样本作为远距基础烟（每团 12–48 个、随占据体素规模缩放，不占 64/112/144 细节预算，避开眼前 1.45 格），画质只改变细节层密度。
+- 标准路径不写 `smoke_particle`。客户端从权威烟雾副本采样七种形态，`cloud` 主体、`root` 根部、`edge` 烟冠、`inner` 内部、`wisp` 卷丝、`thin` 薄烟与完全回填、`vortex` 洞口与局部回填，再配合白、红、绿、紫四色形成 28 个内置粒子 ID。四张 32×32 贴图和粒子定义由仓库 `scripts/smoke_art.py` 生成，普通包作者无需重建。所有画质共享 56 格细节采样距离，每个可见烟团另有确定性核心样本作为远距基础烟（每团 12–48 个、随占据体素规模缩放，不占 64/112/144 细节预算，避开眼前 1.45 格），画质只改变细节层密度。
 - 逐观察者隐藏玩家/生物实体与轮廓由服务端权威判定并过滤出站包，受全局 `smokeHidePlayers`、`smokeHideMobs`、`smokeHideOutlines` 控制；现有 `pvpHideName` 继续控制烟外 PvP 名牌。客户端不提供透视开关，隐藏不阻断穿烟攻击。
 - 自定义路径可让 `effects.smoke.particle` 或 `display.smoke_particle` 指向本包已有的粒子，也可以只写 `effects.smoke.color`，由编译器生成 `<namespace>:<key>_smoke` 并回写 `item.smoke_particle`。显式粒子优先于颜色生成，两者都为空才使用内置四色。
 - 示例 `examples/packs/test` 的 `test:blue_smoke` 走 `effects.smoke.color=#438AFF` 路径，编译得到 `test:blue_smoke_smoke`。运行时该烟团带 `CustomParticle=1`，客户端跳过标准七形态采样，改由服务端按权威体素触发自定义粒子。自定义粒子文件缺失时只缺少该类视觉，不会叠加标准白烟，也不会改变服务端厚度、遮挡或伤害。

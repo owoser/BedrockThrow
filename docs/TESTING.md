@@ -4,13 +4,15 @@
 
 下表为验收目标，已测范围单列。离线单测、编辑器预览、双端实机和对外发布分别记录。一个阶段的通过不代替另一个阶段的结果。
 
-## 当前集成轮次（2026-12-25 后续，未完成验证）
+## 0.4.0 对局隔离与烟雾验收（2026-12-25）
 
-R6 之后的当前工作树已接入 141 项规则/gen=3、Scope v1、逐观察者可见性/轮廓、`streamEpoch` 与远距基础核心烟；下表状态只代表最终稳定源码提交前的记录，**不得把源码接入、离线数据检查或单测文件名当作构建/实机通过**。
+源码基线 `2341add`，Windows x64 release，141 项规则，Hello gen=3。双端构建与分发校验通过。两个包的 249 个基础文件、默认包和 `btpack.exe` 一致。开发者包共 22 个文件，包含教学示例。分发测试覆盖第五件物品、规则修改、稳定性、失败回退、ZIP 和禁用。
 
-- 数据与规则：`Rules.h`、`tools/btpack/fields.py`、`schemas/rules.json`、`item.schema.json`、默认包与示例已同步 141 项和 `smokeActive` 默认 32；`tests/test_fields.py`/`test_compiler.py`/`tests/unit/rules.cpp`/`menu.cpp`/`migration.cpp`/`registry.cpp`/`session_binding.cpp` 已更新计数、尺寸、显式旧值保留与 gen=3 拒绝旧代际断言；新增 `tests/unit/rules_scope.cpp` 覆盖新开关与旧配置兼容。当前工作树 Python 全量数据测试 `tests/test_*.py` 运行 106/106 通过；这仅证明数据与编译器夹具，原生 Scope/可见性/烟雾单测不在本次结论内。
-- Scope/可见性：`tests/unit/scope_runtime.cpp`、`visibility_core.cpp`、`visibility_runtime.cpp`、`packet_visibility*.cpp`、`smoke_scope.cpp` 等文件已加入源码树；本页不把其存在或未重新运行的离线结果写成通过。统一双端 release 构建已通过（`compile-server-5.log`/`compile-client-4.log`），并已生成仓库内候选包 `build/scope-integration/candidate`（未写正式 Artifacts），未进入隔离实机。
-- 构建与烟雾体验：`build/scope-integration/compile-server-5.log` 与 `compile-client-4.log` 记录双端 release 配置、编译与链接通过（已生成仓库内候选包 `build/scope-integration/candidate`，未写正式 Artifacts）；`SmokeView`/`SmokeRender` 的核心样本、`streamEpoch` 换房清场、可见性实体/轮廓隐藏和穿烟攻击保持允许仍需在隔离环境进行双端多人、重进、切维度和性能验证，当前保持“未测”。
+- 原生离线测试通过 44/44，覆盖 Scope API、逐观察者隐藏与恢复、包过滤、首帧快照、代际回绕、换房、弹道归属和独立于画质的核心烟。Python 3.13 数据测试首次运行遇到一次 Windows 临时清单替换失败（WinError 5），原样全量重跑通过 106/106。未确认该文件占用的来源。
+- 单客户端隔离联调使用 BeDD slot 1 和 `tacz-e2e`，未加载 TaCZ。服务端确认 gen=3 握手。在创造模式下，M18 蓄力 1111 毫秒和短按 161 毫秒均有开始、释放日志和出烟画面。蓄力投掷释放后约 5 秒遮挡视野，约 23 秒恢复。首次短按脚本没有取得对应动作日志，复测时已核对时序。结束后双端模组、世界和 PreLoaderConfig 均与备份哈希一致，测试进程和端点已关闭。
+- 尚需多客户端验证同维度跨房互不可见、换房与重连、逐观察者实体与轮廓恢复、穿烟攻击、远距不同画质对照和多房满载性能。BO 需要主动绑定作用域。本次没有进行 BO 或 TaCZ 联合验收。
+
+本地证据位于 `build/scope-integration/build-release.log`、`build/scope-regression/unit-release.log`、`build/scope-regression/python-recheck.log` 和 `build/scope-regression/live-run/`。
 
 ## 0.4.0 R6 阶段状态（2026-12-25，第二轮补证与收尾；历史基线 `92a3a70`，138 项/gen=2）
 

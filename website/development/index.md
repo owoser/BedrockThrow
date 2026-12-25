@@ -43,7 +43,7 @@ authority Catalog ──► Settings 编码同步 ──► client view Catalog
 
 `/bt packs reload` 只走 `preview → sameResources → panel::reload`，资源或物品结构一旦变化就拒绝。客户端本地包需完全重启客户端；独立服只需更新服务端包并重启服务端，客户端保持同版核心并重新连接接收资源。
 
-0.4.0 的规则表（当前 141 项）、Schema 7 迁移和编译器数据层已有离线回归。当前源码使用 `Hello` gen=3，并接入对局作用域（Scope）、逐观察者烟雾可见性/轮廓、`streamEpoch` 与每作用域默认 32 烟团；当前工作树已通过 Windows x64 release 双端编译与链接（已生成仓库内候选包 `build/scope-integration/candidate`，未写正式 Artifacts），这些新运行时的隔离实机表现仍需在[构建与测试](/development/testing)中单独记录，R6 历史基线（138 项/gen=2）不替代当前验收。离线与构建通过不等于双端实机通过。
+0.4.0 使用 141 项规则和 `Hello` gen=3。客户端与独立服请使用同一批构建，旧 gen=1/gen=2 开发包不能混用。单客户端隔离测试已确认 M18 短按和蓄力投掷均可出烟。对局隔离、逐观察者隐藏和换房同步已有离线测试，多人实机范围见[构建与测试](/development/testing)。
 
 ## 修改原则
 

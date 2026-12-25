@@ -92,7 +92,7 @@ pwsh -NoProfile -File scripts/build.ps1
 | 资源 | 自定义烟色粒子、声音映射、模型与透明排序 |
 | 玩法 | 本地与独立服动作、库存消耗、伤害/免伤、清场与重连；穿烟攻击保持允许 |
 | 作用域与可见性 | 默认世界 0 与非零作用域隔离、玩家/生物/观众绑定与销毁不复用；同作用域 9 点烟雾全遮挡连续 2 刻后按 `smokeHidePlayers`/`smokeHideMobs`/`smokeHideOutlines` 隐藏实体/轮廓、`pvpHideName` 控制烟外 PvP 名牌、跨作用域不可见；换房/切维度 `streamEpoch` 递增并丢弃旧流 |
-| 远距烟雾 | 所有画质共享 56 格可见距离，远距基础核心样本不占细节预算且不因画质消失，进入浓烟不叠整屏灰幕 |
+| 远距烟雾 | 所有画质共享 56 格细节采样距离，远距基础核心样本不占细节预算且不因画质消失，进入浓烟不叠整屏灰幕 |
 | 性能 | 64 项目录加载、菜单滚动、粒子上限、实例清理 |
 
 ## 0.4.0 当前验证边界
@@ -100,8 +100,8 @@ pwsh -NoProfile -File scripts/build.ps1
 当前源码（141 项规则/gen=3，Scope、可见性、`streamEpoch`、远距基础核心烟）与 R6 历史基线（`92a3a70`，138 项/gen=2）分开记录：
 
 - 规则数据层：`Rules.h`、`rules.json`、编译器内嵌字段与公开 schema 已同步 141 项；`smokeActive` 默认 32 与显式旧值保留、3 个全局可见性开关、gen=3 旧代际拒绝以及尺寸（`Rules` 564、`Settings` 前缀 588、`Change::Data` 704）有对应数据/单测断言。
-- Scope/可见性：新增 `scope_runtime`、`visibility_core`、`visibility_runtime`、`packet_visibility*`、`smoke_scope` 等离线单测文件；结果须在最终稳定树上运行后另记账，不能仅凭存在计为通过。
-- 构建与实机：`build/scope-integration/compile-server-5.log` 与 `compile-client-4.log` 记录当前工作树 Windows x64 release 双端编译与链接通过（已生成仓库内候选包 `build/scope-integration/candidate`，未写正式 Artifacts）。R6 记录的体素烟雾/闪光/感知/TaCZ 实机范围不覆盖当前 Scope、可见性、流代际与远距核心烟；这些当前均按未测处理，未启动隔离实机。
+- 离线回归通过原生测试 44/44 和 Python 3.13 测试 106/106。Python 首轮替换临时文件遇到 WinError 5，全量重跑通过。覆盖 Scope 绑定、逐观察者包过滤、换房代际、远距基础层和弹道归属。
+- `2341add` 的 Windows x64 release 双端构建及分发校验通过。单客户端隔离联调确认 gen=3 握手、M18 短按与蓄力出烟、消散复明。未加载 TaCZ。仍需验证 BO 多房隔离、实体和轮廓恢复、穿烟攻击、远距画质差异与满载性能。
 
 上述数据层测试不替代双端构建、客户端实机、独立服联调和性能采样。
 

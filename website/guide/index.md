@@ -13,7 +13,7 @@ BedrockThrow 是面向 Minecraft 基岩版 Windows x64 的开源投掷物模组�
 
 本站面向 0.4.0 数据基线。属性表读取仓库的 `src-common/config/Rules.h`。安装时请核对双端模组清单中的版本号，内容包有自己的版本号。
 
-0.4.0 的规则表（141 项）、Schema 7 配置迁移、Throw Pack 编译器、默认包与教学包已有离线回归。当前 0.4.0 源码使用 gen=3 握手，并加入对局作用域、逐观察者烟雾可见性/轮廓、`streamEpoch` 与远距基础核心烟；Windows x64 release 双端编译与链接已通过（已生成仓库内候选包 `build/scope-integration/candidate`，未写正式 Artifacts），隔离实机仍未完成，R6 记录只对应历史 138 项/gen=2 基线。实际验证范围以[构建与测试](/development/testing)为准，未验收能力不按已交付描述。
+0.4.0 使用 141 项规则和 `Hello` gen=3。客户端与独立服请使用同一批构建，旧 gen=1/gen=2 开发包不能混用。单客户端隔离测试已确认 M18 短按和蓄力投掷均可出烟。对局隔离、逐观察者隐藏和换房同步已有离线测试，多人实机范围见[构建与测试](/development/testing)。
 
 0.3.0 引入投掷物包、目录同步和动态菜单，0.3.1 增加材质反弹、水阻、可切换烟源、底面燃烧和分场景爆炸。升级步骤参见[迁移说明](/reference/migration)。
 

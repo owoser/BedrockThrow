@@ -114,7 +114,7 @@ M67 默认粒子按地表、空中、水下区分。近处可见冲击环、碎�
 | 模块 | 当前实现 | 验证边界 |
 | --- | --- | --- |
 | 规则与数据包 | 141 项规则、Schema 7 迁移、官方包 1.1.0、默认/教学包和编译器 `v5`；新增 3 项 `General` 全局烟雾可见性开关，`smokeActive` 默认 32 且保留显式旧值 | 离线测试覆盖旧字段、旧小半径、显式旧值、64 物品容量与步长 |
-| 体素烟雾 | `src-common/state/Smoke*`、`src-runtime/Smoke*` 与分块同步协议，按作用域分房、每作用域默认 32 烟团、`SnapshotFlags` 含 `FollowSource=0x01`、`TintMask=0x06`、`PvpHideName=0x08`、`CustomParticle=0x10`；四个下行头尾部带 `streamEpoch`，客户端拒绝旧代际并先清空副本；客户端为每个可见烟团提供独立于画质的远距基础核心样本，所有画质共享 56 格距离 | R6 历史基线在 `92a3a70` 已验证旧版烟雾/穿行记录；当前作用域、代际与核心采样仍需统一双端构建和隔离实机复核 |
+| 体素烟雾 | `src-common/state/Smoke*`、`src-runtime/Smoke*` 与分块同步协议，按作用域分房、每作用域默认 32 烟团、`SnapshotFlags` 含 `FollowSource=0x01`、`TintMask=0x06`、`PvpHideName=0x08`、`CustomParticle=0x10`；四个下行头尾部带 `streamEpoch`，客户端拒绝旧代际并先清空副本；客户端为每个可见烟团提供独立于画质的远距基础核心样本，所有画质共享 56 格细节采样距离 | R6 历史基线在 `92a3a70` 已验证旧版烟雾/穿行记录；当前作用域、代际与核心采样仍需统一双端构建和隔离实机复核 |
 | 对局作用域与可见性 | `src-runtime/Scope.*`、`src-runtime/visibility/*`、`GetBedrockThrowScopeApi` v1；默认世界 0 + 唯一非零代次，玩家/生物/观众绑定，跨作用域隐藏实体与轮廓，同作用域经 9 点 AABB 烟雾全遮挡连续 2 刻确认后按全局开关隐藏/恢复玩家、生物与轮廓实体包 | `visibility_core`/`visibility_runtime`/`scope_runtime` 等离线单测已加入；当前统一双端构建与实机多人观察、换房、穿烟攻击保持允许尚未验收 |
 | M84 三通道 | `state/Flash*`、`runtime/Flash*`、`FlashSnapshot` 与客户端 `FlashView/FlashAudio` | 公式、协议、状态和视图单测通过；HUD 边缘屏幕震颤已接线并受 `noShake` 控制，未宣称真实世界镜头摇晃；音频、画面与实机恢复待验收 |
 | 生物感知 | `state/Perception.h`、`runtime/Perception*`、只读 `GetBedrockThrowServerApi`（作用域内遮挡计算） | 状态机与 C11/C++20 只读 ABI 单测通过；当前作用域过滤后的原版 AI 交互与实机行为待验收 |
@@ -123,4 +123,4 @@ M67 默认粒子按地表、空中、水下区分。近处可见冲击环、碎�
 
 当前公开 C-ABI 提供只读烟雾线段、闪光状态、感知与快照查询，以及 `GetBedrockThrowScopeApi` v1 的作用域生命周期、角色绑定、分范围统计、烟雾线段与隐藏/轮廓查询；完整通用注册、实例写入、宿主托管与第三方 DLL 卸载生命周期仍归后续版本。逐观察者出站包过滤、隐藏/恢复配对与生命周期实现参考了 MIT 许可的 HologramLib（见 `LICENSES/HologramLib-MIT.txt` 与 `THIRD_PARTY_NOTICES.md`），未引入其 LGPL 的 FloatingTextManager 或构建前置。TaCZ 适配内嵌在同一模组目标中，不创建独立 DLL、清单或分发包；未安装、版本不符或探测失败时回退到通用实体段扫描与原版音频。
 
-烟雾表现按 `SnapshotFlags` 分流。标准烟团使用表面、内层和边缘粒子分层，每团确定性核心样本作为远距基础烟（不占细节预算，避开眼前 1.45 格），细节层按 64/112/144 预算变化，所有画质共享 56 格范围；`PvpHideName` 与 `occlusionMilli` 逐团决定名牌遮挡。`CustomParticle` 烟团由包自定义粒子接管表现，客户端不再生成通用烟云，权威体素仍用于厚度、挖洞和感知。自定义粒子缺失时表现为视觉缺失，不改变服务端判定，也不会叠加通用白烟。当前未交付体素网格着色器或 GPU 体积光线步进。
+烟雾表现按 `SnapshotFlags` 分流。标准烟团使用表面、内层和边缘粒子分层，每团确定性核心样本作为远距基础烟（不占细节预算，避开眼前 1.45 格），细节层按 64/112/144 预算变化，所有画质共享 56 格细节采样范围；`PvpHideName` 与 `occlusionMilli` 逐团决定名牌遮挡。`CustomParticle` 烟团由包自定义粒子接管表现，客户端不再生成通用烟云，权威体素仍用于厚度、挖洞和感知。自定义粒子缺失时表现为视觉缺失，不改变服务端判定，也不会叠加通用白烟。当前未交付体素网格着色器或 GPU 体积光线步进。
