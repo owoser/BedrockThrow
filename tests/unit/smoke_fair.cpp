@@ -559,6 +559,10 @@ void streamEpochGate() {
     assert(gate.observe(7) == Gate::Decision::Reset && gate.current == 7);
     gate.clear();
     assert(gate.current == 0 && gate.observe(0) == Gate::Decision::Accept);
+    assert(gate.observe(UINT32_MAX) == Gate::Decision::Reset);
+    assert(gate.observe(1) == Gate::Decision::Reset);
+    assert(gate.observe(UINT32_MAX) == Gate::Decision::Drop);
+    gate.clear();
 
     smoke::SnapshotHeader snapshot{};
     smoke::DeltaHeader delta{};

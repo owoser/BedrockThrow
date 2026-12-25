@@ -19,16 +19,15 @@ enum RequestFlags : std::uint16_t { RequestAll = 1 };
 enum RemoveReasons : std::uint32_t { Expired = 0, Range = 1, Shutdown = 2, Resync = 3 };
 
 // Client-side monotonic gate for the room stream epoch carried by all four
-// downstream smoke headers. Within one active session/dimension a lower epoch
-// is stale, an equal epoch continues the current stream, and a greater epoch
-// requires resetting the replica before applying the packet. Epoch 0 remains
+// downstream smoke headers. Compare serials modulo 2^32 so the server can
+// wrap from UINT32_MAX to 1 without reviving late packets. Epoch 0 remains
 // valid for legacy tests and packets without a room generation.
 struct StreamEpochGate {
     enum class Decision : std::uint8_t { Accept, Reset, Drop };
     std::uint32_t current = 0;
     Decision observe(std::uint32_t incoming) noexcept {
-        if (incoming < current) return Decision::Drop;
-        if (incoming > current) {
+        if (incoming != current) {
+            if (current && (!incoming || incoming - current >= 0x80000000u)) return Decision::Drop;
             current = incoming;
             return Decision::Reset;
         }

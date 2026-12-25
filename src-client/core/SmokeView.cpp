@@ -74,6 +74,7 @@ std::uint64_t totalAppliedCells = 0;
 std::uint8_t lastMinDensity = 0;
 bool hookInstalled = false;
 bool overflowed = false;
+std::uint32_t retryFullAt = 0;
 std::uint32_t nextRequestId = 1;
 std::unordered_map<std::uint32_t, std::uint32_t> nextResync;
 std::atomic_bool enabledFlag{false};
@@ -181,6 +182,9 @@ void applyInbox(std::uint32_t session, std::int32_t dimension, std::uint32_t now
         overflowed = false;
         inbox.clear();
         nextResync.clear();
+        // A simultaneous server-side room refresh can throttle this request.
+        // Make one more attempt after both 20-tick cooldowns have elapsed.
+        retryFullAt = now + 25;
         queueResync(requests, session, dimension, 0, 0, bt::smoke::RequestAll, now);
         return;
     }
@@ -382,6 +386,7 @@ void clear() {
     streamGate.clear();
     tickCounter = 0;
     nextFullResync = 0;
+    retryFullAt = 0;
     lastSamples = lastEmitted = lastSuppressed = lastLowDensityCells = lastVortex = 0;
     lastCoreSamples = lastCustomVolumes = 0;
     lastDisturbedCells = lastReceivedPatchCells = lastAppliedPatchCells = 0;
@@ -428,10 +433,9 @@ void tick(Level& level, Player& player, std::uint32_t session, std::uint64_t sco
         std::lock_guard lock(guard);
         bool fresh = false;
         if (activeSession != session || activeDimension != dimension || activeScope != scopeId) {
-            // Room switch: drop queued packets and in-flight snapshot/retire
-            // state from the previous room before starting the new context.
+            // The new snapshot may arrive before the first client tick. applyInbox
+            // checks session, dimension and epoch before mutating the replica.
             replica.reset(session, dimension);
-            inbox.clear();
             targets.clear();
             nextResync.clear();
             activeSession = session;
@@ -440,7 +444,7 @@ void tick(Level& level, Player& player, std::uint32_t session, std::uint64_t sco
             streamGate.clear();
             tickCounter = 0;
             nextFullResync = 0;
-            overflowed = false;
+            retryFullAt = 0;
             lastTotalPatchCells = totalAppliedCells = 0;
             lastReceivedPatchCells = lastAppliedPatchCells = 0;
             fresh = true;
@@ -456,7 +460,10 @@ void tick(Level& level, Player& player, std::uint32_t session, std::uint64_t sco
         // No-delta static volumes would otherwise be invisible after the
         // first connect. Ask once for the full dimension state even when the
         // early snapshot queue was empty or incomplete.
-        if (fresh) queueResync(requests, session, dimension, 0, 0, bt::smoke::RequestAll, now);
+        if ((fresh && !snapshotCells) || (retryFullAt && now >= retryFullAt && now >= nextFullResync)) {
+            if (retryFullAt && now >= retryFullAt) retryFullAt = 0;
+            queueResync(requests, session, dimension, 0, 0, bt::smoke::RequestAll, now);
+        }
         active = replica.active();
         renderTick = now;
         if (active) {
