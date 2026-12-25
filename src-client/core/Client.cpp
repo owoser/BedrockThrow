@@ -1310,7 +1310,8 @@ struct Greeting final : ll::network::PacketHandlerBase<Greeting, Hello, ll::netw
                       Hello const& packet) const {
         if (packet.valid(Hello::OpGreeting)) {
             if (!client.receiveGreeting(packet.serial(), source)) return;
-            ll::mod::NativeMod::current()->getLogger().info("BT protocol gen=2 server greeting " BT_VERSION);
+            ll::mod::NativeMod::current()->getLogger().info(
+                "BT protocol gen={} server greeting " BT_VERSION, int(Hello::ProtocolGeneration));
         } else if (packet.valid(Hello::OpConfirm)) {
             client.receiveConfirmation(packet.requestId(), packet.serial(), source);
         }

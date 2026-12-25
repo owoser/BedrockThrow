@@ -193,7 +193,7 @@ class Server {
                 connection.request = request;
                 connection.session = session;
                 ll::mod::NativeMod::current()->getLogger().info(
-                    "BT protocol gen=2 client acknowledged " BT_VERSION);
+                    "BT protocol gen={} client acknowledged " BT_VERSION, int(Hello::ProtocolGeneration));
             }
             connection.nextConfirm = now + 2;
             confirmation.emplace();
