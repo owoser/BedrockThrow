@@ -110,7 +110,7 @@ enum Page { General, M67, M18, M84, Molotov, Debug, Physics, Perception };
  X(smokeVoxelSize,M18,"体素边长（格）",0.5,0.25,1,0.25) \
  X(smokeHeight,M18,"烟雾有效高度（格）",5,0.5,12,0.5) \
  X(smokeVoxels,M18,"单烟团体素预算",4096,256,4096,256) \
- X(smokeActive,M18,"每维活跃烟团上限",8,1,32,1) \
+ X(smokeActive,M18,"每作用域活跃烟团上限",32,1,32,1) \
  X(smokeCarveRadius,M18,"射线挖洞半径（格）",0.5,0.25,2,0.05) \
  X(smokeCarveHold,M18,"射线挖洞保持（秒）",0.6,0,5,0.1) \
  X(smokeCarveRefill,M18,"射线挖洞回填（秒）",0.4,0,5,0.1) \
@@ -155,7 +155,10 @@ enum Page { General, M67, M18, M84, Molotov, Debug, Physics, Perception };
  X(wardenCooldown,Perception,"监守者声波冷却（秒）",12,0,60,1) \
  X(bossStunScale,Perception,"Boss 控制缩放（%）",0,0,100,5) \
  X(passiveSense,Perception,"被动生物烟雾视觉（%）",0,0,100,5) \
- X(pvpHideName,Perception,"遮挡烟外 PvP 名牌",1,0,1,1)
+ X(pvpHideName,Perception,"遮挡烟外 PvP 名牌",1,0,1,1) \
+ X(smokeHidePlayers,General,"烟雾中隐藏玩家",1,0,1,1) \
+ X(smokeHideMobs,General,"烟雾中隐藏生物",1,0,1,1) \
+ X(smokeHideOutlines,General,"烟雾中隐藏轮廓",1,0,1,1)
 
 // clang-format on
 #define BT_ENUM(key, ...) key,
@@ -177,7 +180,7 @@ inline constexpr bool introducedInV2(Key k) {
     return k == affectCreative || k == selfFrag || k == creativeFrag || k == selfSmoke || k == creativeSmoke ||
            k == creativeFlash || k == selfBottle || k == creativeBottle || k == testShield;
 }
-inline constexpr bool introducedInV4(Key k) { return k >= smokeVoxelSize; }
+inline constexpr bool introducedInV4(Key k) { return k >= smokeVoxelSize && k <= pvpHideName; }
 // Legacy durations migrate in integer tenths of a second. Positive halves
 // round up, then the hold ratio is applied as exact rational arithmetic so
 // C++ and Python produce identical tenths for every old pack value.

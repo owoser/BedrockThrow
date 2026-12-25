@@ -185,6 +185,7 @@ void testSchemaSevenPruneRoundTrip(fs::path const& dir, FakeCatalog const& catal
     override[rule::radius] = alternateRadius;
     Rules smokeOverride = defaults;
     smokeOverride[rule::smokeHeight] = 3.5f;
+    smokeOverride[rule::smokeActive] = 8.f;
     initial.items["bedrock_throw:m67_frag"] = {Frag, override};
     initial.items["bedrock_throw:removed"] = {Frag, override};
     initial.items["bedrock_throw:m84_flash"] = {Smoke, override};
@@ -200,6 +201,8 @@ void testSchemaSevenPruneRoundTrip(fs::path const& dir, FakeCatalog const& catal
               "round-trip radius");
     checkNear(loaded.items.at("bedrock_throw:m18_smoke").rules[rule::smokeHeight], 3.5f, "schema7",
               "round-trip explicit smokeHeight");
+    checkNear(loaded.items.at("bedrock_throw:m18_smoke").rules[rule::smokeActive], 8.f, "schema7",
+              "round-trip explicit legacy smokeActive");
 
     bool changed = false;
     State migrated = loaded;
@@ -213,6 +216,25 @@ void testSchemaSevenPruneRoundTrip(fs::path const& dir, FakeCatalog const& catal
     check(!migrated.items.contains("bedrock_throw:m84_flash"), "schema7", "kind mismatch removed");
     checkNear(migrated.items.at("bedrock_throw:m18_smoke").rules[rule::smokeHeight], 3.5f, "schema7",
               "explicit smokeHeight survives migration");
+    checkNear(migrated.items.at("bedrock_throw:m18_smoke").rules[rule::smokeActive], 8.f, "schema7",
+              "explicit legacy smokeActive survives migration");
+    checkNear(loaded.global[rule::smokeHidePlayers], 1.f, "schema7", "new global player visibility default");
+    checkNear(loaded.global[rule::smokeHideMobs], 1.f, "schema7", "new global mob visibility default");
+    checkNear(loaded.global[rule::smokeHideOutlines], 1.f, "schema7", "new global outline default");
+
+    auto legacyGlobalsPath = dir / "schema-7-missing-visibility.json";
+    writeBytes(legacyGlobalsPath, R"({"schema":7,"rules":{"numbers":1},"items":{}})"
+               "\n");
+    State legacyGlobals;
+    check(readStateFile(legacyGlobalsPath, legacyGlobals, &error), "schema7",
+          "read schema7 file predating visibility switches");
+    checkNear(legacyGlobals.global[rule::smokeHidePlayers], 1.f, "schema7",
+              "missing visibility switch keeps default 1");
+    checkNear(legacyGlobals.global[rule::smokeHideMobs], 1.f, "schema7",
+              "missing mob visibility switch keeps default 1");
+    checkNear(legacyGlobals.global[rule::smokeHideOutlines], 1.f, "schema7",
+              "missing outline switch keeps default 1");
+    checkNear(Rules{}[rule::smokeActive], 32.f, "schema7", "new per-scope smoke default is 32");
 
     auto saved = dir / "schema-7-pruned.json";
     check(saveStateFile(saved, migrated, &error), "schema7", "save pruned state");

@@ -22,7 +22,7 @@
     "smokeVoxelSize": 0.5,
     "smokeHeight": 5.0,
     "smokeVoxels": 4096,
-    "smokeActive": 8,
+    "smokeActive": 32,
     "smokeCarveRadius": 0.5,
     "smokeCarveHold": 0.6,
     "smokeCarveRefill": 0.4,

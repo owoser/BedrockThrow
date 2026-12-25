@@ -113,7 +113,7 @@ RULES: tuple[tuple[str, str, str, float, float, float, float], ...] = (
     ('smokeVoxelSize', 'M18', '体素边长（格）', 0.5, 0.25, 1.0, 0.25),
     ('smokeHeight', 'M18', '烟雾有效高度（格）', 5.0, 0.5, 12.0, 0.5),
     ('smokeVoxels', 'M18', '单烟团体素预算', 4096.0, 256.0, 4096.0, 256.0),
-    ('smokeActive', 'M18', '每维活跃烟团上限', 8.0, 1.0, 32.0, 1.0),
+    ('smokeActive', 'M18', '每作用域活跃烟团上限', 32.0, 1.0, 32.0, 1.0),
     ('smokeCarveRadius', 'M18', '射线挖洞半径（格）', 0.5, 0.25, 2.0, 0.05),
     ('smokeCarveHold', 'M18', '射线挖洞保持（秒）', 0.6, 0.0, 5.0, 0.1),
     ('smokeCarveRefill', 'M18', '射线挖洞回填（秒）', 0.4, 0.0, 5.0, 0.1),
@@ -159,6 +159,9 @@ RULES: tuple[tuple[str, str, str, float, float, float, float], ...] = (
     ('bossStunScale', 'Perception', 'Boss 控制缩放（%）', 0.0, 0.0, 100.0, 5.0),
     ('passiveSense', 'Perception', '被动生物烟雾视觉（%）', 0.0, 0.0, 100.0, 5.0),
     ('pvpHideName', 'Perception', '遮挡烟外 PvP 名牌', 1.0, 0.0, 1.0, 1.0),
+    ('smokeHidePlayers', 'General', '烟雾中隐藏玩家', 1.0, 0.0, 1.0, 1.0),
+    ('smokeHideMobs', 'General', '烟雾中隐藏生物', 1.0, 0.0, 1.0, 1.0),
+    ('smokeHideOutlines', 'General', '烟雾中隐藏轮廓', 1.0, 0.0, 1.0, 1.0),
 )
 
 RULE_KEYS: tuple[str, ...] = tuple(row[0] for row in RULES)
@@ -460,7 +463,7 @@ MODULE_PARAM_RULES: dict[str, dict[str, str | dict[str, str]]] = {
 _LOWER_KEYS = {key.lower(): key for key in RULE_KEYS}
 CURVE_RULE_KEYS = frozenset({"blindHold", "blindFade", "deafHold", "deafRecover"})
 LEGACY_RULE_COUNT = RULE_KEYS.index("smokeVoxelSize")
-INTRODUCED_040_KEYS = frozenset(RULE_KEYS[LEGACY_RULE_COUNT:])
+INTRODUCED_040_KEYS = frozenset(RULE_KEYS[LEGACY_RULE_COUNT:RULE_KEYS.index("pvpHideName") + 1])
 FLASH_NEW_CURVE_KEYS = frozenset({"hold", "blindhold", "blind_hold", "fade", "blindfade", "blind_fade"})
 TINNITUS_NEW_CURVE_KEYS = frozenset({"hold", "deafhold", "deaf_hold", "recover", "deafrecover", "deaf_recover"})
 

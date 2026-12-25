@@ -51,7 +51,7 @@ class RulesSourceTests(unittest.TestCase):
             if match:
                 key, page, title, initial, lo, hi, step = match.groups()
                 parsed.append((key, page, title, float(initial), float(lo), float(hi), float(step)))
-        self.assertEqual(len(parsed), 138)
+        self.assertEqual(len(parsed), 141)
         self.assertEqual(parsed, list(fields.RULES))
         self.assertEqual(len(fields.RULE_KEYS), len(set(fields.RULE_KEYS)))
         self.assertEqual(fields.RULE_KEYS.index("bounce"), 75)
@@ -63,7 +63,7 @@ class RulesSourceTests(unittest.TestCase):
     def test_rules_schema_is_public_standalone_table(self) -> None:
         rules_doc = json.loads((REPO / "schemas/rules.json").read_text(encoding="utf-8"))
         self.assertEqual(rules_doc["source"], fields.RULES_SOURCE)
-        self.assertEqual(len(rules_doc["rules"]), 138)
+        self.assertEqual(len(rules_doc["rules"]), 141)
         self.assertIn("Perception", rules_doc["pages"])
         by_key = {row["key"]: row for row in rules_doc["rules"]}
         for key, page, title, initial, lo, hi, step in fields.RULES:
@@ -91,14 +91,22 @@ class RuleValidationTests(unittest.TestCase):
             "min": 1, "max": 12, "step": .5,
         }]}
         fields.normalize(item)
-        self.assertEqual(len(item["rules"]), 138)
+        self.assertEqual(len(item["rules"]), 141)
         self.assertEqual(set(item["rules"]), set(fields.RULE_KEYS))
         self.assertEqual(item["rules"]["smokeRadius"], 6)
         self.assertEqual(item["rules"]["smokeLife"], 18)
         self.assertEqual(item["rules"]["smokeVoxelSize"], 0.5)
         self.assertEqual(item["rules"]["smokeHeight"], 5.0)
         self.assertEqual(item["rules"]["smokeVoxels"], 4096)
-        self.assertEqual(item["rules"]["smokeActive"], 8)
+        self.assertEqual(item["rules"]["smokeActive"], 32)
+        self.assertEqual(item["rules"]["smokeHidePlayers"], 1)
+        self.assertEqual(item["rules"]["smokeHideMobs"], 1)
+        self.assertEqual(item["rules"]["smokeHideOutlines"], 1)
+        explicit_active = base_item()
+        explicit_active["rules"] = {"smokeActive": 8}
+        fields.normalize(explicit_active)
+        self.assertEqual(explicit_active["rules"]["smokeActive"], 8)
+        self.assertEqual(explicit_active["rules"]["smokeHidePlayers"], 1)
         self.assertEqual(item["physics"], {
             "gravity": .045, "drag": 0, "bounce": .12, "friction": .48, "speed": 1,
             "waterDrag": .35, "waterBounce": 0, "materialResponse": 1, "bounceDecay": .65,
@@ -165,7 +173,8 @@ class RuleValidationTests(unittest.TestCase):
         self.assertEqual(frag["rules"]["killRadius"], 10)
 
     def test_packs_cannot_change_global_or_debug_rules(self) -> None:
-        for key in ("enabled", "testShield", "unlimited"):
+        for key in ("enabled", "testShield", "unlimited",
+                    "smokeHidePlayers", "smokeHideMobs", "smokeHideOutlines"):
             with self.subTest(key=key):
                 item = base_item("frag", "test:frag")
                 original = fields.RULES_BY_KEY[key][3]
@@ -605,7 +614,7 @@ class ItemAndSchemaTests(unittest.TestCase):
             loaded[name] = value
         item_schema = loaded["item.schema.json"]
         self.assertEqual(set(item_schema["properties"]["rules"]["properties"]), set(fields.RULE_KEYS))
-        self.assertEqual(len(item_schema["properties"]["rules"]["required"]), 138)
+        self.assertEqual(len(item_schema["properties"]["rules"]["required"]), 141)
         self.assertEqual(item_schema["properties"]["rules"]["properties"]["back"]["multipleOf"], 1.0)
         self.assertIn("Perception", json.loads((REPO / "schemas/rules.json").read_text(encoding="utf-8"))["pages"])
         self.assertEqual(set(item_schema["properties"]["effects"]["properties"]), set(fields.EFFECT_ORDER))

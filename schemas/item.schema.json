@@ -1060,6 +1060,15 @@
               "multipleOf": 1
             }
           ]
+        },
+        "smokeHidePlayers": {
+          "const": 1
+        },
+        "smokeHideMobs": {
+          "const": 1
+        },
+        "smokeHideOutlines": {
+          "const": 1
         }
       },
       "additionalProperties": false,
@@ -1201,7 +1210,10 @@
         "wardenCooldown",
         "bossStunScale",
         "passiveSense",
-        "pvpHideName"
+        "pvpHideName",
+        "smokeHidePlayers",
+        "smokeHideMobs",
+        "smokeHideOutlines"
       ]
     },
     "defaults": {
@@ -3097,7 +3109,10 @@
                   "wardenCooldown",
                   "bossStunScale",
                   "passiveSense",
-                  "pvpHideName"
+                  "pvpHideName",
+                  "smokeHidePlayers",
+                  "smokeHideMobs",
+                  "smokeHideOutlines"
                 ],
                 "maxLength": 64,
                 "x-maxUtf8Bytes": 64

@@ -8,14 +8,19 @@
 int main() {
     using namespace bt;
     using namespace bt::rule;
-    static_assert(count == 138 && bounce == 75 && ceilingLight == 88 && smokeVoxelSize == 89);
+    static_assert(count == 141 && bounce == 75 && ceilingLight == 88 && smokeVoxelSize == 89);
     static_assert(!introducedInV4(ceilingLight) && introducedInV4(smokeVoxelSize));
+    static_assert(!introducedInV4(smokeHidePlayers) && !introducedInV4(smokeHideMobs) &&
+                  !introducedInV4(smokeHideOutlines));
     static_assert(sizeof(Rules) == count * sizeof(float));
     static_assert(64ull * 2ull * sizeof(Rules) < 256ull * 1024ull);
     assert(Rules{}[back] == 12.f);
     assert(!Rules{}.error());
     assert(std::abs(Rules{}[smokeVoxelSize] - .5f) < .001f);
-    assert(Rules{}[smokeRadius] == 6.f && Rules{}[smokeHeight] == 5.f && Rules{}[smokeVoxels] == 4096.f && Rules{}[smokeActive] == 8.f);
+    assert(Rules{}[smokeRadius] == 6.f && Rules{}[smokeHeight] == 5.f && Rules{}[smokeVoxels] == 4096.f && Rules{}[smokeActive] == 32.f);
+    assert(Rules{}[smokeHidePlayers] == 1.f && Rules{}[smokeHideMobs] == 1.f && Rules{}[smokeHideOutlines] == 1.f);
+    assert(std::string_view(rule::fields[size_t(smokeActive)].title) == "每作用域活跃烟团上限");
+    assert(rule::fields[size_t(smokeHidePlayers)].page == General && rule::fields[size_t(smokeHidePlayers)].toggle());
     Rules explicitHeight;
     explicitHeight[smokeHeight] = 3.5f;
     assert(explicitHeight[smokeHeight] == 3.5f && !explicitHeight.error());

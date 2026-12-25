@@ -32,20 +32,20 @@ int main() {
     using namespace bt::rule;
     static_assert(!std::is_trivially_copyable_v<Settings::Data>);
     static_assert(sizeof(Settings::Data) < 1024);
-    static_assert(bt::rule::count == 138);
-    static_assert(sizeof(Rules) == 552);
+    static_assert(bt::rule::count == 141);
+    static_assert(sizeof(Rules) == 564);
     static_assert(std::is_trivially_copyable_v<Change::Data>);
     static_assert(alignof(Change::Data) == 4);
     static_assert(offsetof(Change::Data, session) == 0);
     static_assert(offsetof(Change::Data, revision) == 4);
     static_assert(offsetof(Change::Data, op) == 8);
     static_assert(offsetof(Change::Data, rules) == 12);
-    static_assert(offsetof(Change::Data, itemId) == 564);
+    static_assert(offsetof(Change::Data, itemId) == 576);
     static_assert(sizeof(decltype(Change::Data::itemId)) == 128);
-    static_assert(sizeof(Change::Data) == 692);
+    static_assert(sizeof(Change::Data) == 704);
     static_assert(pack::MaxItems == 64);
 
-    // Change packets copy Data as a fixed 692-byte ABI block. Round-trip that
+    // Change packets copy Data as a fixed 704-byte ABI block. Round-trip that
     // block through raw wire bytes and verify every carried field survives.
     Change change;
     change.data.session = 0x12345678u;
@@ -53,6 +53,7 @@ int main() {
     change.data.op = EditOp::Import;
     change.data.rules[smokeRadius] = 7.5f;
     change.data.rules[pvpHideName] = 1;
+    change.data.rules[smokeHideOutlines] = 0;
     std::snprintf(change.data.itemId, sizeof(change.data.itemId), "%s", "test:blue_smoke");
     std::array<unsigned char, sizeof(Change::Data)> wireBytes{};
     std::memcpy(wireBytes.data(), &change.data, wireBytes.size());

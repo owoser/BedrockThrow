@@ -11,7 +11,7 @@
 #endif
 
 namespace bt::hello_protocol {
-inline constexpr unsigned char Generation = 2;
+inline constexpr unsigned char Generation = 3;
 inline constexpr unsigned char Greeting = 0, Ack = 1, Confirm = 2;
 inline constexpr std::size_t WireSize = 12;
 inline bool valid(std::array<unsigned char, WireSize> const& bytes, unsigned char op) noexcept {

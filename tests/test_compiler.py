@@ -760,7 +760,7 @@ class CompileTests(unittest.TestCase):
         self.assertTrue(any(d.code == "E_NORMALIZE" and "flashFullRadius" in d.message
                             for d in result.diagnostics))
 
-    def test_64_items_with_138_fields_fit_catalog_budget(self) -> None:
+    def test_64_items_with_141_fields_fit_catalog_budget(self) -> None:
         extra = self.packs / "test" / "data" / "test" / "throwables"
         for index in range(61):
             write_json(extra / f"budget_{index:02d}.json", {
@@ -772,10 +772,10 @@ class CompileTests(unittest.TestCase):
                                  generate_fn=stub_generate)
         self.assertTrue(result.success, [d.format() for d in result.diagnostics])
         self.assertEqual(len(result.items), 64)
-        self.assertTrue(all(len(item["rules"]) == 138 for item in result.items))
+        self.assertTrue(all(len(item["rules"]) == 141 for item in result.items))
         catalog_size = _validate_registry_limits(result.registry, _json_bytes(result.registry))
         self.assertLess(catalog_size, 256 * 1024)
-        self.assertGreaterEqual(catalog_size, 64 * 2 * 138 * 4)
+        self.assertGreaterEqual(catalog_size, 64 * 2 * 141 * 4)
 
     def test_65th_item_is_rejected_during_compile(self) -> None:
         extra = self.packs / "test" / "data" / "test" / "throwables"

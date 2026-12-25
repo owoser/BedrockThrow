@@ -18,11 +18,12 @@ int main() {
     assert(third != 0 && third != first && third != second);
     assert(bt::allocateSessionId(7, 11, [](std::uint32_t) { return false; }) == first);
 
-    std::array<unsigned char, bt::hello_protocol::WireSize> greeting{'B', 'T', 2, 0};
+    static_assert(bt::hello_protocol::Generation == 3);
+    std::array<unsigned char, bt::hello_protocol::WireSize> greeting{'B', 'T', 3, 0};
     assert(bt::hello_protocol::valid(greeting, bt::hello_protocol::Greeting));
     assert(!bt::hello_protocol::valid(greeting, bt::hello_protocol::Ack));
     auto oldGeneration = greeting;
-    oldGeneration[2] = 1;
+    oldGeneration[2] = 2;
     assert(!bt::hello_protocol::valid(oldGeneration, bt::hello_protocol::Greeting));
     std::puts("PASS: bound session allocation and Hello generation validation");
     return 0;

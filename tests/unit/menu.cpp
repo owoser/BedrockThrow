@@ -49,6 +49,9 @@ int main() {
     assert(keyFromName("pvpHideName", key) && key == rule::pvpHideName);
     assert(keyFromName("smokeVoxels", key) && key == rule::smokeVoxels);
     assert(keyFromName("dispelRadius", key) && key == rule::dispelRadius);
+    assert(keyFromName("smokeHidePlayers", key) && key == rule::smokeHidePlayers);
+    assert(keyFromName("smokeHideMobs", key) && key == rule::smokeHideMobs);
+    assert(keyFromName("smokeHideOutlines", key) && key == rule::smokeHideOutlines);
     assert(keyFromName("tab title", key) == false);
     assert(!keyFromName("not_a_field", key));
 
@@ -125,7 +128,12 @@ int main() {
     assert(lastM18 >= 0 && firstPerception > lastM18 && lastPerception > firstPerception && firstPhysics > lastPerception);
     assert(rule::fields[size_t(rule::smokeVoxelSize)].initial == .5f);
     assert(rule::fields[size_t(rule::smokeVoxels)].initial == 4096.f);
-    assert(rule::fields[size_t(rule::smokeActive)].initial == 8.f);
+    assert(rule::fields[size_t(rule::smokeActive)].initial == 32.f);
+    assert(std::string_view(rule::fields[size_t(rule::smokeActive)].title) == "每作用域活跃烟团上限");
+    for (auto key : {rule::smokeHidePlayers, rule::smokeHideMobs, rule::smokeHideOutlines}) {
+        auto const& spec = rule::fields[size_t(key)];
+        assert(spec.page == rule::General && spec.initial == 1.f && spec.toggle() && spec.title[0]);
+    }
     assert(rule::fields[size_t(rule::smokeHeight)].initial == 5.f);
     assert(defaultValue(smoke, smokeFields[0]) == 6);
 

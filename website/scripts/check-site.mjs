@@ -235,7 +235,7 @@ for (const file of markdown) {
 
 const data = JSON.parse(readFileSync(join(siteRoot, 'data/properties.json'), 'utf8'))
 if (data.version !== '0.4.0') errors.push(`property data version drifted: ${data.version}`)
-if (!Array.isArray(data.fields) || data.fields.length !== 138) errors.push(`expected 138 property rows, found ${data.fields?.length}`)
+if (!Array.isArray(data.fields) || data.fields.length !== 141) errors.push(`expected 141 property rows, found ${data.fields?.length}`)
 const mode = data.fields.find(f => f.key === 'smokeFollow')
 if (!mode?.choice || mode.toggle || mode.options.join('/') !== '固定爆点/跟随弹体') errors.push('smoke mode must be a choice')
 if (data.fields.filter(f => f.module === 'Physics').length !== 6) errors.push('physics controls incomplete')
