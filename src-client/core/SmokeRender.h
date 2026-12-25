@@ -26,12 +26,10 @@ struct Sample {
     // consume the quality-dependent detail budget and never depend on the
     // client's view distance / quality tier.
     bool core = false;
-    // True when the camera is inside this sample's source cloud.
-    bool eyeInside = false;
 };
 
-// All quality tiers share one visibility distance. Quality only changes the
-// extra detail layer, never which clouds can be seen.
+// All quality tiers share one detail range. The core layer is not distance
+// capped, so quality only changes the extra detail density inside this range.
 inline constexpr float SharedViewDistance = 56.f;
 // Guaranteed core sprites stay outside this radius so an eye inside a cloud
 // cannot turn into an opaque full-screen gray veil.
