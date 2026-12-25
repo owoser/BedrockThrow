@@ -500,10 +500,22 @@ body {
   color: rgba(247, 241, 226, 0.79);
 }
 
-.bt-card-wide code {
-  background: rgba(255, 255, 255, 0.1);
-  color: #f7e7c4;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+.vp-doc .bt-card-wide code,
+.vp-doc .bt-card-wide :not(pre) > code {
+  color: #ffe2a6;
+  background-color: #172011;
+  border: 1px solid rgba(236, 193, 122, 0.28);
+  font-weight: 650;
+}
+
+.vp-doc .bt-card-wide a > code,
+.dark .vp-doc .bt-card-wide a > code {
+  color: #ffe2a6;
+}
+
+.vp-doc .bt-card-wide a:hover > code,
+.dark .vp-doc .bt-card-wide a:hover > code {
+  color: #fff0c8;
 }
 
 .bt-inline-link {
