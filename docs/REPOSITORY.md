@@ -55,3 +55,9 @@
 | `SHA256SUMS` | 本次所有归档的校验和 |
 
 0.4.0 的 TaCZ 适配随 `BedrockThrow` 本体交付，不新增独立模组、DLL、清单或分发包，也不把 TaCZ 代码、枪包、贴图或音效打入本仓发行包。未安装 TaCZ 或版本不匹配时继续启用内置能力并记录降级原因。首轮只按已核验的 `1.2.0-beta.3` 接口设计，不对尚未确认的 Beta 4 接口作兼容承诺。完整设计见[0.4.0 设计规范草案](<基岩投掷 (BedrockThrow) — 烟雾、闪光、生物感知遮蔽与防腐层技术规范.md>)。源归档需检查可直接取得的资源内容，避免仅包含外部存储指针。发行说明列出双端精确版本、资源安装位置、兼容组合、变更和已知限制。仓库创建、首次公开推送和正式发行是不同操作。当前仅公开开发原型，未正式发行。
+
+精简开发者包由仓库脚本复现。脚本从 `version.lua` 读取完整版本，检查输入客户端 mcmod 的 `manifest.json` 为 `name=BedrockThrow`、`platform=client` 且版本一致，并要求清单及 `btpack.exe`、`btpack-LICENSE.txt` 各唯一，再取包内同版文件。归档仅含 `btpack.exe`、`快速开始.txt`、`schemas/` 4 个文件、`examples/packs/` 12 个 JSON/必要贴图及 `LICENSES/` 4 个许可/声明，不包含网站、截图、整仓文档、源码、SDK 或默认资源包；输出已存在时拒绝覆盖。
+
+```powershell
+python -B scripts\package-developer.py --client build\bt04-lab\r6\runs\smoke6\artifacts\client\BedrockThrow-client-v0.4.0.mcmod --output build\developer-repro\BedrockThrow-developer-v0.4.0.zip
+```
