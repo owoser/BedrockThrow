@@ -3,15 +3,19 @@
 #include "Effects.h"
 #include "Foley.h"
 #include "Panel.h"
+#include "Scope.h"
+#include "Smoke.h"
 #include "pack/Registry.h"
 #include "protocol/BottlePose.h"
 #include "state/Action.h"
 #include "state/Bottle.h"
 #include "state/FlightPhysics.h"
 #include "state/Presentation.h"
+#include "state/Smoke.h"
 #include "ll/api/mod/NativeMod.h"
 #include "ll/api/service/Bedrock.h"
 #include "mc/network/packet/SetTitlePacket.h"
+#include "mc/network/packet/SpawnParticleEffectPacket.h"
 #include "mc/server/ServerPlayer.h"
 #include "mc/world/actor/ActorDefinitionIdentifier.h"
 #include "mc/world/item/ItemStack.h"
@@ -36,6 +40,29 @@ namespace {
 using audio::Cue;
 using Json = nlohmann::json;
 auto& log() { return ll::mod::NativeMod::current()->getLogger(); }
+std::uint64_t scopeOf(Player& player) { return bt::scope::of(player.getOrCreateUniqueID().rawID); }
+void scopedParticle(Level& level, int dimension, Vec3 const& pos, std::string const& id, std::uint64_t scopeId) {
+    if (id.empty()) return;
+    level.forEachPlayer([&](Player& viewer) {
+        if (int(viewer.getDimensionId()) != dimension || scopeOf(viewer) != scopeId) return true;
+        SpawnParticleEffectPacket packet(pos, id, static_cast<uchar>(dimension), std::nullopt);
+        packet.sendTo(viewer);
+        return true;
+    });
+}
+void scopedSound(Level& level, int dimension, Vec3 const& pos, Cue cue, float gain, float pitch,
+                 std::string_view sound, std::uint64_t scopeId) {
+    float const radius = cue == Cue::Blast || cue == Cue::Distant ? 64.f : cue == Cue::Bang ? 32.f : 16.f;
+    level.forEachPlayer([&](Player& viewer) {
+        if (int(viewer.getDimensionId()) != dimension || scopeOf(viewer) != scopeId) return true;
+        auto d = pos - viewer.getEyePos();
+        float const distance2 = d.x * d.x + d.y * d.y + d.z * d.z;
+        if (distance2 >= radius * radius) return true;
+        bool const distant = cue == Cue::Blast && distance2 >= 12.f * 12.f;
+        foley::send(viewer, pos, distant ? Cue::Distant : cue, gain, pitch, sound);
+        return true;
+    });
+}
 void hud(Player& p, std::string const& line) {
     SetTitlePacket(SetTitlePacketPayload::TitleType::Actionbar, line, std::nullopt).sendTo(p);
 }
@@ -84,11 +111,16 @@ bool smokeEffectEnabled(effects::Payload const& item) {
     if (it == effects.end() || it->is_null() || (it->is_boolean() && !it->get<bool>())) return false;
     return true;
 }
+std::uint32_t smokeCapacity(Rules const& rules) {
+    return static_cast<std::uint32_t>(
+        std::clamp<int>(int(std::lround(rules[rule::smokeActive])), 1, int(bt::smoke::MaxActiveVolumes)));
+}
 
 struct LeverSound {
     int dimension;
     Vec3 pos;
     Tick when;
+    std::uint64_t scopeId = 0;
 };
 std::vector<LeverSound> looseLevers;
 struct ReturnSound {
@@ -98,6 +130,8 @@ struct ReturnSound {
     Tick when;
     Cue sound;
     std::string event;
+    std::uint64_t scopeId = 0;
+    Vec3 pos{};
 };
 std::vector<ReturnSound> returning;
 
@@ -108,7 +142,7 @@ struct Held {
     int slot = 0, dimension = 0;
     Vec3 eye, direction;
     std::unique_ptr<ItemStack> original;
-    bool lastItem = false, visible = false;
+    bool lastItem = false, visible = false, smokeReserved = false;
     unsigned cue = 0;
     Tick nextSound = 0, nextPose = 0;
     bool lever = false;
@@ -120,14 +154,16 @@ struct Held {
         auto pos = p.getEyePos();
         auto& level = p.getLevel();
         auto& def = item.def;
+        std::uint64_t const soundScope = scopeOf(p);
         auto emit = [&](Cue sound, float volume) {
-            foley::emit(level, dimension, pos, sound, volume, 1.f, soundFor(def, sound));
+            scopedSound(level, dimension, pos, sound, volume, 1.f, soundFor(def, sound), soundScope);
         };
         bool cancel = phase == BottlePose::Cancel;
         bool spawn = phase == BottlePose::Throw;
         auto later = [&](Cue sound, unsigned ticks) {
             if (returning.size() < 512)
-                returning.push_back({item.owner, dimension, slot, def.id, now + ticks, sound, soundFor(def, sound)});
+                returning.push_back({item.owner, dimension, slot, def.id, now + ticks, sound, soundFor(def, sound),
+                                     soundScope, pos});
         };
         if (def.kind == Bottle) {
             float pose = bottlePose(age, held);
@@ -159,7 +195,8 @@ struct Held {
             if (cue && cancel && !action.deadline && !action.released) later(Cue::Insert, 5);
             if ((action.deadline || spawn) && !lever) {
                 emit(Cue::Lever, .71f);
-                if (looseLevers.size() < 128) looseLevers.push_back({dimension, pos - Vec3{0, 1.5f, 0}, now + 11});
+                if (looseLevers.size() < 128)
+                    looseLevers.push_back({dimension, pos - Vec3{0, 1.5f, 0}, now + 11, soundScope});
                 lever = true;
                 nextPose = 0;
             }
@@ -167,13 +204,15 @@ struct Held {
         if (spawn) {
             auto power = Action::progress(held);
             auto sound = power > .55f ? Cue::Swing : Cue::Toss;
-            foley::emit(level, dimension, pos, sound, .55f + .35f * power, 1.1f - .16f * power,
-                        soundFor(def, sound));
+            scopedSound(level, dimension, pos, sound, .55f + .35f * power, 1.1f - .16f * power,
+                        soundFor(def, sound), soundScope);
         }
         if (now < nextPose && !cancel && !spawn) return;
         nextPose = now + 16;
         level.forEachPlayer([&](Player& viewer) {
-            if ((&viewer == &p && def.kind != Bottle) || viewer.getDimensionId() != p.getDimensionId()) return true;
+            if ((&viewer == &p && def.kind != Bottle) || viewer.getDimensionId() != p.getDimensionId() ||
+                scopeOf(viewer) != soundScope)
+                return true;
             auto d = viewer.getEyePos() - pos;
             if (d.x * d.x + d.y * d.y + d.z * d.z > 64 * 64) return true;
             if (auto session = panel::sessionOf(viewer)) {
@@ -192,7 +231,9 @@ struct Held {
     }
 
     bool valid(Player& p) const {
-        if (!p.isAlive() || p.getPlayerGameType() == GameType::Spectator || int(p.getDimensionId()) != dimension)
+        auto const actorId = p.getOrCreateUniqueID().rawID;
+        if (!p.isAlive() || p.getPlayerGameType() == GameType::Spectator || bt::scope::spectator(actorId) ||
+            int(p.getDimensionId()) != dimension || scopeOf(p) != item.scopeId)
             return false;
         auto const& stack = p.getSelectedItem();
         if (lastItem && stack.isNull() && slot == p.getSelectedItemSlot()) return true;
@@ -223,7 +264,7 @@ struct Flight {
     Vec3 pos, velocity;
     Tick end = 0, followUntil = 0, retainUntil = 0;
     bool resting = false, grounded = false;
-    bool triggered = false, following = false, retained = false, done = false;
+    bool triggered = false, following = false, retained = false, done = false, smokeReserved = false;
     std::optional<ActorUniqueID> model;
     float angle = 0;
     bool attempted = false;
@@ -236,7 +277,9 @@ struct Flight {
         float n = v.x * v.x + v.y * v.y + v.z * v.z;
         if (n < .24f || heard.size() >= 64) return;
         level.forEachPlayer([&](Player& viewer) {
-            if (int(viewer.getDimensionId()) != dimension || viewer.getOrCreateUniqueID() == item.owner) return true;
+            if (int(viewer.getDimensionId()) != dimension || viewer.getOrCreateUniqueID() == item.owner ||
+                scopeOf(viewer) != item.scopeId)
+                return true;
             auto eye = viewer.getEyePos(), d = eye - from;
             auto t = std::clamp((v.x * d.x + v.y * d.y + v.z * d.z) / n, 0.f, 1.f);
             auto at = from + v * t, delta = at - eye;
@@ -295,8 +338,14 @@ void drop(User& user) {
     if (!user.held) return;
     auto& h = *user.held;
     if (h.action.deadline) {
-        flights.push_back(makeFlight(h.item, h.dimension, h.eye, Vec3{0.f, 0.f, 0.f}, h.action.deadline));
-        log().info("Throw forced drop id={}", h.item.def.id);
+        Flight flight = makeFlight(h.item, h.dimension, h.eye, Vec3{0.f, 0.f, 0.f}, h.action.deadline);
+        flight.smokeReserved = h.smokeReserved;
+        h.smokeReserved = false;
+        flights.push_back(std::move(flight));
+        log().info("Throw forced drop id={} scope={}", h.item.def.id, h.item.scopeId);
+    } else if (h.smokeReserved) {
+        bt::smoke::release(h.item.scopeId, h.dimension);
+        h.smokeReserved = false;
     }
     user.held.reset();
 }
@@ -312,17 +361,57 @@ void handle(User& user, Player& p, TimedInput const& cmd, Tick tick) {
         auto const* def = catalog && !stack.isNull() ? pack::find(*catalog, stack.getTypeName()) : nullptr;
         auto const& global = panel::current();
         bool testing = p.isCreative() && panel::editor(p);
-        if (!global[rule::enabled] || user.held || tick < user.next || !p.isAlive() || !def ||
-            p.getPlayerGameType() == GameType::Spectator || input.slot != p.getSelectedItemSlot()) return;
-        auto active = std::count_if(users.begin(), users.end(),
-                                    [](auto const& entry) { return entry.second.held.has_value(); });
-        auto limit = static_cast<size_t>(std::max(1.f, global[rule::limit]));
-        if (flights.size() + active + effects::size() >= limit) return;
+        auto const actorId = p.getOrCreateUniqueID().rawID;
+        if (!p.isAlive() || p.getPlayerGameType() == GameType::Spectator || bt::scope::spectator(actorId)) {
+            hud(p, "§c观战状态不可投掷");
+            return;
+        }
+        if (!global[rule::enabled] || user.held || tick < user.next || !def ||
+            input.slot != p.getSelectedItemSlot())
+            return;
+        // rule::limit is per scope; the global hard ceiling is server-owned and
+        // independent so several rooms cannot exhaust the whole level.
+        constexpr std::size_t ServerGlobalSafetyLimit = 192;
+        std::uint64_t const scope = scopeOf(p);
+        std::size_t globalCount = flights.size() + effects::size();
+        std::size_t scoped = bt::smoke::scopeSize(scope, false) + effects::scopeSize(scope);
+        for (auto const& flight : flights) {
+            if (flight.done) continue;
+            if (flight.item.scopeId == scope) ++scoped;
+        }
+        std::size_t heldCount = 0;
+        std::size_t heldScoped = 0;
+        for (auto const& [otherSession, otherUser] : users) {
+            (void)otherSession;
+            if (!otherUser.held) continue;
+            ++heldCount;
+            if (otherUser.held->item.scopeId == scope) ++heldScoped;
+        }
+        globalCount += heldCount;
+        scoped += heldScoped;
+        auto const limit = static_cast<std::size_t>(std::clamp<int>(
+            int(std::lround(global[rule::limit])), 1, 192));
+        if (globalCount >= ServerGlobalSafetyLimit) {
+            hud(p, "§c服务器全局安全上限：投掷物数量已满");
+            return;
+        }
+        if (scoped >= limit) {
+            hud(p, "§c当前房间投掷物数量已达上限");
+            return;
+        }
         std::erase_if(returning, [&](auto const& s) { return s.owner == p.getOrCreateUniqueID(); });
         Held held;
         held.action.start = tick;
         held.action.pressMs = cmd.received;
         held.item = effects::Payload{*def, effectiveRules(global, *def), p.getOrCreateUniqueID(), testing, false};
+        held.item.scopeId = scopeOf(p);
+        if (smokeEffectEnabled(held.item)) {
+            if (!bt::smoke::reserve(held.item.scopeId, int(p.getDimensionId()), smokeCapacity(held.item.rules))) {
+                hud(p, "§c当前房间烟雾数量已达上限");
+                return;
+            }
+            held.smokeReserved = true;
+        }
         user.hudMode = input.held;
         held.id = input.action;
         held.slot = input.slot;
@@ -453,15 +542,16 @@ bool advance(Flight& f, Dimension& dimension, int& impactFace, bool& collided, L
         if (!f.resting) log().debug("Throw bounce id={}", f.item.def.id);
         if (now >= f.contactAt && normal > .088f) {
             auto soundMaterial = audio::surface(blockName);
-            foley::emit(level, f.dimension, f.pos, soundMaterial, std::clamp(normal * 1.4f, .17f, .88f), pitch,
-                        soundFor(f.item.def, soundMaterial));
+            scopedSound(level, f.dimension, f.pos, soundMaterial, std::clamp(normal * 1.4f, .17f, .88f), pitch,
+                        soundFor(f.item.def, soundMaterial), f.item.scopeId);
             if (f.bounced && normal > .18f)
-                foley::emit(level, f.dimension, f.pos, Cue::Bounce, .24f, pitch,
-                            soundFor(f.item.def, Cue::Bounce));
+                scopedSound(level, f.dimension, f.pos, Cue::Bounce, .24f, pitch,
+                            soundFor(f.item.def, Cue::Bounce), f.item.scopeId);
             f.bounced = true;
             f.contactAt = now + 3;
         } else if (impactFace == 1 && normal <= .09f && now >= f.rollAt && physics::horizontal(velocity) > .07f) {
-            foley::emit(level, f.dimension, f.pos, Cue::Roll, .45f, pitch, soundFor(f.item.def, Cue::Roll));
+            scopedSound(level, f.dimension, f.pos, Cue::Roll, .45f, pitch, soundFor(f.item.def, Cue::Roll),
+                        f.item.scopeId);
             f.rollAt = now + 10;
         }
         auto response = physics::collide(velocity, impactFace, f.physics, material, f.bounceState, f.wet);
@@ -499,7 +589,10 @@ void game::input(Player& p, uint32_t session, Tick now, std::vector<TimedInput> 
         if (!action.deadline) h.consume(p);
         auto speed = action.speed() * physicsFor(h.item.def, h.item.rules).speed;
         auto end = action.deadline ? action.deadline : now + h.item.rules.fuseFor(h.item.def.kind);
-        flights.push_back(makeFlight(h.item, h.dimension, h.eye, h.direction * speed + p.getVelocity() * .35f, end));
+        Flight flight = makeFlight(h.item, h.dimension, h.eye, h.direction * speed + p.getVelocity() * .35f, end);
+        flight.smokeReserved = h.smokeReserved;
+        h.smokeReserved = false;
+        flights.push_back(std::move(flight));
         log().info("Throw released id={} held_ms={} flight_ticks={}", h.item.def.id, action.lockedMs,
                    flights.back().end - now);
         if (h.visible && user.hudMode != transparentHud) hud(p, "");
@@ -535,6 +628,19 @@ void game::clear() {
     if (auto level = ll::service::getLevel()) {
         for (auto& f : flights) f.removeModel(*level);
     }
+    for (auto& [session, user] : users) {
+        (void)session;
+        if (user.held && user.held->smokeReserved) {
+            bt::smoke::release(user.held->item.scopeId, user.held->dimension);
+            user.held->smokeReserved = false;
+        }
+    }
+    for (auto& f : flights) {
+        if (f.smokeReserved) {
+            bt::smoke::release(f.item.scopeId, f.dimension);
+            f.smokeReserved = false;
+        }
+    }
     users.clear();
     flights.clear();
     looseLevers.clear();
@@ -545,19 +651,29 @@ void game::step(Level& level, Tick now) {
     std::erase_if(returning, [&](ReturnSound const& sound) {
         auto* p = level.getPlayer(sound.owner);
         if (!p || !p->isAlive() || int(p->getDimensionId()) != sound.dimension ||
-            p->getSelectedItemSlot() != sound.slot || p->getSelectedItem().getTypeName() != sound.itemId)
+            scopeOf(*p) != sound.scopeId || p->getSelectedItemSlot() != sound.slot ||
+            p->getSelectedItem().getTypeName() != sound.itemId)
             return true;
         if (now < sound.when) return false;
-        foley::emit(level, sound.dimension, p->getEyePos(), sound.sound, .52f, 1.f, sound.event);
+        scopedSound(level, sound.dimension, sound.pos, sound.sound, .52f, 1.f, sound.event, sound.scopeId);
         return true;
     });
     std::erase_if(looseLevers, [&](auto const& lever) {
         if (now < lever.when) return false;
-        foley::emit(level, lever.dimension, lever.pos, Cue::Tink, .32f);
+        scopedSound(level, lever.dimension, lever.pos, Cue::Tink, .32f, 1.f, {}, lever.scopeId);
         return true;
     });
     for (auto& f : flights) {
         if (f.done) continue;
+        if (f.item.scopeId && !bt::scope::alive(f.item.scopeId)) {
+            if (f.smokeReserved) {
+                bt::smoke::release(f.item.scopeId, f.dimension);
+                f.smokeReserved = false;
+            }
+            f.removeModel(level);
+            f.done = true;
+            continue;
+        }
         auto dim = level.getDimension(DimensionType(f.dimension)).lock();
         if (!dim) {
             f.removeModel(level);
@@ -617,11 +733,12 @@ void game::step(Level& level, Tick now) {
         if (!expired) advance(f, *dim, face, collided, level, now);
         if (!expired) f.pass(level, before);
         if (f.enteredWater) {
-            level.spawnParticleEffect("minecraft:water_splash_particle", f.pos, &*dim);
+            scopedParticle(level, f.dimension, f.pos, "minecraft:water_splash_particle", f.item.scopeId);
             Vec3 bubble = f.pos;
             bubble.y += .06f;
-            level.spawnParticleEffect("minecraft:bubble_particle", bubble, &*dim);
-            foley::emit(level, f.dimension, f.pos, Cue::Splash, .77f, 1.f, soundFor(f.item.def, Cue::Splash));
+            scopedParticle(level, f.dimension, bubble, "minecraft:bubble_particle", f.item.scopeId);
+            scopedSound(level, f.dimension, f.pos, Cue::Splash, .77f, 1.f, soundFor(f.item.def, Cue::Splash),
+                        f.item.scopeId);
         }
 
         bool quenched = !f.triggered && effects::quenched(f.item, region, f.pos);
@@ -641,18 +758,24 @@ void game::step(Level& level, Tick now) {
             f.triggered = true;
             f.end = 0;
             if (quenched) {
-                level.spawnParticleEffect(effects::quenchParticle(f.item), f.pos, &*dim);
+                scopedParticle(level, f.dimension, f.pos, effects::quenchParticle(f.item), f.item.scopeId);
+                if (f.smokeReserved) {
+                    bt::smoke::release(f.item.scopeId, f.dimension);
+                    f.smokeReserved = false;
+                }
                 f.removeModel(level);
                 f.done = true;
             } else {
                 f.render(level, region);
+                bool const createsSmoke = smokeEffectEnabled(f.item);
                 effects::trigger(level, *dim, f.item, f.pos, f.model.value_or(ActorUniqueID{}), now, face);
+                if (createsSmoke && f.smokeReserved) f.smokeReserved = false;
                 bool follow = f.item.def.kind == Smoke && f.item.rules[rule::smokeFollow] > .5f &&
                               smokeEffectEnabled(f.item) && f.live(level);
                 if (follow) {
                     f.following = true;
                     f.followUntil = now + std::max(1u, f.item.rules.ticks(rule::smokeLife));
-                    effects::moveSmoke(*f.model, f.pos);
+                    effects::moveSmoke(*f.model, f.pos, f.item.scopeId);
                 } else {
                     f.removeModel(level);
                     f.done = true;
@@ -663,13 +786,19 @@ void game::step(Level& level, Tick now) {
         if (f.done) continue;
         f.render(level, region);
         if (f.triggered && f.following) {
-            effects::moveSmoke(*f.model, f.pos);
+            effects::moveSmoke(*f.model, f.pos, f.item.scopeId);
         } else if (!f.triggered) {
             effects::flight(level, *dim, f.item, f.pos, f.resting, now);
             if (f.item.debug && f.item.rules[rule::trail]) effects::marker(level, f.item, f.dimension, f.pos);
         }
     }
     effects::tick(level, now);
+    for (auto& f : flights) {
+        if (f.done && f.smokeReserved) {
+            bt::smoke::release(f.item.scopeId, f.dimension);
+            f.smokeReserved = false;
+        }
+    }
     std::erase_if(flights, [](Flight const& f) { return f.done; });
 }
 } // namespace bt

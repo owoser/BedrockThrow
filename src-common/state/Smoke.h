@@ -74,6 +74,32 @@ struct Aabb {
 enum class Mode : std::uint8_t { Fixed = 0, Follow = 1 };
 enum CellFlags : std::uint8_t { Detached = 1, Deleted = 128 };
 
+struct StreamState {
+    std::uint32_t session = 0;
+    std::int32_t dimension = 0;
+    std::uint64_t scopeId = 0;
+    std::uint32_t epoch = 0;
+    bool initialized = false;
+
+    std::uint32_t observe(std::uint32_t newSession, std::int32_t newDimension, std::uint64_t newScope) noexcept {
+        if (!newSession) return 0;
+        if (!initialized || session != newSession) {
+            session = newSession;
+            dimension = newDimension;
+            scopeId = newScope;
+            epoch = 1;
+            initialized = true;
+        } else if (dimension != newDimension || scopeId != newScope) {
+            dimension = newDimension;
+            scopeId = newScope;
+            if (++epoch == 0) epoch = 1;
+        } else if (!epoch) {
+            epoch = 1;
+        }
+        return epoch;
+    }
+};
+
 struct Config {
     float cellSize = .5f;
     float radius = 6.f;
@@ -1326,17 +1352,24 @@ public:
     }
     template <class Blocked>
     std::uint32_t create(std::int32_t dimension, Vec3f source, Mode mode, Config const& cfg, Blocked&& blocked,
-                         std::uint64_t sourceEntity = 0) {
+                         std::uint64_t sourceEntity = 0, std::uint32_t explicitId = 0) {
         if (!cfg.valid() || !inWorld(source)) return 0;
         std::uint32_t active = 0;
         for (auto const& v : volumes_)
             if (v.dimension == dimension && v.active()) ++active;
         if (active >= cfg.maxVolumes) return 0;
-        if (++nextId_ == 0) ++nextId_;
+        std::uint32_t id = explicitId;
+        if (id) {
+            if (find(id)) return 0;
+            nextId_ = std::max(nextId_, id);
+        } else {
+            if (++nextId_ == 0) ++nextId_;
+            id = nextId_;
+        }
         Volume v;
-        if (!spawn(v, nextId_, dimension, source, mode, cfg, blocked, sourceEntity)) return 0;
+        if (!spawn(v, id, dimension, source, mode, cfg, blocked, sourceEntity)) return 0;
         volumes_.push_back(std::move(v));
-        return nextId_;
+        return id;
     }
 
     template <class Blocked>

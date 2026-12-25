@@ -17,6 +17,7 @@ struct Payload {
     ActorUniqueID owner;
     bool debug = false;
     bool inHand = false;
+    std::uint64_t scopeId = 0;
 };
 bool installMessages();
 void uninstallMessages();
@@ -26,8 +27,9 @@ void flight(Level&, Dimension&, Payload const&, Vec3 const&, bool resting, Tick 
 bool quenched(Payload const&, BlockSource&, Vec3 const&);
 std::string quenchParticle(Payload const&);
 bool wet(BlockSource&, Vec3 const&);
-void moveSmoke(ActorUniqueID model, Vec3 const& pos);
+void moveSmoke(ActorUniqueID model, Vec3 const& pos, std::uint64_t scopeId = 0);
 void tick(Level&, Tick);
 size_t size();
+size_t scopeSize(std::uint64_t scopeId);
 void clear();
 } // namespace bt::effects

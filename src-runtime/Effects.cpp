@@ -7,6 +7,7 @@
 #include "Flash.h"
 #include "Perception.h"
 #include "Smoke.h"
+#include "Scope.h"
 #include "protocol/FireArea.h"
 #include "ll/api/memory/Hook.h"
 #include "ll/api/mod/NativeMod.h"
@@ -57,6 +58,34 @@ bool defaultFlash(Kind k) { return k == Flash; }
 bool defaultTinnitus(Kind k) { return k == Flash; }
 bool defaultFireArea(Kind k) { return k == Bottle; }
 bool defaultSound(Kind) { return true; }
+
+std::uint64_t scopeOf(Player& player) { return bt::scope::of(player.getOrCreateUniqueID().rawID); }
+
+void scopedParticle(Level& level, int dimension, Vec3 const& pos, std::string const& id, std::uint64_t scopeId) {
+    if (id.empty()) return;
+    level.forEachPlayer([&](Player& viewer) {
+        if (int(viewer.getDimensionId()) != dimension || scopeOf(viewer) != scopeId) return true;
+        SpawnParticleEffectPacket packet(pos, id, static_cast<uchar>(dimension), std::nullopt);
+        packet.sendTo(viewer);
+        return true;
+    });
+}
+
+void scopedSound(Level& level, int dimension, Vec3 const& pos, pack::Item const& def, Cue cue, float gain,
+                 float pitch, std::string_view sound, std::uint64_t scopeId) {
+    float const radius = cue == Cue::Blast || cue == Cue::Distant ? 64.f : cue == Cue::Bang ? 32.f : 16.f;
+    level.forEachPlayer([&](Player& viewer) {
+        if (int(viewer.getDimensionId()) != dimension || scopeOf(viewer) != scopeId) return true;
+        auto d = pos - viewer.getEyePos();
+        float const distance2 = d.x * d.x + d.y * d.y + d.z * d.z;
+        if (distance2 >= radius * radius) return true;
+        bool const distant = cue == Cue::Blast && distance2 >= 12.f * 12.f;
+        auto const actual = distant ? Cue::Distant : cue;
+        auto const selected = sound.empty() ? foley::event(def, actual) : std::string(sound);
+        foley::send(viewer, pos, actual, gain, pitch, selected);
+        return true;
+    });
+}
 
 struct Part {
     bool enabled = false;
@@ -398,14 +427,14 @@ void explosionEffect(Level& level, Dimension& dim, Vec3 pos, Payload const& item
         effect.mSoundEffect = Sound::Undefined;
         if (auto* actor = level.fetchEntity(model, false)) effect.explode(*actor, pos);
     }
+    int const dimId = int(dim.getDimensionId());
     if (cfg && cfg->is_object()) {
         if (auto p = cfg->find("particle"); p != cfg->end() && p->is_string())
-            level.spawnParticleEffect(p->get<std::string>(), pos, &dim);
+            scopedParticle(level, dimId, pos, p->get<std::string>(), item.scopeId);
         if (auto s = cfg->find("sound"); s != cfg->end() && s->is_string()) {
             auto cue = frag ? Cue::Blast : Cue::Glass;
-            foley::emit(level, int(dim.getDimensionId()), pos, item.def, cue,
-                        number(cfg, {"soundGain", "gain"}, 1.f), number(cfg, {"soundPitch", "pitch"}, 1.f),
-                        s->get<std::string>());
+            scopedSound(level, dimId, pos, item.def, cue, number(cfg, {"soundGain", "gain"}, 1.f),
+                        number(cfg, {"soundPitch", "pitch"}, 1.f), s->get<std::string>(), item.scopeId);
         }
     }
 }
@@ -441,26 +470,28 @@ void smokeEffect(Level& level, Dimension& dim, Vec3 pos, Payload const& item, Pa
     bt::smoke::trigger(level, dim, pos, item, static_cast<std::uint32_t>(std::lround(duration * 20.f)), model);
 }
 
-void burst(Level& level, Dimension& dim, Vec3 pos, std::string const& id, int count, float spread, float height) {
+void burst(Level& level, Dimension& dim, Vec3 pos, std::string const& id, int count, float spread, float height,
+           std::uint64_t scopeId = 0) {
     if (id.empty() || count <= 0) return;
     count = std::min(count, 32);
+    int const dimId = int(dim.getDimensionId());
     auto& region = dim.getBlockSourceFromMainChunkSource();
     for (int i = 0; i < count; ++i) {
         if (!spread) {
-            level.spawnParticleEffect(id, pos + Vec3{0, height, 0}, &dim);
+            scopedParticle(level, dimId, pos + Vec3{0, height, 0}, id, scopeId);
             break;
         }
         float angle = 2.399963f * i;
         float d = spread * std::sqrt((i + .5f) / count);
         auto at = pos + Vec3{std::cos(angle) * d, height, std::sin(angle) * d};
         if (!region.hasChunksAt(block(at), 1, false)) continue;
-        level.spawnParticleEffect(id, at, &dim);
+        scopedParticle(level, dimId, at, id, scopeId);
     }
 }
 
-void particleNode(Level& level, Dimension& dim, Vec3 pos, Json const& node) {
+void particleNode(Level& level, Dimension& dim, Vec3 pos, Json const& node, std::uint64_t scopeId) {
     if (node.is_string()) {
-        burst(level, dim, pos, node.get<std::string>(), 1, 0, 0);
+        burst(level, dim, pos, node.get<std::string>(), 1, 0, 0, scopeId);
         return;
     }
     if (!node.is_object()) return;
@@ -469,7 +500,7 @@ void particleNode(Level& level, Dimension& dim, Vec3 pos, Json const& node) {
     int count = std::clamp(int(std::lround(number(&node, {"count"}, 1.f))), 1, 32);
     float spread = std::max(0.f, number(&node, {"spread", "radius"}, 0.f));
     float height = number(&node, {"height", "y"}, 0.f);
-    burst(level, dim, pos, id, count, spread, height);
+    burst(level, dim, pos, id, count, spread, height, scopeId);
 }
 
 void particleEffect(Level& level, Dimension& dim, Vec3 pos, Payload const& item, Part const& part) {
@@ -479,15 +510,15 @@ void particleEffect(Level& level, Dimension& dim, Vec3 pos, Payload const& item,
             auto explosion = component(item, "explosion", true);
             if (!has(explosion.cfg, {"particle"})) bt::blast::emit(level, dim, pos);
         }
-        else if (item.def.kind == Flash) burst(level, dim, pos, "bedrock_throw:flash", 1, 0, 0);
+        else if (item.def.kind == Flash) burst(level, dim, pos, "bedrock_throw:flash", 1, 0, 0, item.scopeId);
         return;
     }
     if (cfg->is_string()) {
-        burst(level, dim, pos, cfg->get<std::string>(), 1, 0, 0);
+        burst(level, dim, pos, cfg->get<std::string>(), 1, 0, 0, item.scopeId);
         return;
     }
     if (cfg->is_array()) {
-        for (auto const& node : *cfg) particleNode(level, dim, pos, node);
+        for (auto const& node : *cfg) particleNode(level, dim, pos, node, item.scopeId);
         return;
     }
     if (!cfg->is_object()) return;
@@ -495,13 +526,13 @@ void particleEffect(Level& level, Dimension& dim, Vec3 pos, Payload const& item,
         auto it = cfg->find(key);
         if (it == cfg->end()) continue;
         if (it->is_array()) {
-            for (auto const& node : *it) particleNode(level, dim, pos, node);
+            for (auto const& node : *it) particleNode(level, dim, pos, node, item.scopeId);
         } else {
-            particleNode(level, dim, pos, *it);
+            particleNode(level, dim, pos, *it, item.scopeId);
         }
         return;
     }
-    if (text(cfg, {"mode"}) != "state") particleNode(level, dim, pos, *cfg);
+    if (text(cfg, {"mode"}) != "state") particleNode(level, dim, pos, *cfg, item.scopeId);
 }
 
 Cue primaryCue(Kind kind) {
@@ -514,7 +545,7 @@ Cue primaryCue(Kind kind) {
 void playSound(Level& level, Dimension& dim, Vec3 pos, Payload const& item, Part const& part) {
     int dimension = int(dim.getDimensionId());
     auto emit = [&](Cue cue, float gain, float pitch = 1, std::string const& event = {}) {
-        foley::emit(level, dimension, pos, item.def, cue, gain, pitch, event);
+        scopedSound(level, dimension, pos, item.def, cue, gain, pitch, event, item.scopeId);
     };
     auto defaults = [&] {
         if (item.def.kind == Frag) emit(Cue::Blast, 1.f);
@@ -717,7 +748,7 @@ void fireEffect(Level& level, Dimension& dim, Vec3 pos, Payload const& source, P
     item.rules[flowDown] = std::clamp(item.rules[flowDown], 0.f, 16.f);
     auto& region = dim.getBlockSourceFromMainChunkSource();
     if (item.rules[water] && wet(region, pos)) {
-        level.spawnParticleEffect(quenchParticle(source), pos, &dim);
+        scopedParticle(level, int(dim.getDimensionId()), pos, quenchParticle(source), source.scopeId);
         return;
     }
     if (areas.size() >= 512) return;
@@ -726,7 +757,7 @@ void fireEffect(Level& level, Dimension& dim, Vec3 pos, Payload const& source, P
     spread(area, region, face);
     if (!area.cells.empty()) areas.push_back(std::move(area));
     if (auto particle = text(cfg, {"particle"}); !particle.empty())
-        level.spawnParticleEffect(particle, pos, &dim);
+        scopedParticle(level, int(dim.getDimensionId()), pos, particle, item.scopeId);
 }
 
 void syncFire(Level& level, Area& a, Tick age, bool changed, bool done = false) {
@@ -900,7 +931,7 @@ void flight(Level& level, Dimension& dim, Payload const& item, Vec3 const& pos, 
     }
     if (ids.empty() || (onlyMoving && resting)) return;
     if (now % Tick(every)) return;
-    for (auto const& id : ids) burst(level, dim, pos, id, count, spread, height);
+    for (auto const& id : ids) burst(level, dim, pos, id, count, spread, height, item.scopeId);
 }
 
 void trigger(Level& level, Dimension& dim, Payload const& item, Vec3 const& pos, ActorUniqueID model, Tick now,
@@ -929,7 +960,7 @@ void trigger(Level& level, Dimension& dim, Payload const& item, Vec3 const& pos,
     if (auto part = component(item, "knockback", defaultKnockback(item.def.kind)); part.enabled)
         knockbackEffect(level, dim, pos, item, part);
     if (item.def.kind == Frag && r[rule::dispelRadius] > 0 && r[rule::dispelStrength] > 0)
-        bt::smoke::disperse(level, dim, pos, item);
+        bt::smoke::disperse(level, dim, pos, item, item.scopeId);
     if (auto part = component(item, "smoke", defaultSmoke(item.def.kind)); part.enabled)
         smokeEffect(level, dim, pos, item, part, now, model);
     if (hasFlash) bt::flash::trigger(level, dim, item, pos, model, now, face);
@@ -943,7 +974,7 @@ void trigger(Level& level, Dimension& dim, Payload const& item, Vec3 const& pos,
         playSound(level, dim, pos, item, part);
 }
 
-void moveSmoke(ActorUniqueID model, Vec3 const& pos) { bt::smoke::moveCarrier(model, pos); }
+void moveSmoke(ActorUniqueID model, Vec3 const& pos, std::uint64_t scopeId) { bt::smoke::moveCarrier(model, pos, scopeId); }
 
 void tick(Level& level, Tick now) {
     bt::smoke::tick(level, static_cast<std::uint64_t>(now));
@@ -953,8 +984,8 @@ void tick(Level& level, Tick now) {
     for (auto& area : areas) {
         if (now >= area.end) {
             if (area.fire) {
-                foley::emit(level, area.dim, area.center, Cue::Out, .49f, 1,
-                            foley::event(area.item.def, Cue::Out));
+                scopedSound(level, area.dim, area.center, area.item.def, Cue::Out, .49f, 1,
+                            foley::event(area.item.def, Cue::Out), area.item.scopeId);
                 syncFire(level, area, now - area.start, false, true);
             }
             continue;
@@ -1006,6 +1037,10 @@ void clear() {
 size_t size() {
     // Follow-mode smoke already owns one live Flight in the world limit.
     return bt::smoke::size() + std::count_if(areas.begin(), areas.end(), [](Area const& a) { return a.fire; });
+}
+size_t scopeSize(std::uint64_t scopeId) {
+    return static_cast<size_t>(
+        std::count_if(areas.begin(), areas.end(), [&](Area const& area) { return area.fire && area.item.scopeId == scopeId; }));
 }
 extern "C" __declspec(dllexport) bool BT_SmokeOccludes(int dim, float ax, float ay, float az, float bx, float by,
                                                        float bz) {

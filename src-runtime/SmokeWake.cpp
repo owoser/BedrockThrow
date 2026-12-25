@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "SmokeWake.h"
+#include "Scope.h"
 #ifndef BT_SMOKE_WAKE_UNIT_TEST
 #include "Smoke.h"
 #include "ll/api/io/Logger.h"
@@ -46,12 +47,14 @@ struct TrackedActor {
     int dimension = 0;
     Vec3 center{};
     std::uint64_t tick = 0;
+    std::uint64_t scopeId = 0;
 };
 
 struct Candidate {
     Actor* actor = nullptr;
     std::uint64_t id = 0;
     int dimension = 0;
+    std::uint64_t scopeId = 0;
 };
 
 struct BoundQuery {
@@ -111,8 +114,24 @@ bool overlapsBox(AABB const& a, AABB const& b) {
     return !(a.max.x < b.min.x || a.min.x > b.max.x || a.max.y < b.min.y || a.min.y > b.max.y ||
              a.max.z < b.min.z || a.min.z > b.max.z);
 }
+std::uint64_t actorScopeId(Actor const& actor) {
+#ifndef BT_SMOKE_WAKE_UNIT_TEST
+    return bt::scope::of(actor.getOrCreateUniqueID().rawID);
+#else
+    (void)actor;
+    return 0;
+#endif
+}
+bool actorSpectating(Actor const& actor) {
+    if (actor.isSpectator()) return true;
+#ifndef BT_SMOKE_WAKE_UNIT_TEST
+    return bt::scope::spectator(actor.getOrCreateUniqueID().rawID);
+#else
+    return false;
+#endif
+}
 bool overlapsWake(Vec3 const& previous, Vec3 const& current, Vec3 const& halfSize, int dimension,
-                  std::vector<WakeBounds> const& bounds) {
+                  std::uint64_t scopeId, std::vector<WakeBounds> const& bounds) {
     float const lowX = std::min(previous.x, current.x);
     float const highX = std::max(previous.x, current.x);
     float const lowY = std::min(previous.y, current.y);
@@ -123,7 +142,7 @@ bool overlapsWake(Vec3 const& previous, Vec3 const& current, Vec3 const& halfSiz
     float const halfY = std::abs(halfSize.y);
     float const halfZ = std::abs(halfSize.z);
     for (auto const& bound : bounds) {
-        if (bound.dimension != dimension) continue;
+        if (bound.dimension != dimension || bound.scopeId != scopeId) continue;
         float const radius = wakeRadius(bound);
         float const extentX = std::max(halfX, radius);
         float const extentY = std::max(halfY, radius);
@@ -218,7 +237,8 @@ void tick(Level& level, std::uint64_t now) {
         }
         bool duplicate = false;
         for (auto const& existing : allBounds) {
-            if (existing.dimension == bound.dimension && existing.min.x == bound.min.x &&
+            if (existing.dimension == bound.dimension && existing.scopeId == bound.scopeId &&
+                existing.min.x == bound.min.x &&
                 existing.min.y == bound.min.y && existing.min.z == bound.min.z &&
                 existing.max.x == bound.max.x && existing.max.y == bound.max.y && existing.max.z == bound.max.z &&
                 wakeRadius(existing) == wakeRadius(bound)) {
@@ -242,6 +262,7 @@ void tick(Level& level, std::uint64_t now) {
     }
     std::sort(allBounds.begin(), allBounds.end(), [](WakeBounds const& a, WakeBounds const& b) {
         if (a.dimension != b.dimension) return a.dimension < b.dimension;
+        if (a.scopeId != b.scopeId) return a.scopeId < b.scopeId;
         if (a.min.x != b.min.x) return a.min.x < b.min.x;
         if (a.min.y != b.min.y) return a.min.y < b.min.y;
         if (a.min.z != b.min.z) return a.min.z < b.min.z;
@@ -269,8 +290,8 @@ void tick(Level& level, std::uint64_t now) {
 
     std::vector<Candidate> candidates;
     std::unordered_set<std::uint64_t> candidateIds;
-    auto addCandidate = [&](Actor& actor, int actorDimension) {
-        if (!actor.isAlive() || actor.isSpectator()) {
+    auto addCandidate = [&](Actor& actor, int actorDimension, std::uint64_t scopeId) {
+        if (!actor.isAlive() || actorSpectating(actor)) {
             ++debug.filtered;
             return false;
         }
@@ -289,7 +310,7 @@ void tick(Level& level, std::uint64_t now) {
             ++debug.duplicateCandidates;
             return false;
         }
-        candidates.push_back(Candidate{&actor, id, actorDimension});
+        candidates.push_back(Candidate{&actor, id, actorDimension, scopeId});
         return true;
     };
 
@@ -322,7 +343,7 @@ void tick(Level& level, std::uint64_t now) {
             }
             if (actor->isPlayer()) ++debug.regionPlayers;
             else ++debug.regionMobs;
-            addCandidate(*actor, actorDimension);
+            if (actorScopeId(*actor) == bound.scopeId) addCandidate(*actor, actorDimension, bound.scopeId);
         }
     }
 
@@ -333,7 +354,7 @@ void tick(Level& level, std::uint64_t now) {
         level.forEachPlayer([&](Player& player) {
             ++debug.playersSeen;
             Actor& actor = player;
-            if (!actor.isAlive() || actor.isSpectator()) {
+            if (!actor.isAlive() || actorSpectating(actor)) {
                 ++debug.filtered;
                 return true;
             }
@@ -344,13 +365,14 @@ void tick(Level& level, std::uint64_t now) {
                 return true;
             }
             int dimension = static_cast<int>(actor.getDimensionId());
+            std::uint64_t const scopeId = actorScopeId(actor);
             bool inDimension = false;
             bool nearBound = false;
             for (std::size_t i = 0; i < boundQueryCount; ++i) {
                 auto const& query = boundQueries[i];
                 if (!query.resolved || query.bound->dimension != dimension) continue;
                 inDimension = true;
-                if (overlapsBox(box, query.query)) {
+                if (query.bound->scopeId == scopeId && overlapsBox(box, query.query)) {
                     nearBound = true;
                     break;
                 }
@@ -358,7 +380,7 @@ void tick(Level& level, std::uint64_t now) {
             if (inDimension) ++debug.playersInDimension;
             if (!nearBound) return true;
             ++debug.playersNear;
-            if (addCandidate(actor, dimension)) ++debug.playersAccepted;
+            if (addCandidate(actor, dimension, scopeId)) ++debug.playersAccepted;
             return true;
         });
     }
@@ -429,7 +451,8 @@ void tick(Level& level, std::uint64_t now) {
         Vec3 previousCenter{};
         bool havePrevious = false;
         auto old = previous.find(candidate.id);
-        if (old != previous.end() && old->second.dimension == candidate.dimension && old->second.tick < now &&
+        if (old != previous.end() && old->second.dimension == candidate.dimension &&
+            old->second.scopeId == candidate.scopeId && old->second.tick < now &&
             now - old->second.tick <= MaxTrackedGapTicks) {
             previousCenter = old->second.center;
             havePrevious = true;
@@ -458,15 +481,21 @@ void tick(Level& level, std::uint64_t now) {
                 ++debug.moved;
             }
         }
-        if (havePrevious && overlapsWake(previousCenter, center, half, candidate.dimension, usable)) {
+        if (havePrevious &&
+            overlapsWake(previousCenter, center, half, candidate.dimension, candidate.scopeId, usable)) {
             bool player = actor->isPlayer();
             ++debug.overlap;
-            bt::smoke::disturb(candidate.dimension, previousCenter, center, half, player);
+#ifdef BT_SMOKE_WAKE_UNIT_TEST
+            using Disturb5 = void (*)(int, Vec3 const&, Vec3 const&, Vec3 const&, bool);
+            static_cast<Disturb5>(&bt::smoke::disturb)(candidate.dimension, previousCenter, center, half, player);
+#else
+            bt::smoke::disturb(candidate.dimension, previousCenter, center, half, player, candidate.scopeId);
+#endif
             ++debug.disturbed;
             if (player) ++debug.playerDisturb;
             else ++debug.mobDisturb;
         }
-        next.insert_or_assign(candidate.id, TrackedActor{candidate.dimension, center, now});
+        next.insert_or_assign(candidate.id, TrackedActor{candidate.dimension, center, now, candidate.scopeId});
     }
     // Keep the last known state for actors outside this tick's rotating batch
     // so the next batch still compares against their real prior position.
@@ -474,7 +503,8 @@ void tick(Level& level, std::uint64_t now) {
         if (selected[i]) continue;
         auto const& candidate = candidates[i];
         auto old = previous.find(candidate.id);
-        if (old != previous.end() && old->second.dimension == candidate.dimension && old->second.tick < now &&
+        if (old != previous.end() && old->second.dimension == candidate.dimension &&
+            old->second.scopeId == candidate.scopeId && old->second.tick < now &&
             now - old->second.tick <= MaxTrackedGapTicks)
             next.try_emplace(candidate.id, old->second);
     }
