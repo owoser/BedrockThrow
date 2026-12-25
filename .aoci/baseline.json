@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-12-22T13:42:40Z",
-  "updated_at": "2026-12-25T10:43:30Z",
+  "updated_at": "2026-12-25T10:50:10Z",
   "files": {
     ".agents/skills/minecraft-modeling-item/scripts/test_workflow.py": {
       "role": "observe",
@@ -77,9 +77,9 @@
     },
     "README.md": {
       "role": "index",
-      "sha256": "4f37a128033266ecd1f4b223c49a58a00fe09cc90c31adf5f77e239e0a7db95b",
-      "size": 2839,
-      "normalized_sha256": "4f37a128033266ecd1f4b223c49a58a00fe09cc90c31adf5f77e239e0a7db95b"
+      "sha256": "e0f49c6639bde3d60c28fd9ae903a1ac3890ff5efd9337ca1e1a324e7de83633",
+      "size": 3063,
+      "normalized_sha256": "e0f49c6639bde3d60c28fd9ae903a1ac3890ff5efd9337ca1e1a324e7de83633"
     },
     "THIRD_PARTY_NOTICES.md": {
       "role": "index",
@@ -89,9 +89,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "3184b462c7eb14d368e506bc4005848b5dc06ab9ebc1d862f38b7891830a408f",
-      "size": 93534,
-      "normalized_sha256": "3184b462c7eb14d368e506bc4005848b5dc06ab9ebc1d862f38b7891830a408f"
+      "sha256": "2e6095a09722be4dc49d5b3784f5b5c297a3567aa16b40c678620f5c2db5a768",
+      "size": 93637,
+      "normalized_sha256": "2e6095a09722be4dc49d5b3784f5b5c297a3567aa16b40c678620f5c2db5a768"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -2972,9 +2972,9 @@
     },
     "website/guide/install.md": {
       "role": "index",
-      "sha256": "608e4835c3026e254ba09ff53973efdfa3204b5cc188d86bf5103b75706504b7",
-      "size": 6557,
-      "normalized_sha256": "608e4835c3026e254ba09ff53973efdfa3204b5cc188d86bf5103b75706504b7"
+      "sha256": "5e2ec9ece9d78ad4d0b0e66330f795236e87203a6b06b5f45cb8539bc71cfa83",
+      "size": 6793,
+      "normalized_sha256": "5e2ec9ece9d78ad4d0b0e66330f795236e87203a6b06b5f45cb8539bc71cfa83"
     },
     "website/guide/packs.md": {
       "role": "index",

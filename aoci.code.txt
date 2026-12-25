@@ -6,7 +6,7 @@
 .gitignore[FV6T]: F:隔离构建目录、宿主设置、本机素材与凭据，放行项目正式认知卷 | R:code:docs/REPOSITORY.md | A:- | S:隐藏正式卷会使 scan 无法建基线，运行资产由内层忽略规则过滤
 AGENTS.md[SW7S]: F:约定项目认知的读取、压缩后重载、维护与恢复，指引场景特效制图和实测 | R:code:docs/MODELING.md | A:aoci_rules,aoci_overview,aoci_maintain,aoci_update_entry | S:压缩后以新事件重载，宿主基于绑定证据创作完整批次。已确认样图可复用，指定模型需以解码结果为证
 LICENSE[SG6M]: F:提供双端代码、测试与项目脚本所采用的 GNU GPL 第三版完整条款 | R:code:THIRD_PARTY_NOTICES.md | A:GPL-3.0-only | S:独立 SDK 和资源各有许可
-README.md[SG7T]: F:提供基岩投掷的在线指南、Lip与手动安装、四件道具操作和开源入口 | R:code:lip.toml,code:CONTRIBUTING.md,code:docs/SDK.md | A:Alt+B,lip install | S:联机双方装同版核心，附属包由独立服安装和分发
+README.md[SG7T]: F:介绍四件道具玩法、客户端与独立服安装及公开文档和开发入口 | R:code:lip.toml,code:CONTRIBUTING.md,code:website/guide/install.md | A:Alt+B,LeviLauncher,lip install | S:客户端导入mcmod或从启动器目录安装，Lip命令面向独立服，双端核心需同版
 THIRD_PARTY_NOTICES.md[SV6T]: F:列明音效与工具来源及逐观察者可见性参考的许可边界 | R:code:LICENSES/HologramLib-MIT.txt | A:HologramLib | S:仅参考MIT部分，不捆绑上游构建依赖
 version.lua[FV7T]: F:提供双端编译、通道和发布脚本共同使用的正式版本1.0.0 | R:code:xmake.lua,code:lip.toml,code:scripts/package.ps1 | A:BT_VERSION | S:版本变动需同步基础双包、工具、站点与Lip资产
 xmake.lua[FV8T]: F:选择两端目标、锁定加载器与编译工具链，构建动态库并生成模组清单 | R:code:version.lua,code:scripts/build.ps1 | A:target_type,BedrockThrow | S:两端都编入运行时和服务端核心，仅客户端追加界面源码与系统库
@@ -402,7 +402,7 @@ commands.md[SE6S]: F:介绍包工具命令、游戏管理指令、编辑权限�
 debug.md[SO6T]: F:按安装、握手、注册表和资源分层说明故障诊断与反馈材料 | R:code:website/guide/install.md,code:website/reference/protocol.md | A:BT_SMOKE_DEBUG,/bt debug | S:仅确认握手还不能接管输入，需检查目录发布状态
 faq.md[SU6S]: F:解答安装、烟雾额度、规则覆盖、模型与Photon光照问题 | R:code:website/guide/debug.md,code:website/development/sdk.md | A:smokeActive,Alt+B | S:官方烟团上限32，教学包显式指定8，服务端分房需宿主接入
 index.md[SU5T]: F:展示首发平台和加载器范围并按角色引导至安装、玩法和开发指南 | R:code:website/guide/install.md,code:website/guide/play.md | A:Alt+B | S:独立服结算与本机表现偏好分离
-install.md[SV7S]: F:说明双端Lip与手工安装、附属包目录和重启范围及远程权限 | R:code:lip.toml,code:website/guide/packs.md | A:lip install,config/disable-remote-edit | S:LL正式版从26.60.14到26.61.0之前，本机包变动需退出进程，独立服分发附属包
+install.md[SV7S]: F:区分LeviLauncher客户端和Lip独立服安装，列出目录、附属包生效和远程编辑权限 | R:code:lip.toml,code:website/guide/packs.md | A:LeviLauncher,lip install,config/disable-remote-edit | S:加载器限26.60.14起的26.60正式版。本地包变更需重启客户端，联机附属包由独立服下发
 packs.md[SE6S]: F:从清单与最小物品讲解继承、规则、编译和加载投掷物包 | R:code:website/development/tutorial-first-pack.md,code:examples/packs/test/pack.json | A:pack.json,btpack | S:附属包不能修改全局和调试字段，不得复用父物品飞行ID
 play.md[SU6S]: F:介绍四件道具的操作、温雷、蓄力、面板权限和烟雾画质 | R:code:website/reference/properties.md,code:website/guide/commands.md | A:Alt+B,smokeFollow | S:跟随放烟与启烟时机分别设置，远距基础烟不受细节预算限制
 

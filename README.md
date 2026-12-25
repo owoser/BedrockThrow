@@ -12,13 +12,17 @@
 
 ## 安装
 
-支持 Windows x64，使用 LeviLamina 正式版 `>=26.60.14 <26.61.0`。在对应的 Lip 实例目录执行
+支持 Windows x64，使用 LeviLamina 正式版 `>=26.60.14 <26.61.0`。
+
+**客户端**使用 LeviLauncher 导入 [客户端 .mcmod](https://github.com/owoser/BedrockThrow/releases/download/v1.0.0/BedrockThrow-client-v1.0.0.mcmod)，或在启动器模组目录收录后搜索 BedrockThrow 安装。
+
+**独立服**在已配置游戏和加载器的服务端目录执行
 
 ```powershell
 lip install github.com/owoser/BedrockThrow
 ```
 
-也可以从 [Release](https://github.com/owoser/BedrockThrow/releases/latest) 手动安装。客户端导入 `.mcmod`，独立服将服务端 ZIP 解压到 `mods/`。联机双方使用同版核心，服务端附属包由服主安装。详见[安装与权限](https://owoser.github.io/BedrockThrow/guide/install.html)。
+独立服也可以从 [Release](https://github.com/owoser/BedrockThrow/releases/latest) 下载服务端 ZIP 并解压到 `mods/`。联机双方使用同版核心，服务端附属包由服主安装。详见[安装与权限](https://owoser.github.io/BedrockThrow/guide/install.html)。
 
 ## 开始投掷
 
