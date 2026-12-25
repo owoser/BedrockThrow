@@ -5,6 +5,9 @@
 #ifndef BT_TRAJECTORY_UNIT_TEST
 #include "Smoke.h"
 #include "SmokeWake.h"
+#ifndef BT_TRAJECTORY_UNIT_TEST
+#include "Scope.h"
+#endif
 #include "ll/api/memory/Hook.h"
 #include "ll/api/mod/NativeMod.h"
 #include "mc/deps/core/math/Vec2.h"
@@ -37,6 +40,7 @@
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -51,6 +55,11 @@ constexpr std::uint64_t statsLogInterval = 200;
 
 using SmokeBounds = std::vector<bt::smoke::WakeBounds>;
 using SmokeBoundsPtr = std::shared_ptr<const SmokeBounds>;
+
+struct FrozenScope {
+    std::uint64_t scopeId = 0;
+    std::uint64_t tick = 0;
+};
 
 struct Runtime {
     std::mutex lifecycle;
@@ -71,6 +80,7 @@ struct Runtime {
     std::string loggedReason;
     Level* currentLevel = nullptr;
     SegmentTracker tracker;
+    std::unordered_map<std::uint64_t, FrozenScope> frozenScopes;
     compat::tacz::Probe tacz;
     SmokeBoundsPtr smokeBounds;
     std::atomic<std::uint64_t> segments{0};
@@ -83,6 +93,72 @@ Vec3f toModel(Vec3 const& v) { return {v.x, v.y, v.z}; }
 Vec3 toNative(Vec3f const& v) { return {v.x, v.y, v.z}; }
 std::uint64_t sourceOf(Actor const& actor) {
     return static_cast<std::uint64_t>(actor.getOrCreateUniqueID().rawID);
+}
+constexpr std::uint64_t InvalidScope = ~std::uint64_t{0};
+bool scopeAlive(std::uint64_t scopeId) {
+#ifdef BT_TRAJECTORY_UNIT_TEST
+    (void)scopeId;
+    return true;
+#else
+    return bt::scope::alive(scopeId);
+#endif
+}
+// Projectiles are not bound to match scopes themselves; freeze the thrower's
+// scope on first track so later re-binding or room changes never transfer it.
+std::uint64_t ownerScopeOf(Actor& projectile) {
+#ifdef BT_TRAJECTORY_UNIT_TEST
+    (void)projectile;
+    return 0;
+#else
+    auto const owner = projectile.getOwnerId();
+    if (owner.rawID == 0 || owner.rawID == -1) return InvalidScope;
+    return bt::scope::of(owner.rawID);
+#endif
+}
+std::uint64_t ensureFrozenScopeLocked(Actor& projectile, std::uint64_t source) {
+    auto it = runtime.frozenScopes.find(source);
+    if (it != runtime.frozenScopes.end()) {
+        it->second.tick = runtime.lastTick;
+        return it->second.scopeId;
+    }
+    auto const scopeId = ownerScopeOf(projectile);
+    if (scopeId == InvalidScope) return InvalidScope;
+    runtime.frozenScopes.emplace(source, FrozenScope{scopeId, runtime.lastTick});
+    return scopeId;
+}
+void eraseTrackLocked(std::uint64_t source) {
+    runtime.tracker.erase(source);
+    runtime.frozenScopes.erase(source);
+}
+void pruneFrozenLocked() {
+    auto const now = runtime.lastTick;
+    for (auto it = runtime.frozenScopes.begin(); it != runtime.frozenScopes.end();) {
+        bool const stale = now > it->second.tick && now - it->second.tick > SegmentTracker::maxAge;
+        bool const dead = !scopeAlive(it->second.scopeId);
+        if (stale || dead) {
+            if (dead) runtime.tracker.erase(it->first);
+            it = runtime.frozenScopes.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+bool smokeActiveFor(int dimension, std::uint64_t scopeId) {
+#ifdef BT_TRAJECTORY_UNIT_TEST
+    (void)scopeId;
+    return bt::smoke::active(dimension);
+#else
+    return bt::smoke::active(dimension, scopeId);
+#endif
+}
+void carveSmoke(int dimension, Vec3 const& from, Vec3 const& to, std::uint64_t source, std::uint64_t segment,
+                std::uint64_t scopeId) {
+#ifdef BT_TRAJECTORY_UNIT_TEST
+    (void)scopeId;
+    bt::smoke::carve(dimension, from, to, source, segment);
+#else
+    bt::smoke::carve(dimension, from, to, source, segment, scopeId);
+#endif
 }
 bool taczReadyLocked() {
     return runtime.tacz.installed && runtime.tacz.enabled &&
@@ -132,13 +208,23 @@ bool segmentIntersectsBox(bt::smoke::WakeBounds const& bound, Vec3f from, Vec3f 
     return true;
 }
 
-bool segmentIntersectsBounds(SmokeBounds const& bounds, Segment const& segment) {
+bool segmentIntersectsBounds(SmokeBounds const& bounds, Segment const& segment, std::uint64_t scopeId) {
+#ifdef BT_TRAJECTORY_UNIT_TEST
+    (void)scopeId;
     for (auto const& bound : bounds) {
         if (bound.dimension == segment.dimension &&
             segmentIntersectsBox(bound, segment.from, segment.to))
             return true;
     }
     return false;
+#else
+    for (auto const& bound : bounds) {
+        if (bound.dimension == segment.dimension && bound.scopeId == scopeId &&
+            segmentIntersectsBox(bound, segment.from, segment.to))
+            return true;
+    }
+    return false;
+#endif
 }
 
 SmokeBoundsPtr smokeBoundsSnapshotFor(int dimension) {
@@ -158,6 +244,7 @@ SmokeBoundsPtr smokeBoundsSnapshotFor(int dimension) {
 
 void clearTrackingLocked() {
     runtime.tracker.clear();
+    runtime.frozenScopes.clear();
     runtime.scanCursor = 0;
     runtime.lastScanTick = 0;
     runtime.trackingDirty.store(false, std::memory_order_relaxed);
@@ -254,8 +341,25 @@ float distanceSquared(Vec3 const& a, Vec3 const& b) {
 }
 
 void carveSegment(Level& level, Segment const& segment, SmokeBounds const& bounds) {
-    if (!segment.source || !segmentIntersectsBounds(bounds, segment)) return;
-    if (!bt::smoke::active(segment.dimension)) return;
+    if (!segment.source) return;
+    std::uint64_t scopeId = InvalidScope;
+    {
+        std::lock_guard lock(runtime.guard);
+        auto it = runtime.frozenScopes.find(segment.source);
+        if (it != runtime.frozenScopes.end()) scopeId = it->second.scopeId;
+    }
+#ifdef BT_TRAJECTORY_UNIT_TEST
+    if (scopeId == InvalidScope) scopeId = 0;
+#endif
+    if (scopeId == InvalidScope) return;
+    if (!scopeAlive(scopeId)) {
+        // A destroyed scope never transfers its projectile to the default room.
+        std::lock_guard lock(runtime.guard);
+        eraseTrackLocked(segment.source);
+        return;
+    }
+    if (!segmentIntersectsBounds(bounds, segment, scopeId)) return;
+    if (!smokeActiveFor(segment.dimension, scopeId)) return;
     auto dimension = level.getDimension(DimensionType(segment.dimension)).lock();
     if (!dimension) return;
     Vec3 from = toNative(segment.from);
@@ -273,7 +377,7 @@ void carveSegment(Level& level, Segment const& segment, SmokeBounds const& bound
         if (hitDistance + 1e-4f < endDistance) to = hit.mPos;
     }
     if (distanceSquared(from, to) < 1e-8f) return;
-    bt::smoke::carve(segment.dimension, from, to, segment.source, segment.index);
+    carveSmoke(segment.dimension, from, to, segment.source, segment.index, scopeId);
     runtime.segments.fetch_add(1, std::memory_order_relaxed);
     runtime.carved.fetch_add(1, std::memory_order_relaxed);
 }
@@ -301,6 +405,7 @@ void observeMotion(Actor& actor, Vec3 const& destination) {
         if (!runtime.enabled) return;
         auto kind = classifyProjectile(type, taczReadyLocked());
         if (kind == ProjectileKind::None) return;
+        if (ensureFrozenScopeLocked(actor, source) == InvalidScope) return;
         if (kind == ProjectileKind::TaczBullet) runtime.taczEntityBulletSeen = true;
         runtime.trackingDirty.store(true, std::memory_order_relaxed);
         segments =
@@ -321,7 +426,7 @@ void finishActor(Actor& actor) {
     auto bounds = smokeBoundsSnapshotFor(dimension);
     if (!bounds || !hasActiveDimension(*bounds, dimension)) {
         std::lock_guard lock(runtime.guard);
-        if (runtime.enabled) runtime.tracker.erase(source);
+        if (runtime.enabled) eraseTrackLocked(source);
         return;
     }
     std::vector<Segment> segments;
@@ -331,13 +436,21 @@ void finishActor(Actor& actor) {
         runtime.trackingDirty.store(true, std::memory_order_relaxed);
         auto kind = classifyProjectile(type, taczReadyLocked());
         if (kind == ProjectileKind::None) {
-            runtime.tracker.erase(source);
+            eraseTrackLocked(source);
+            return;
+        }
+        if (ensureFrozenScopeLocked(actor, source) == InvalidScope) {
+            eraseTrackLocked(source);
             return;
         }
         if (kind == ProjectileKind::TaczBullet) runtime.taczEntityBulletSeen = true;
         segments = runtime.tracker.finish(source, dimension, toModel(current), runtime.lastTick);
     }
     for (auto const& segment : segments) writeSegment(*level, segment, *bounds);
+    {
+        std::lock_guard lock(runtime.guard);
+        runtime.frozenScopes.erase(source);
+    }
 }
 
 void observeCollision(Actor& actor, HitResult const& hit) {
@@ -361,6 +474,7 @@ void observeCollision(Actor& actor, HitResult const& hit) {
         if (!runtime.enabled) return;
         auto kind = classifyProjectile(type, taczReadyLocked());
         if (kind == ProjectileKind::None) return;
+        if (ensureFrozenScopeLocked(actor, source) == InvalidScope) return;
         if (kind == ProjectileKind::TaczBullet) runtime.taczEntityBulletSeen = true;
         runtime.trackingDirty.store(true, std::memory_order_relaxed);
         segments = runtime.tracker.observe(source, dimension, toModel(start), toModel(end), runtime.lastTick);
@@ -459,6 +573,7 @@ bool scanActiveDimensions(Level& level, std::uint64_t now, SmokeBounds const& bo
             std::lock_guard lock(runtime.guard);
             if (!runtime.enabled) continue;
             if (candidate.kind == ProjectileKind::TaczBullet) runtime.taczEntityBulletSeen = true;
+            if (ensureFrozenScopeLocked(*actor, candidate.source) == InvalidScope) continue;
             runtime.trackingDirty.store(true, std::memory_order_relaxed);
             segments =
                 runtime.tracker.scan(candidate.source, candidate.dimension, toModel(position), runtime.lastTick);
@@ -482,6 +597,7 @@ bool scanActiveDimensions(Level& level, std::uint64_t now, SmokeBounds const& bo
             statCarved = runtime.carved.load(std::memory_order_relaxed);
         }
         runtime.tracker.prune(runtime.lastTick);
+        pruneFrozenLocked();
     }
     if (logStats) {
         if (auto mod = logger())
@@ -553,6 +669,7 @@ void tick(Level& level, std::uint64_t now) {
 void clear() {
     std::lock_guard lock(runtime.guard);
     runtime.tracker.clear();
+    runtime.frozenScopes.clear();
     runtime.smokeBounds.reset();
     runtime.taczEntityBulletSeen = false;
     runtime.lastTick = 0;
@@ -577,6 +694,7 @@ bool enable() {
         std::lock_guard lock(runtime.guard);
         if (runtime.enabled) return true;
         runtime.tracker.clear();
+        runtime.frozenScopes.clear();
         runtime.smokeBounds.reset();
         runtime.taczEntityBulletSeen = false;
         runtime.lastTick = 0;
@@ -624,6 +742,7 @@ void disable() {
         collision = runtime.collisionHook;
         runtime.motionHook = runtime.removeHook = runtime.collisionHook = false;
         runtime.tracker.clear();
+        runtime.frozenScopes.clear();
         runtime.smokeBounds.reset();
         runtime.scanCursor = 0;
         runtime.lastScanTick = 0;

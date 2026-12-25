@@ -4,6 +4,9 @@
 #include "Smoke.h"
 #include "SmokeWake.h"
 #ifndef BT_PERCEPTION_UNIT_TEST
+#include "Scope.h"
+#endif
+#ifndef BT_PERCEPTION_UNIT_TEST
 #include "ll/api/memory/Hook.h"
 #include "ll/api/service/Bedrock.h"
 #include "mc/deps/core/math/Vec3.h"
@@ -217,7 +220,32 @@ float flashChannel(bt::flash::Status const& status, bt::flash::Channel channel) 
     return std::clamp(status.sample.channels[channel].intensity, 0.f, 1.f);
 }
 
-bool smokeActive(int dimension) { return bt::smoke::active(dimension); }
+std::uint64_t scopeOfActor(std::uint64_t id) {
+#ifdef BT_PERCEPTION_UNIT_TEST
+    (void)id;
+    return 0;
+#else
+    return id ? bt::scope::of(static_cast<std::int64_t>(id)) : 0;
+#endif
+}
+
+bool smokeActive(int dimension, std::uint64_t scopeId = 0) {
+#ifdef BT_PERCEPTION_UNIT_TEST
+    (void)scopeId;
+    return bt::smoke::active(dimension);
+#else
+    return bt::smoke::active(dimension, scopeId);
+#endif
+}
+
+bt::smoke::SegmentInfluence smokeSegment(int dimension, Vec3 const& from, Vec3 const& to, std::uint64_t scopeId) {
+#ifdef BT_PERCEPTION_UNIT_TEST
+    (void)scopeId;
+    return bt::smoke::segmentInfluence(dimension, from, to);
+#else
+    return bt::smoke::segmentInfluence(dimension, from, to, scopeId);
+#endif
+}
 
 Policy basePolicy() {
     std::lock_guard lock(stateMutex);
@@ -237,9 +265,11 @@ Policy prepareEffects(Actor const& observer, Traits traits, Vec3 const& viewTarg
     Policy chosen = basePolicy();
     bool smokePolicySelected = false;
     int dimension = static_cast<int>(observer.getDimensionId());
-    if (bt::smoke::anyActive() && smokeActive(dimension)) {
+    auto id = actorId(observer);
+    std::uint64_t scopeId = scopeOfActor(id);
+    if (bt::smoke::anyActive() && smokeActive(dimension, scopeId)) {
         bt::smoke::SegmentInfluence influence =
-            bt::smoke::segmentInfluence(dimension, observer.getEyePos(), viewTarget);
+            smokeSegment(dimension, observer.getEyePos(), viewTarget, scopeId);
         float coverSum = 0.f;
         float normalizedLoad = 0.f;
         float best = -1.f;
@@ -270,7 +300,6 @@ Policy prepareEffects(Actor const& observer, Traits traits, Vec3 const& viewTarg
             smokePolicySelected = true;
         }
     }
-    auto id = actorId(observer);
     bt::flash::Status status{};
     if (id && bt::flash::size() && bt::flash::query(decodeId(id), status, now) && status.dimension == dimension) {
         input.blind = flashChannel(status, bt::flash::Visual);
@@ -519,7 +548,7 @@ bool effectOrRecoveryActive(Actor const& actor) {
     if (anyRecovery()) return true;
     if (bt::flash::size() != 0) return true;
     if (!bt::smoke::anyActive()) return false;
-    return smokeActive(static_cast<int>(actor.getDimensionId()));
+    return smokeActive(static_cast<int>(actor.getDimensionId()), scopeOfActor(actorId(actor)));
 }
 
 Observation makeQueryObservation(Actor const& observer, Actor const& target, Ticks now, Memory memory) {

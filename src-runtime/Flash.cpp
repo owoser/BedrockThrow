@@ -4,6 +4,7 @@
 #ifndef BT_FLASH_UNIT_TEST
 #include "Effects.h"
 #include "Panel.h"
+#include "Scope.h"
 #include "ll/api/mod/NativeMod.h"
 #include "ll/api/service/Bedrock.h"
 #include "mc/platform/UUID.h"
@@ -409,9 +410,47 @@ Options normalize(effects::Payload const& payload) {
     return opt;
 }
 
-bool trigger(Level& level, Dimension& dim, Vec3 const& origin, ActorUniqueID owner, Rules const& rules,
-             Options const& options, Tick now) {
-    if (level.isClientSide() || !rules[enabled]) return false;
+namespace {
+std::uint64_t actorScope(ActorUniqueID id) {
+#ifdef BT_FLASH_UNIT_TEST
+    (void)id;
+    return 0;
+#else
+    return bt::scope::of(id.rawID);
+#endif
+}
+std::uint64_t payloadScope(effects::Payload const& payload) {
+#ifdef BT_FLASH_UNIT_TEST
+    (void)payload;
+    return 0;
+#else
+    // 0 is the valid default world. Never re-read the owner after the throw:
+    // the frozen payload scope follows the item even if the owner changes rooms.
+    return payload.scopeId;
+#endif
+}
+bool scopeAlive(std::uint64_t scopeId) {
+#ifdef BT_FLASH_UNIT_TEST
+    (void)scopeId;
+    return true;
+#else
+    return bt::scope::alive(scopeId);
+#endif
+}
+bool sameScope(ActorUniqueID id, std::uint64_t scopeId) {
+#ifdef BT_FLASH_UNIT_TEST
+    (void)id;
+    (void)scopeId;
+    return true;
+#else
+    return bt::scope::of(id.rawID) == scopeId;
+#endif
+}
+} // namespace
+
+bool triggerWithScope(Level& level, Dimension& dim, Vec3 const& origin, ActorUniqueID owner, Rules const& rules,
+                      Options const& options, Tick now, std::uint64_t scopeId) {
+    if (level.isClientSide() || !rules[enabled] || !scopeAlive(scopeId)) return false;
     auto const& cfg = options.config;
     float radius = 0.f;
     if (options.visual && cfg.visualRadius > 0.f) radius = std::max(radius, cfg.visualRadius);
@@ -437,6 +476,7 @@ bool trigger(Level& level, Dimension& dim, Vec3 const& origin, ActorUniqueID own
     std::lock_guard lock(stateLock);
     lastServerTick = now;
     for (auto id : ids) {
+        if (!sameScope(id, scopeId)) continue;
         auto* actor = actorFor(level, id);
         if (!actor || int(actor->getDimensionId()) != dimension || !eligible(level, *actor, owner, rules))
             continue;
@@ -444,7 +484,12 @@ bool trigger(Level& level, Dimension& dim, Vec3 const& origin, ActorUniqueID own
         Vec3 view = actor->getViewVector(1.f);
         Occlusion occlusion = traceOcclusion(region, cfg, origin, eye);
         float smoke = 0.f;
+#ifdef BT_FLASH_UNIT_TEST
         if (options.visual && occlusion.visual > 0.f) smoke = bt::smoke::thickness(dimension, origin, eye);
+#else
+        if (options.visual && occlusion.visual > 0.f)
+            smoke = bt::smoke::thickness(dimension, origin, eye, scopeId);
+#endif
         auto exposure = evaluate(cfg, Point{origin.x, origin.y, origin.z}, Point{eye.x, eye.y, eye.z},
                                  Point{view.x, view.y, view.z}, occlusion, smoke);
         if (!options.visual) exposure.strength[Visual] = 0.f;
@@ -502,12 +547,18 @@ bool trigger(Level& level, Dimension& dim, Vec3 const& origin, ActorUniqueID own
     return changedAny;
 }
 
+bool trigger(Level& level, Dimension& dim, Vec3 const& origin, ActorUniqueID owner, Rules const& rules,
+             Options const& options, Tick now) {
+    return triggerWithScope(level, dim, origin, owner, rules, options, now, actorScope(owner));
+}
+
 bool trigger(Level& level, Dimension& dim, effects::Payload const& payload, Vec3 const& origin,
              ActorUniqueID model, Tick now, int face) {
     (void)model;
     (void)face;
     Options options = normalize(payload);
-    return trigger(level, dim, origin, payload.owner, payload.rules, options, now);
+    return triggerWithScope(level, dim, origin, payload.owner, payload.rules, options, now,
+                            payloadScope(payload));
 }
 
 void tick(Level& level, Tick now) {
