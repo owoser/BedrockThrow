@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "Scope.h"
+#include "../sdk/include/bedrock_throw_match_api.h"
 #include "../sdk/include/bedrock_throw_scope_api.h"
 #include <algorithm>
 #include <cmath>
@@ -21,6 +22,9 @@ enum class Role : std::uint8_t { Player = 1, Mob = 2, Spectator = 3 };
 struct Binding {
     Id scope = 0;
     Role role = Role::Player;
+    unsigned team{}, flags{};
+    int slot = -1;
+    std::uint64_t spent{};
 };
 
 struct State {
@@ -58,6 +62,68 @@ Id create() {
         }
     }
     return 0;
+}
+
+bool manage(Id id) {
+    auto& s = state();
+    std::lock_guard lock(s.guard);
+    auto it = s.scopes.find(id);
+    if (!id || it == s.scopes.end()) return false;
+    it->second = 1;
+    return true;
+}
+
+bool managed(Id id) {
+    if (!id) return false;
+    auto& s = state();
+    std::lock_guard lock(s.guard);
+    auto it = s.scopes.find(id);
+    return it != s.scopes.end() && it->second;
+}
+
+bool configure(Id id, std::int64_t actor, unsigned team, unsigned flags, int slot) {
+    if (!managed(id) || slot < 0 || slot > 8) return false;
+    auto& s = state();
+    std::lock_guard lock(s.guard);
+    auto it = s.actors.find(actor);
+    if (it == s.actors.end() || it->second.scope != id || it->second.role == Role::Spectator) return false;
+    auto& b = it->second;
+    b.team = team;
+    b.flags = flags;
+    b.slot = slot;
+    return true;
+}
+
+bool mayThrow(Id id, std::int64_t actor, int slot) {
+    if (!id) return of(actor) == 0;
+    auto& s = state();
+    std::lock_guard lock(s.guard);
+    auto it = s.actors.find(actor);
+    if (it == s.actors.end() || it->second.scope != id || it->second.role != Role::Player) return false;
+    auto const& b = it->second;
+    return !s.scopes.at(id) || ((b.flags & BT_CAN_THROW) && b.slot == slot);
+}
+
+bool mayAffect(Id id, std::int64_t owner, std::int64_t target) {
+    auto& s = state();
+    std::lock_guard lock(s.guard);
+    auto t = s.actors.find(target);
+    if (!id) return t == s.actors.end();
+    if (t == s.actors.end() || t->second.scope != id || t->second.role == Role::Spectator) return false;
+    if (!s.scopes.at(id)) return true;
+    auto from = s.actors.find(owner);
+    if (from == s.actors.end() || from->second.scope != id || !(t->second.flags & BT_TARGETABLE)) return false;
+    auto const& b = from->second;
+    return owner == target || !b.team || b.team != t->second.team || (b.flags & BT_FRIENDLY_FIRE);
+}
+
+std::uint64_t consumption(std::int64_t actor, bool commit) {
+    auto& s = state();
+    std::lock_guard lock(s.guard);
+    auto it = s.actors.find(actor);
+    if (it == s.actors.end()) return 0;
+    if (commit) ++it->second.spent;
+    return it->second.spent;
 }
 
 bool destroy(Id id) {

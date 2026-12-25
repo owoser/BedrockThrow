@@ -477,6 +477,9 @@ bool triggerWithScope(Level& level, Dimension& dim, Vec3 const& origin, ActorUni
     lastServerTick = now;
     for (auto id : ids) {
         if (!sameScope(id, scopeId)) continue;
+#ifndef BT_FLASH_UNIT_TEST
+        if (!scope::mayAffect(scopeId, owner.rawID, id.rawID)) continue;
+#endif
         auto* actor = actorFor(level, id);
         if (!actor || int(actor->getDimensionId()) != dimension || !eligible(level, *actor, owner, rules))
             continue;

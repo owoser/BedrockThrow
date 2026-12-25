@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-12-22T13:42:40Z",
-  "updated_at": "2026-12-25T10:50:10Z",
+  "updated_at": "2026-12-25T15:07:48Z",
   "files": {
     ".agents/skills/minecraft-modeling-item/scripts/test_workflow.py": {
       "role": "observe",
@@ -89,9 +89,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "2e6095a09722be4dc49d5b3784f5b5c297a3567aa16b40c678620f5c2db5a768",
-      "size": 93637,
-      "normalized_sha256": "2e6095a09722be4dc49d5b3784f5b5c297a3567aa16b40c678620f5c2db5a768"
+      "sha256": "d8091e1286443d2bc42d8cad980ebbf3fc31821467043bfae7488c9b9e0d8200",
+      "size": 94087,
+      "normalized_sha256": "d8091e1286443d2bc42d8cad980ebbf3fc31821467043bfae7488c9b9e0d8200"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -394,9 +394,9 @@
     },
     "docs/SDK.md": {
       "role": "index",
-      "sha256": "364c029699a582a7e476b23b617defa19204c36c2bda4eaf79367065f59efd3b",
-      "size": 15915,
-      "normalized_sha256": "364c029699a582a7e476b23b617defa19204c36c2bda4eaf79367065f59efd3b"
+      "sha256": "deec70a526f4ce8fb95f599f096c9938bcfd5ff4781ddf81aed4aa1c8ab5ffdc",
+      "size": 17015,
+      "normalized_sha256": "deec70a526f4ce8fb95f599f096c9938bcfd5ff4781ddf81aed4aa1c8ab5ffdc"
     },
     "docs/TECHNICAL_SPEC.md": {
       "role": "index",
@@ -1884,6 +1884,12 @@
       "size": 418,
       "normalized_sha256": "f3fcda63a499f4a4b5d5c3494343eaccc582f3cce053ac9a04e39b3b918574d3"
     },
+    "sdk/include/bedrock_throw_match_api.h": {
+      "role": "index",
+      "sha256": "cf18c5d152335ca721beb5374b8ce0d8c30ace2bcd3295af56efbe96aa5fdeda",
+      "size": 1454,
+      "normalized_sha256": "cf18c5d152335ca721beb5374b8ce0d8c30ace2bcd3295af56efbe96aa5fdeda"
+    },
     "sdk/include/bedrock_throw_scope_api.h": {
       "role": "index",
       "sha256": "ec1dcc6b394c95c62042f9cfba78158eab624510d67e44e591fdaefdc84be3a2",
@@ -2240,21 +2246,21 @@
     },
     "src-runtime/Effects.cpp": {
       "role": "index",
-      "sha256": "7dbc9580f56581b188b839ccec873bcb3f0878fd556d9797a5e6d9b38b44ab31",
-      "size": 49582,
-      "normalized_sha256": "7dbc9580f56581b188b839ccec873bcb3f0878fd556d9797a5e6d9b38b44ab31"
+      "sha256": "af8f091be6a6dbe9e7f0abdf24b3d2251f6e65536f4e73811bc5ef2962a00c16",
+      "size": 50383,
+      "normalized_sha256": "af8f091be6a6dbe9e7f0abdf24b3d2251f6e65536f4e73811bc5ef2962a00c16"
     },
     "src-runtime/Effects.h": {
       "role": "index",
-      "sha256": "1cda649764c11fe5c3f706b5a0df07ae87dd64328d81afba3a86327dbe003193",
-      "size": 1125,
-      "normalized_sha256": "1cda649764c11fe5c3f706b5a0df07ae87dd64328d81afba3a86327dbe003193"
+      "sha256": "7e6add31d60570cfcafe5d3a41841910dcb2297a9ceca88e48203004ea39e877",
+      "size": 1216,
+      "normalized_sha256": "7e6add31d60570cfcafe5d3a41841910dcb2297a9ceca88e48203004ea39e877"
     },
     "src-runtime/Flash.cpp": {
       "role": "index",
-      "sha256": "e4f859b9c50fffef09f016324272f7e2473d15a79ffbe955be438fa2034a8532",
-      "size": 29112,
-      "normalized_sha256": "e4f859b9c50fffef09f016324272f7e2473d15a79ffbe955be438fa2034a8532"
+      "sha256": "462ffc5c0e154fa8251b7c1aad3eef888c96d3ea49f85a6e7d831fe97c6426f8",
+      "size": 29219,
+      "normalized_sha256": "462ffc5c0e154fa8251b7c1aad3eef888c96d3ea49f85a6e7d831fe97c6426f8"
     },
     "src-runtime/Flash.h": {
       "role": "index",
@@ -2276,9 +2282,9 @@
     },
     "src-runtime/Game.cpp": {
       "role": "index",
-      "sha256": "c4c653f7ffa49c8b6892215b4026340e67b1298c2803aa25dd9d57b72811309d",
-      "size": 33518,
-      "normalized_sha256": "c4c653f7ffa49c8b6892215b4026340e67b1298c2803aa25dd9d57b72811309d"
+      "sha256": "b9164a6a68171d40f8aa3c1bfc6c47f27ea39d94563b1f39a08430aa91e60525",
+      "size": 36081,
+      "normalized_sha256": "b9164a6a68171d40f8aa3c1bfc6c47f27ea39d94563b1f39a08430aa91e60525"
     },
     "src-runtime/Game.h": {
       "role": "index",
@@ -2318,15 +2324,15 @@
     },
     "src-runtime/Scope.cpp": {
       "role": "index",
-      "sha256": "8e937ef47090be3a0fdcf4ea3090f1c79b74ad2efa9b50d54c28d4f5ddfb4289",
-      "size": 11578,
-      "normalized_sha256": "8e937ef47090be3a0fdcf4ea3090f1c79b74ad2efa9b50d54c28d4f5ddfb4289"
+      "sha256": "361ee960b5635c06b70aabdf758e8eef28b8ac1cd8eb393acd23d2bc152b6a8f",
+      "size": 13844,
+      "normalized_sha256": "361ee960b5635c06b70aabdf758e8eef28b8ac1cd8eb393acd23d2bc152b6a8f"
     },
     "src-runtime/Scope.h": {
       "role": "index",
-      "sha256": "092710e43ee823a032b501adbf81a6d4fb22f85d2c02672d5dfc96776c9b185c",
-      "size": 1178,
-      "normalized_sha256": "6d9752e8c7e8edad761de70b639b9224f2455dbeb8c0b7dd32cfc04f58535fbb"
+      "sha256": "1f1004707c0bd35c103cef28c57bddedd328b84f1be31d6ecb6ea1e9ca5edd10",
+      "size": 1463,
+      "normalized_sha256": "1f1004707c0bd35c103cef28c57bddedd328b84f1be31d6ecb6ea1e9ca5edd10"
     },
     "src-runtime/Smoke.cpp": {
       "role": "index",
@@ -2708,9 +2714,9 @@
     },
     "tests/unit/scope_runtime.cpp": {
       "role": "observe",
-      "sha256": "1a241ebd1ac1819574cac0b8c728c40d7c20aa584d913023227cd07f0cf52969",
-      "size": 10775,
-      "normalized_sha256": "1a241ebd1ac1819574cac0b8c728c40d7c20aa584d913023227cd07f0cf52969"
+      "sha256": "a2590613db4c33ebc29ba9c33bd97f4df6c7983f700504b098bb671b363cf9e8",
+      "size": 12018,
+      "normalized_sha256": "a2590613db4c33ebc29ba9c33bd97f4df6c7983f700504b098bb671b363cf9e8"
     },
     "tests/unit/session_binding.cpp": {
       "role": "observe",

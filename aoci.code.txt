@@ -61,7 +61,7 @@ molotov.json[FB4T]: F:取得玻璃瓶后解锁煤与线参与的燃烧瓶配方 
 ARCHITECTURE.md[SG8M]: F:说明双端同源编译、目录和会话生命周期、效果分发与对局隔离 | R:code:docs/PROTOCOL.md,code:docs/SDK.md | A:Scope,streamEpoch,Settings | S:本机存档由内置服结算，独立服权威目录仅在确认会话后生效，56格只限制烟雾细节
 MODELING.md[SU7M]: F:关联四件原图与工程，说明握点、双轨动画、火焰烟雾生成与美术验证 | R:code:scripts/build_poses.py,code:scripts/smoke_art.py | A:bt_grip,smoke_particle | S:自定义烟粒子替换通用表现，权威密度照常计算
 PROTOCOL.md[SN9M]: F:约定握手、动作、设置、目录、火区、闪光与烟雾的网络数据和恢复流程 | R:code:src-common/protocol/Hello.h,code:src-common/protocol/SmokeWire.h | A:ProtocolGeneration,Settings,streamEpoch | S:1.0.0写在通道名中，Hello代际为3，换房或切维后拒收旧烟雾流
-SDK.md[SE8S]: F:说明附属包入口和客户端菜单、感知查询、对局作用域三张C函数表 | R:code:sdk/include/bedrock_throw_scope_api.h,code:sdk/examples/scope.c | A:GetBedrockThrowClientApi,GetBedrockThrowServerApi,GetBedrockThrowScopeApi | S:调用前检查表大小与版本，作用域生命周期只能由权威游戏线程管理
+SDK.md[SE8S]: F:说明附属包和客户端、感知、作用域及对局四种接口的集成方式 | R:code:sdk/include/bedrock_throw_match_api.h,code:sdk/include/bedrock_throw_scope_api.h | A:GetBedrockThrowMatchApi,GetBedrockThrowScopeApi | S:权威线程校验表版本与大小，新建作用域须先托管再绑定参战者
 TECHNICAL_SPEC.md[SB8S]: F:统一投掷状态、消耗和异常处理、四种道具效果、烟雾可见性与生物感知契约 | R:code:docs/ARCHITECTURE.md,code:docs/SDK.md | A:Scope,Alt+B | S:同房九点全遮挡连续两刻后隐藏，穿烟攻击仍可命中，TaCZ适配随本体提供
 TESTING.md[SQ7T]: F:列出M67输入时序用例、跨模块联调和远距烟雾与性能回归矩阵 | R:code:CONTRIBUTING.md,code:website/development/testing.md | A:M16,streamEpoch | S:清单是测试目标，需分开记录离线与实机结果
 
@@ -207,6 +207,7 @@ bedrock_throw_client_api.h[LE8T]: F:定义客户端菜单展示、图标查询�
 bedrock_throw_common.h[LE7T]: F:提供C与C++ SDK共用的调用约定、稳定返回码和BtVec3值类型 | R:code:sdk/include/bedrock_throw_client_api.h,code:sdk/include/bedrock_throw_server_api.h | A:BT_CALL,BtVec3,BT_OK,BT_INVALID,BT_UNAVAILABLE | S:只含固定宽度标量且不携带引擎、异常或STL类型，Windows默认__cdecl，修改会影响客户端与服务端公开ABI
 bedrock_throw_server_api.h[LE8S]: F:定义0.4.0只读服务端ABI，提供烟雾线段、三通道闪光、感知和快照查询结构 | R:code:src-runtime/PerceptionApi.cpp,code:sdk/include/bedrock_throw_common.h,code:docs/SDK.md | A:GetBedrockThrowServerApi,query_smoke_line,query_flash,query_perception,query_perception_snapshot | S:调用者初始化struct_size和api_version并在游戏线程调用，查询不写烟体闪光或目标，零now采用权威tick，零阈值采用1格等效厚度且实体ID可承载真实负rawID
 bedrock_throw_scope_api.h[LE9S]: F:发布作用域创建销毁、成员与观战关系、烟线遮挡、轮廓和统计的C ABI | R:code:sdk/include/bedrock_throw_common.h,code:src-runtime/Scope.cpp | A:BT_SCOPE_API_VERSION,BtScopeApi,BtScopeId,GetBedrockThrowScopeApiFn | S:独立于旧只读表，默认世界ID为0，统计项追加于表尾，成员身份必须由权威端绑定
+bedrock_throw_match_api.h[LE8T]: F:定义对局托管、投掷权限、消耗统计和同步伤害来源查询的版本化C接口 | R:code:sdk/include/bedrock_throw_common.h,code:src-runtime/Scope.cpp | A:BtMatchApi,BtMatchStatus,GetBedrockThrowMatchApiFn | S:消耗计数只在本次绑定内单调递增，忙状态覆盖释放动画，伤害来源仅在匹配的受伤调用中有效
 
 ===E:/code/LL3/Plugins/Game/BedrockThrow/src-client/core/===
 Audio.cpp[IU7T]: F:按会话和维度消费SoundEvent队列，叠加本机混音与闪光听觉衰减并执行包事件覆盖及远爆方位压缩 | R:code:src-client/core/Audio.h,code:src-client/core/FlashAudio.h,code:src-client/core/ClientWorld.h,code:src-common/protocol/SoundEvent.h | A:apply,current,play,tick,clear | S:只有有效会话且clientworld可用才处理，队列最多128项，远爆保留方位并压进16格衰减范围，clear同时清FlashAudio
@@ -274,17 +275,17 @@ Smoke.h[KB9L]: F:实现烟团体素填充、源移动、衰减与扰动回填、
 SmokeReplica.h[DD8L]: F:管理客户端体素烟雾副本，拼接分块快照，判别增量缺口和过期修订 | R:code:src-common/protocol/SmokeWire.h,code:src-client/core/SmokeView.cpp | A:Replica,ApplyResult,applySnapshot | S:分块暂存与已生效烟团分离，缺块超时触发重同步，附属粒子仍需权威密度
 
 ===E:/code/LL3/Plugins/Game/BedrockThrow/src-runtime/===
-Effects.cpp[DB9L]: F:按投掷载荷执行爆炸、火区、烟团与闪光，路由同房效果及伤害并推进持续区域 | R:code:src-runtime/Effects.h,code:src-runtime/Scope.h,code:src-runtime/Smoke.h | A:trigger,flight,moveSmoke,tick,scopeSize | S:效果沿用投出时的房间，scopeSize只计该房的火区，不能替代烟团统计
-Effects.h[CB7T]: F:声明效果载荷、触发、飞行表现、水中熄灭、烟源移动和区域统计接口 | R:code:src-runtime/Effects.cpp,code:src-runtime/Game.cpp | A:Payload,trigger,moveSmoke,scopeSize | S:调用方须保存投出时scopeId，移动烟源时显式传递非默认作用域
+Effects.cpp[DB9L]: F:按投掷载荷推进爆炸、火区、烟团和闪光并限定伤害来源与作用目标 | R:code:src-runtime/Effects.h,code:src-runtime/Scope.h,code:src-runtime/Smoke.h | A:trigger,flight,moveSmoke,tick,scopeSize,damageItem | S:效果沿用释放时作用域，托管对局禁地形破坏，伤害物品仅在同步受伤栈内按双方身份读取
+Effects.h[CB7T]: F:声明投掷载荷、效果触发、飞行表现、烟源移动、区域统计和伤害查询接口 | R:code:src-runtime/Effects.cpp,code:src-runtime/Game.cpp | A:Payload,trigger,moveSmoke,scopeSize,damageItem | S:调用方保存释放时作用域，伤害查询只向足够大的调用方缓冲区复制物品标识
 Foley.cpp[IN7S]: F:按事件别名选择包内音效，向同维度已握手玩家发送空间声音 | R:code:src-common/protocol/SoundEvent.h,code:src-runtime/Panel.h | A:event,send,emit | S:远处爆炸转换音色，事件名可省略以复用客户端默认声音
 Foley.h[IN5T]: F:公开物品音效查询、单人播放与范围广播重载 | R:code:src-runtime/Foley.cpp | A:event,send,emit | S:传入物品定义的重载才自动解析事件别名
-Game.cpp[AB9L]: F:协调权威输入、投掷持有和释放、飞行碰撞、效果、分房配额与生命周期清理 | R:code:src-runtime/Effects.h,code:src-runtime/Scope.h,code:src-runtime/Smoke.h | A:scopeOf,scopedParticle,Game | S:观众禁止投掷，换房不能转移在飞载荷，效果与配额释放沿用原房和维度
+Game.cpp[AB9L]: F:协调权威输入、投掷准备释放、飞行碰撞、效果、房间配额与清理 | R:code:src-runtime/Effects.h,code:src-runtime/Scope.h,code:src-runtime/Smoke.h | A:scopeOf,scopedParticle,Game | S:托管玩家受槽位与动作权限约束，实际消费才递增计数，已释放载荷不能随玩家转移房间
 Game.h[AB7T]: F:约定按会话提交带时间输入及按世界推进和清理游戏状态 | R:code:src-runtime/Game.cpp | A:TimedInput,input,leave,step,clear | S:-
 Panel.cpp[PC9L]: F:迁移并保存schema1至7的全局与逐物品规则，校验会话权限修订，发布权威目录并执行资源兼容热重载 | R:code:src-common/config/Rules.h,code:src-common/state/Migration.h,code:src-common/protocol/Settings.h,code:src-runtime/pack/Host.cpp | A:enter,update,reload,sync,rulesFor,protectedTester | S:写入schema7前备份旧文件，简单覆盖只存与默认不同的值，旧blind/Ringing推导曲线且显式新字段优先，先落盘再广播，测试保护仅本连接不进包也不写盘
 Panel.h[AC7T]: F:声明规则生命周期、逐物品查询、会话权限和同步调用 | R:code:src-runtime/Panel.cpp,code:src-server/core/Server.cpp | A:current,rulesFor,reload,sessionOf,sync,editor | S:会话查询由服务端连接管理实现
 Blast.cpp[IN7T]: F:识别爆心附近地面、空中或水域并向附近玩家单发环境事件 | R:code:src-common/protocol/Blast.h,code:src-runtime/Panel.h | A:emit | S:仅在权威端发给已握手的同维度六十四格内玩家，分类先判水再查支撑，不执行伤害
 Blast.h[IN6T]: F:公开按世界、维度和爆心触发视觉事件的入口 | R:code:src-runtime/Blast.cpp | A:emit | S:调用不改变实体、方块或击退状态
-Flash.cpp[DB8L]: F:筛选同房目标，结合距离、朝向和烟雾厚度求闪光状态并同步个人快照 | R:code:src-runtime/Effects.h,code:src-runtime/Scope.h,code:src-runtime/Smoke.h | A:captureSnapshot,QueryHandler,installMessages | S:客户端侧或失效作用域拒绝触发，烟雾衰减查询必须使用闪光载荷的作用域
+Flash.cpp[DB8L]: F:按作用域、保护状态、朝向和烟雾遮蔽计算并同步玩家闪光状态 | R:code:src-runtime/Effects.h,code:src-runtime/Scope.h,code:src-runtime/Smoke.h | A:captureSnapshot,QueryHandler,installMessages | S:客户端侧与失效作用域拒绝触发，烟雾衰减查询沿用载荷的作用域
 Flash.h[IB7T]: F:声明权威闪光状态、Options规范化、触发、更新、清理、查询与受影响生物轮转接口 | R:code:src-runtime/Flash.cpp,code:src-common/state/Flash.h,code:src-common/state/FlashRules.h | A:Status,normalize,trigger,tick,clear,query | S:Status保留三通道规则和策略供感知读取，trigger重载接受完整Payload并传面方向，所有状态与查询只在游戏线程执行
 Perception.cpp[DB9L]: F:计算生物视线中的烟雾与闪光干扰，驱动目标调整、导航恢复和只读感知查询 | R:code:src-runtime/Scope.h,code:src-runtime/Smoke.h | A:query,queryLine,snapshot,smokeSegment | S:有烟快速判定和线段积分都必须取观察者作用域，避免其他房间的烟影响AI
 Perception.h[IB7T]: F:声明感知观察快照、Hook状态、统计、策略配置及启用、清理和只读查询接口 | R:code:src-runtime/Perception.cpp,code:src-runtime/PerceptionApi.cpp,code:src-common/state/Perception.h | A:Observation,enable,tick,query,queryLine,snapshot | S:enable须成功安装canSee和setTarget两个Hook否则回滚，query与queryLine只读当前权威状态且不写记忆，queryLine拒绝负维度与非有限或过短线段
@@ -297,8 +298,8 @@ SmokeWake.h[IB6T]: F:定义带作用域的烟团唤醒边界与移动扰动调�
 Trajectory.cpp[IB9L]: F:用命中移动和移除钩子配合轮转扫描捕获投射物段，筛选同房烟区并触发挖洞 | R:code:src-runtime/Scope.h,code:src-runtime/Smoke.h,code:src-runtime/compat/TaczProbe.h | A:ensureFrozenScopeLocked,enable,disable | S:首次观察固定弹道归属，原房销毁后不得回落默认房，清理弹体时同步移除冻结记录
 Trajectory.h[IB7T]: F:声明轨迹适配状态、能力快照以及启用、停用、清理和每刻推进接口 | R:code:src-runtime/Trajectory.cpp,code:src-runtime/TrajectoryModel.h,code:src-runtime/compat/TaczProbe.h | A:AdapterState,Capabilities,enable,disable,tick,capabilities | S:Capabilities必须如实报告Hook、TaCZ安装版本与是否探测到实体弹，carved只计已提交烟洞段，不能当改格数，公开头不泄漏TaCZ类型
 TrajectoryModel.h[KB8M]: F:实现投射物分类、TaCZ版本判定、分段追踪与同刻重叠去重、扫描窗口和过期清理纯模型 | R:code:src-runtime/Trajectory.cpp,code:src-runtime/compat/TaczProbe.cpp,code:tests/unit/trajectory_model.cpp | A:SegmentTracker,classifyProjectile,classifyTaczVersion,planScan | S:首次观察只建基线不推测反向段，跳变超64格重新基线，同刻重叠段按0.125格容差扣除，最多4096源和80刻老化，仅精确1.2.0-beta.3识别为Beta3
-Scope.cpp[IE9M]: F:实现权威作用域与角色映射，校验C请求并导出按房间查询烟雾和可见性的函数表 | R:code:src-runtime/Scope.h,code:sdk/include/bedrock_throw_scope_api.h,code:src-runtime/Smoke.h | A:GetBedrockThrowScopeApi,queryScopeStats,create,destroy,clear | S:清场不能重置房间编号分配器，已销毁代次不可用于后续查询，默认世界始终存在
-Scope.h[CB8T]: F:声明权威侧分房、绑定与观战、遗忘和按房间统计接口 | R:code:src-runtime/Scope.cpp | A:Id,ScopeStats,Stats,bindPlayer,bindMob,spectate | S:生命周期操作在权威游戏线程进行，0为默认世界，非零代次进程内永不重用
+Scope.cpp[IE9L]: F:实现代次作用域与角色映射，导出可见性和对局托管函数表 | R:code:src-runtime/Scope.h,code:sdk/include/bedrock_throw_match_api.h,code:src-runtime/Smoke.h | A:GetBedrockThrowScopeApi,GetBedrockThrowMatchApi,configure,mayAffect,consumption | S:零号是默认世界，托管房间未配置时拒绝动作，队号零表示个人模式，死亡不撤回已投出的伤害资格，解绑会失效
+Scope.h[CB8T]: F:声明分房、绑定与观战、对局权限判定、消耗计数及房间统计 | R:code:src-runtime/Scope.cpp | A:bindPlayer,manage,configure,mayThrow,mayAffect,consumption | S:只用于权威游戏线程，默认世界为零，非零代次进程内不复用
 
 ===E:/code/LL3/Plugins/Game/BedrockThrow/src-server/core/===
 Server.cpp[EG9M]: F:协调独立服和内置服的加载、会话握手、权威逻辑推进和断开清理 | R:code:src-common/LoaderVersion.h,code:src-runtime/Scope.h,code:src-runtime/visibility/Visibility.h | A:load,startIntegrated,stopIntegrated | S:先核对加载器再激活目录，切换维度保留房间，替换世界清场

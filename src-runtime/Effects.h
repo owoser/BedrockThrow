@@ -19,6 +19,7 @@ struct Payload {
     bool inHand = false;
     std::uint64_t scopeId = 0;
 };
+bool damageItem(std::int64_t target, std::int64_t owner, char* out, std::size_t capacity);
 bool installMessages();
 void uninstallMessages();
 void trigger(Level&, Dimension&, Payload const&, Vec3 const&, ActorUniqueID visual, Tick, int face);

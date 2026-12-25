@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "Game.h"
+#include "../sdk/include/bedrock_throw_match_api.h"
 #include "Effects.h"
 #include "Foley.h"
+#include "Flash.h"
 #include "Panel.h"
 #include "Scope.h"
 #include "Smoke.h"
@@ -233,7 +235,8 @@ struct Held {
     bool valid(Player& p) const {
         auto const actorId = p.getOrCreateUniqueID().rawID;
         if (!p.isAlive() || p.getPlayerGameType() == GameType::Spectator || bt::scope::spectator(actorId) ||
-            int(p.getDimensionId()) != dimension || scopeOf(p) != item.scopeId)
+            int(p.getDimensionId()) != dimension || scopeOf(p) != item.scopeId ||
+            !scope::mayThrow(item.scopeId, actorId, slot))
             return false;
         auto const& stack = p.getSelectedItem();
         if (lastItem && stack.isNull() && slot == p.getSelectedItemSlot()) return true;
@@ -241,8 +244,12 @@ struct Held {
                (action.deadline || original->matchesNetIdVariant(stack));
     }
     void consume(Player& p) {
-        if (item.debug && item.rules[rule::unlimited]) return;
-        if (!item.rules[p.isCreative() ? rule::creative : rule::survival]) return;
+        if (scope::managed(item.scopeId)) {
+            scope::consumption(item.owner.rawID, true);
+        } else {
+            if (item.debug && item.rules[rule::unlimited]) return;
+            if (!item.rules[p.isCreative() ? rule::creative : rule::survival]) return;
+        }
         ItemStack stack(p.getSelectedItem());
         lastItem = stack.mCount == 1;
         if (lastItem)
@@ -373,6 +380,8 @@ void handle(User& user, Player& p, TimedInput const& cmd, Tick tick) {
         // independent so several rooms cannot exhaust the whole level.
         constexpr std::size_t ServerGlobalSafetyLimit = 192;
         std::uint64_t const scope = scopeOf(p);
+        if (!bt::scope::mayThrow(scope, actorId, input.slot)) return;
+        if (bt::scope::managed(scope)) testing = false;
         std::size_t globalCount = flights.size() + effects::size();
         std::size_t scoped = bt::smoke::scopeSize(scope, false) + effects::scopeSize(scope);
         for (auto const& flight : flights) {
@@ -616,6 +625,53 @@ void game::input(Player& p, uint32_t session, Tick now, std::vector<TimedInput> 
         h.visible = true;
     }
 }
+
+namespace {
+int32_t BT_CALL matchStatus(int64_t actor, BtMatchStatus* out) {
+    if (!out || out->struct_size < sizeof(*out) || out->api_version != BT_MATCH_API_VERSION) return BT_INVALID;
+    auto level = ll::service::getLevel();
+    auto* p = level ? level->getPlayer(ActorUniqueID{actor}) : nullptr;
+    if (!p) return BT_NOT_FOUND;
+    auto session = panel::sessionOf(*p);
+    auto it = users.find(session);
+    out->ready = session && panel::current()[rule::enabled];
+    out->busy = session && it != users.end() && it->second.held.has_value();
+    out->consumed = scope::consumption(actor, false);
+    return BT_OK;
+}
+int32_t BT_CALL configureActor(uint64_t id, int64_t actor, uint32_t team, uint32_t flags, int32_t slot) {
+    if (!scope::configure(id, actor, team, flags, slot)) return BT_INVALID;
+    if (!(flags & BT_CAN_THROW)) {
+        auto level = ll::service::getLevel();
+        if (auto* p = level ? level->getPlayer(ActorUniqueID{actor}) : nullptr) {
+            auto it = users.find(panel::sessionOf(*p));
+            if (it != users.end() && it->second.held && it->second.held->item.scopeId == id) {
+                it->second.held->present(*p, it->second.held->action.start, BottlePose::Cancel);
+                drop(it->second);
+            }
+        }
+    }
+    return BT_OK;
+}
+int32_t BT_CALL resetActor(uint64_t id, int64_t actor) {
+    if (!scope::managed(id) || scope::of(actor) != id) return BT_NOT_FOUND;
+    flash::forget(ActorUniqueID{actor});
+    return BT_OK;
+}
+int32_t BT_CALL hasItem(char const* id) {
+    auto catalog = pack::authority();
+    return id && catalog && pack::find(*catalog, id) ? BT_OK : BT_NOT_FOUND;
+}
+constexpr BtMatchApi matchApi{
+    sizeof(BtMatchApi), BT_MATCH_API_VERSION,
+    [](uint64_t id) -> int32_t { return scope::manage(id) ? BT_OK : BT_INVALID; },
+    configureActor, resetActor, matchStatus, hasItem,
+    [](int64_t target, int64_t owner, char* out, uint32_t capacity) -> int32_t {
+        return effects::damageItem(target, owner, out, capacity) ? BT_OK : BT_NOT_FOUND;
+    }
+};
+} // namespace
+extern "C" __declspec(dllexport) BtMatchApi const* BT_CALL GetBedrockThrowMatchApi() { return &matchApi; }
 
 void game::leave(uint32_t session) {
     auto it = users.find(session);

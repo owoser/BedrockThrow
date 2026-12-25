@@ -256,6 +256,30 @@ int main() {
     assert(api->query_scope_stats(&countRequest, &count) == BT_NOT_FOUND);
     assert(api->query_smoke_line(&line, &lineResult) == BT_NOT_FOUND);
 
+    auto const arena = bt::scope::create();
+    assert(bt::scope::manage(arena));
+    assert(bt::scope::bindPlayer(arena, 10101));
+    assert(bt::scope::bindPlayer(arena, 10102));
+    assert(!bt::scope::mayThrow(arena, 10101, 2));
+    assert(bt::scope::configure(arena, 10101, 1, BT_CAN_THROW, 2));
+    assert(bt::scope::mayThrow(arena, 10101, 2));
+    assert(!bt::scope::mayThrow(arena, 10101, 1));
+    assert(!bt::scope::mayAffect(arena, 10101, 10102));
+    assert(!bt::scope::mayAffect(0, 777, 10102));
+    assert(bt::scope::configure(arena, 10102, 1, BT_TARGETABLE, 2));
+    assert(!bt::scope::mayAffect(arena, 10101, 10102));
+    assert(bt::scope::configure(arena, 10102, 2, BT_TARGETABLE, 2));
+    assert(bt::scope::mayAffect(arena, 10101, 10102));
+    assert(bt::scope::consumption(10101, true) == 1);
+    assert(bt::scope::consumption(10101, false) == 1);
+    assert(bt::scope::configure(arena, 10101, 1, 0, 2));
+    assert(!bt::scope::mayThrow(arena, 10101, 2));
+    assert(bt::scope::mayAffect(arena, 10101, 10102)); // Released before death.
+    assert(bt::scope::unbind(10101));
+    assert(!bt::scope::mayAffect(arena, 10101, 10102));
+    assert(bt::scope::destroy(arena));
+    assert(!bt::scope::mayAffect(arena, 10101, 10102));
+
     std::puts("PASS: scope generations, per-scope stats, smoke line and independent visibility ABI");
     return 0;
 }

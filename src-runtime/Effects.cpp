@@ -267,11 +267,12 @@ bool blocked(BlockSource& region, Vec3 from, Vec3 to) {
 }
 bool eligible(Actor& a, Player* owner, Payload const& item) {
     auto& r = item.rules;
-    if (!a.isAlive() || a.isSpectator()) return false;
+    if (!a.isAlive() || a.isSpectator() ||
+        !scope::mayAffect(item.scopeId, item.owner.rawID, a.getOrCreateUniqueID().rawID)) return false;
     if (!a.isPlayer()) return r[mobs] && a.hasCategory(ActorCategory::Mob);
     bool own = a.getOrCreateUniqueID() == item.owner;
     if (!r.affects(item.def.kind, own, a.isCreative(), a.isSpectator())) return false;
-    if ((item.def.kind == Frag || item.def.kind == Bottle) && panel::protectedTester(static_cast<Player&>(a)))
+    if (!scope::managed(item.scopeId) && (item.def.kind == Frag || item.def.kind == Bottle) && panel::protectedTester(static_cast<Player&>(a)))
         return false;
     if (own) return true;
     if (owner && !r[team]) {
@@ -415,7 +416,7 @@ void explosionEffect(Level& level, Dimension& dim, Vec3 pos, Payload const& item
                        : bottle ? r[blocks] && r[destroy]
                                 : false;
     float power = frag ? r[breakRadius] : number(cfg, {"power"}, 1.5f);
-    if (breaks && model.rawID != 0) {
+    if (breaks && !scope::managed(item.scopeId) && model.rawID != 0) {
         ExplodeComponent effect{};
         effect.mExplosionPower = std::clamp(power, 0.f, 16.f);
         effect.mMaxResistance = std::numeric_limits<float>::max();
@@ -703,7 +704,7 @@ void spread(Area& a, BlockSource& region, int face) {
     if (++nextFire == 0) ++nextFire;
     a.id = nextFire;
     a.cells = firezone::spread(r, face, [&](auto p) { return surface(region, location(a, p), r[water]); });
-    if (r[fire] && r[igniteBlocks]) {
+    if (r[fire] && r[igniteBlocks] && !scope::managed(a.item.scopeId)) {
         auto flame = Block::tryGetFromRegistry(HashedString("minecraft:fire"));
         BlockChangeContext context{};
         context.mTickSchedulingEnabled = true;
@@ -771,7 +772,7 @@ void syncFire(Level& level, Area& a, Tick age, bool changed, bool done = false) 
         if (!session) return true;
         bool old = a.viewers.contains(session);
         auto delta = p.getEyePos() - a.center;
-        bool near = !done && dot(delta, delta) <= 64 * 64;
+        bool near = !done && scopeOf(p) == a.item.scopeId && dot(delta, delta) <= 64 * 64;
         if (near) watching.insert(session);
         if ((!near && !old) || (near && old && !changed)) return true;
         FireArea pkt;
@@ -844,7 +845,7 @@ void burn(Level& level, Dimension& dim, Area& area, Tick age) {
             return !blocked(region, pos, nearest);
         });
         if (!hit) return;
-        if (r[a.isPlayer() ? ignitePlayer : igniteMob] && r[afterburn]) {
+        if (!scope::managed(area.item.scopeId) && r[a.isPlayer() ? ignitePlayer : igniteMob] && r[afterburn]) {
             auto before = fireTicks(a);
             a.setOnFire(int(r[afterburn]), true);
             if (a.isPlayer()) {
@@ -976,12 +977,24 @@ void trigger(Level& level, Dimension& dim, Payload const& item, Vec3 const& pos,
 
 void moveSmoke(ActorUniqueID model, Vec3 const& pos, std::uint64_t scopeId) { bt::smoke::moveCarrier(model, pos, scopeId); }
 
+bool damageItem(std::int64_t target, std::int64_t owner, char* out, std::size_t capacity) {
+    auto* label = Label::current;
+    if (!label || !out || label->target->getOrCreateUniqueID().rawID != target ||
+        label->item.owner.rawID != owner || !scope::managed(label->item.scopeId)) return false;
+    auto const& id = label->item.def.id;
+    if (capacity <= id.size()) return false;
+    std::copy(id.begin(), id.end(), out);
+    out[id.size()] = 0;
+    return true;
+}
+
 void tick(Level& level, Tick now) {
     bt::smoke::tick(level, static_cast<std::uint64_t>(now));
     bt::flash::tick(level, now);
     bt::perception::tick(level, static_cast<std::uint64_t>(now));
 
     for (auto& area : areas) {
+        if (!scope::alive(area.item.scopeId)) area.end = now;
         if (now >= area.end) {
             if (area.fire) {
                 scopedSound(level, area.dim, area.center, area.item.def, Cue::Out, .49f, 1,
