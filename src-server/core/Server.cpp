@@ -4,7 +4,9 @@
 #include "Flash.h"
 #include "Perception.h"
 #include "Panel.h"
+#include "Scope.h"
 #include "Trajectory.h"
+#include "visibility/Visibility.h"
 #include "pack/Registry.h"
 #include "pack/Commands.h"
 #include "ll/api/event/command/ServerCommandRegisterEvent.h"
@@ -37,6 +39,7 @@ class Server {
     ll::event::ListenerPtr join, leave, tick, stop;
     uint64_t now = 0;
     uint32_t serial = 0;
+    Level* activeLevel = nullptr;
     bool loadAttempted = false, registryReady = false;
 #ifdef BT_CLIENT
     // Re-bound by LL for every integrated-server world. Never cache a
@@ -47,6 +50,7 @@ class Server {
     void onJoin(Player& p) {
         if (!registryReady || p.getLevel().isClientSide()) return;
         std::optional<Hello> greeting;
+        auto const actorId = p.getOrCreateUniqueID().rawID;
         {
             std::lock_guard lock(guard);
             if (peers.contains(p.getNetworkIdentifier())) return;
@@ -59,11 +63,15 @@ class Server {
             connection.deadline = now + 200;
             peers.insert_or_assign(p.getNetworkIdentifier(), std::move(connection));
         }
+        bt::scope::forget(actorId);
+        bt::visibility::forget(actorId);
         greeting->sendTo(p);
     }
 
     void advance(Level& level) {
         if (!registryReady || level.isClientSide()) return;
+        if (activeLevel && activeLevel != &level) reset();
+        activeLevel = &level;
         panel::enter(level);
         std::vector<NetworkIdentifier> expired;
         {
@@ -102,6 +110,7 @@ class Server {
         });
         game::step(level, now);
         trajectory::tick(level, now);
+        bt::visibility::tick(level);
 #ifdef BT_CLIENT
         // Incompatible LAN guests cannot throw. Never disconnect the local host.
         return;
@@ -119,6 +128,9 @@ class Server {
 #endif
     }
     void reset() {
+        activeLevel = nullptr;
+        bt::scope::clear();
+        bt::visibility::clear();
         {
             std::lock_guard lock(guard);
             peers.clear();
@@ -227,6 +239,15 @@ class Server {
             effects::uninstallMessages();
             return false;
         }
+        if (!bt::visibility::enable()) {
+            bt::visibility::disable();
+            trajectory::disable();
+            trajectory::clear();
+            perception::disable();
+            flash::uninstallMessages();
+            effects::uninstallMessages();
+            return false;
+        }
         auto& bus = ll::event::EventBus::getInstance();
 #ifdef BT_CLIENT
         // LL clears and rebuilds the server CommandRegistrar for every world.
@@ -241,6 +262,9 @@ class Server {
         join = bus.emplaceListener<ll::event::PlayerJoinEvent>(
             [this](ll::event::PlayerJoinEvent& e) { onJoin(e.self()); });
         leave = bus.emplaceListener<ll::event::PlayerDisconnectEvent>([this](ll::event::PlayerDisconnectEvent& e) {
+            auto const actorId = e.self().getOrCreateUniqueID().rawID;
+            bt::scope::forget(actorId);
+            bt::visibility::forget(actorId);
             std::lock_guard lock(guard);
             auto it = peers.find(e.self().getNetworkIdentifier());
             if (it != peers.end()) {
@@ -264,6 +288,7 @@ class Server {
         return false;
     }
     bool disable() {
+        bt::visibility::disable();
         trajectory::disable();
         perception::disable();
         flash::uninstallMessages();
