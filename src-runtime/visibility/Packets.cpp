@@ -28,9 +28,9 @@
 #include "mc/network/packet/ChangeMobPropertyPacketPayload.h"
 #include "mc/network/packet/EmoteListPacketPayload.h"
 #include "mc/network/packet/EmotePacketPayload.h"
-#include "mc/network/packet/LevelSoundEventPacketPayload.h"
 #include "mc/network/packet/MobArmorEquipmentPacketPayload.h"
 #include "mc/network/packet/MobEffectPacketPayload.h"
+#include "mc/network/packet/MobEquipmentPacket.h"
 #include "mc/network/packet/MobEquipmentPacketPayload.h"
 #include "mc/network/packet/MotionPredictionHintsPacketPayload.h"
 #include "mc/network/packet/MoveActorAbsolutePacketPayload.h"
@@ -40,6 +40,7 @@
 #include "mc/network/packet/PlayerLocationPacketPayload.h"
 #include "mc/network/packet/PlayerUpdateEntityOverridesPacketPayload.h"
 #include "mc/network/packet/RemoveActorPacket.h"
+#include "mc/network/packet/SetActorDataPacket.h"
 #include "mc/network/packet/SetActorDataPacketPayload.h"
 #include "mc/network/packet/SetActorLinkPacketPayload.h"
 #include "mc/network/packet/SetActorMotionPacketPayload.h"
@@ -50,15 +51,18 @@
 #include "mc/network/packet/UpdateEquipPacketPayload.h"
 #include "mc/platform/UUID.h"
 #include "mc/server/ServerPlayer.h"
+#include "mc/world/ContainerID.h"
 #include "mc/world/actor/Actor.h"
 #include "mc/world/actor/ActorCategory.h"
 #include "mc/world/actor/Mob.h"
 #include "mc/world/actor/player/Player.h"
+#include "mc/world/actor/state/PropertyComponent.h"
 #include "mc/world/level/Level.h"
 #endif
 
 #include <algorithm>
 #include <atomic>
+#include <bitset>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -102,7 +106,10 @@ PayloadT const& payloadOf(::Packet const& packet) {
 
 struct RecipientKey {
     ::NetworkIdentifier network;
-    ::SubClientId subId = ::SubClientId::PrimaryClient;
+    ::SubClientId subId;
+
+    RecipientKey() = delete;
+    RecipientKey(::NetworkIdentifier const& net, ::SubClientId sub) : network(net), subId(sub) {}
 
     bool operator==(RecipientKey const&) const = default;
 };
@@ -131,26 +138,29 @@ struct ViewerState {
     std::unordered_map<std::uint64_t, std::int64_t> byRuntime;
 };
 
-struct RestoreGate {
-    RecipientKey viewer;
-    std::int64_t uniqueId = 0;
-    std::uint64_t runtimeId = 0;
-    std::uint64_t expireTick = 0;
-};
-
-struct ActiveRestore {
+struct SyncRestoreState {
     bool active = false;
-    RecipientKey viewer;
-    std::int64_t uniqueId = 0;
+    RecipientKey const* viewer = nullptr;
     std::uint64_t runtimeId = 0;
 };
 
-thread_local ActiveRestore activeRestore{};
+thread_local SyncRestoreState syncRestore{};
+
+struct ScopedRestoreScope {
+    SyncRestoreState previous;
+
+    ScopedRestoreScope(RecipientKey const& recipient, std::uint64_t targetRuntimeId) : previous(syncRestore) {
+        syncRestore = SyncRestoreState{true, &recipient, targetRuntimeId};
+    }
+
+    ~ScopedRestoreScope() { syncRestore = previous; }
+
+    ScopedRestoreScope(ScopedRestoreScope const&) = delete;
+    ScopedRestoreScope& operator=(ScopedRestoreScope const&) = delete;
+};
 
 std::shared_mutex cacheMutex;
 std::unordered_map<RecipientKey, ViewerState, RecipientKeyHash> viewers;
-std::vector<RestoreGate> restoreGates;
-std::uint64_t tickCounter = 0;
 std::uint64_t hiddenPairs = 0;
 std::atomic_bool enabledFlag{false};
 std::atomic_bool cacheNonEmpty{false};
@@ -254,10 +264,6 @@ bool packetTargetsActor(::Packet const& packet, UniqueMatch&& uniqueMatch, Runti
         auto const& p = payloadOf<::SpawnParticleEffectPacketPayload>(packet);
         return uniqueMatch(unwrap(p.mActorId).rawID);
     }
-    case ::MinecraftPacketIds::LevelSoundEvent: {
-        auto const& p = payloadOf<::LevelSoundEventPacketPayload>(packet);
-        return uniqueMatch(unwrap(p.mActor).rawID);
-    }
     case ::MinecraftPacketIds::SetActorLink: {
         auto const& p = payloadOf<::SetActorLinkPacketPayload>(packet);
         auto const& link = unwrap(p.mLink);
@@ -307,26 +313,11 @@ bool shouldDropLocked(ViewerState const& viewer, ::Packet const& packet) {
     return false;
 }
 
-bool packetMatchesGate(RestoreGate const& gate, ::Packet const& packet) {
-    auto matchId = [&](std::int64_t id) { return id != 0 && id == gate.uniqueId; };
-    auto matchRuntime = [&](std::uint64_t id) { return id != 0 && id == gate.runtimeId; };
-    return packetTargetsActor(packet, matchId, matchRuntime);
-}
-
-void pruneExpiredGatesLocked() {
-    std::erase_if(restoreGates, [&](RestoreGate const& gate) { return gate.expireTick <= tickCounter; });
-}
-
-[[maybe_unused]] void pushRestoreGate(RecipientKey const& viewer, std::int64_t uniqueId, std::uint64_t runtimeId) {
-    std::unique_lock lock(cacheMutex);
-    for (auto& gate : restoreGates) {
-        if (gate.viewer == viewer && gate.uniqueId == uniqueId) {
-            gate.runtimeId = runtimeId;
-            gate.expireTick = tickCounter + 1;
-            return;
-        }
-    }
-    restoreGates.push_back(RestoreGate{viewer, uniqueId, runtimeId, tickCounter + 1});
+bool isScopedArmorRecoveryPacket(::Packet const& packet) {
+    if (!syncRestore.active) return false;
+    if (packet.getId() != ::MinecraftPacketIds::MobArmorEquipment) return false;
+    auto const& p = payloadOf<::MobArmorEquipmentPacketPayload>(packet);
+    return unwrap(p.mRuntimeId).rawID == syncRestore.runtimeId;
 }
 
 bool nativelyTracked(::Player& viewer, ::Actor& target) {
@@ -355,18 +346,16 @@ bool filterOutbound(::NetworkIdentifier const& recipient, ::SubClientId subId, :
     if (!enabledFlag.load(std::memory_order_relaxed)) return false;
     RecipientKey key{recipient, subId};
 
-    if (activeRestore.active) {
-        if (!(key == activeRestore.viewer)) return true;
-    } else {
-        std::shared_lock lock(cacheMutex);
-        for (auto const& gate : restoreGates) {
-            if (packetMatchesGate(gate, packet)) return !(key == gate.viewer);
+    if (isScopedArmorRecoveryPacket(packet)) {
+        if (key == *syncRestore.viewer) {
+            // The restored observer gets the armor packet; keep normal hidden
+            // filtering only for any other target still hidden for this viewer.
+        } else {
+            return true;
         }
-        auto it = viewers.find(key);
-        if (it == viewers.end() || it->second.targets.empty()) return false;
-        return shouldDropLocked(it->second, packet);
     }
 
+    if (!cacheNonEmpty.load(std::memory_order_relaxed)) return false;
     std::shared_lock lock(cacheMutex);
     auto it = viewers.find(key);
     if (it == viewers.end() || it->second.targets.empty()) return false;
@@ -375,7 +364,6 @@ bool filterOutbound(::NetworkIdentifier const& recipient, ::SubClientId subId, :
 
 bool recipientTracked(::NetworkIdentifier const& recipient, ::SubClientId subId) {
     if (!enabledFlag.load(std::memory_order_relaxed)) return false;
-    if (activeRestore.active) return true;
     if (!cacheNonEmpty.load(std::memory_order_relaxed)) return false;
     RecipientKey key{recipient, subId};
     std::shared_lock lock(cacheMutex);
@@ -383,26 +371,12 @@ bool recipientTracked(::NetworkIdentifier const& recipient, ::SubClientId subId)
     return it != viewers.end() && !it->second.targets.empty();
 }
 
-[[maybe_unused]] bool restoreRestrictsPacket(::Packet const& packet) {
-    if (activeRestore.active) return true;
-    if (!enabledFlag.load(std::memory_order_relaxed)) return false;
-    std::shared_lock lock(cacheMutex);
-    for (auto const& gate : restoreGates) {
-        if (packetMatchesGate(gate, packet)) return true;
-    }
-    return false;
-}
+[[maybe_unused]] bool restoreRestrictsPacket(::Packet const& packet) { return isScopedArmorRecoveryPacket(packet); }
 
 void refreshEmptyLocked() { cacheNonEmpty.store(hiddenPairs != 0, std::memory_order_relaxed); }
 
 void syncLevel(::Level& level) {
-    if (!enabledFlag.load(std::memory_order_relaxed)) return;
-    {
-        std::unique_lock lock(cacheMutex);
-        ++tickCounter;
-        if (!restoreGates.empty()) pruneExpiredGatesLocked();
-    }
-    if (!cacheNonEmpty.load(std::memory_order_relaxed)) return;
+    if (!enabledFlag.load(std::memory_order_relaxed) || !cacheNonEmpty.load(std::memory_order_relaxed)) return;
 
     struct Entry {
         RecipientKey key;
@@ -421,19 +395,21 @@ void syncLevel(::Level& level) {
     if (entries.empty()) return;
 
     struct Update {
-        Entry entry;
+        RecipientKey key;
+        std::int64_t uniqueId = 0;
         std::uint64_t runtimeId = 0;
         bool alive = false;
         bool player = false;
         bool hasUuid = false;
         ::mce::UUID uuid{};
         std::string name;
+
+        Update(RecipientKey const& keyRef, std::int64_t id) : key(keyRef), uniqueId(id) {}
     };
     std::vector<Update> updates;
     updates.reserve(entries.size());
     for (auto const& entry : entries) {
-        Update update;
-        update.entry = entry;
+        Update update{entry.key, entry.uniqueId};
         if (auto* actor = level.fetchEntity(::ActorUniqueID{entry.uniqueId}, false)) {
             update.alive = true;
             update.runtimeId = unwrap(actor->getRuntimeID()).rawID;
@@ -450,10 +426,10 @@ void syncLevel(::Level& level) {
 
     std::unique_lock lock(cacheMutex);
     for (auto& update : updates) {
-        auto viewerIt = viewers.find(update.entry.key);
+        auto viewerIt = viewers.find(update.key);
         if (viewerIt == viewers.end()) continue;
         auto& viewer = viewerIt->second;
-        auto targetIt = viewer.targets.find(update.entry.uniqueId);
+        auto targetIt = viewer.targets.find(update.uniqueId);
         if (targetIt == viewer.targets.end()) continue;
         auto& target = targetIt->second;
         if (!update.alive) {
@@ -490,7 +466,6 @@ void syncLevel(::Level& level) {
     auto const uniqueId = unwrap(player.getOrCreateUniqueID()).rawID;
 
     std::unique_lock lock(cacheMutex);
-    std::erase_if(restoreGates, [&](RestoreGate const& gate) { return gate.viewer == key; });
     if (auto viewerIt = viewers.find(key); viewerIt != viewers.end()) {
         hiddenPairs -= viewerIt->second.targets.size();
         viewers.erase(viewerIt);
@@ -546,25 +521,32 @@ void sendRestoreActor(::Player& viewer, ::Actor& target) {
     if (!canRestore(viewer, target)) return;
 
     RecipientKey const viewerKey{viewer.getNetworkIdentifier(), viewer.getClientSubId()};
-    auto const uniqueId = unwrap(target.getOrCreateUniqueID()).rawID;
     auto const runtimeId = unwrap(target.getRuntimeID()).rawID;
-
-    ActiveRestore const previous = activeRestore;
-    activeRestore = ActiveRestore{true, viewerKey, uniqueId, runtimeId};
-    pushRestoreGate(viewerKey, uniqueId, runtimeId);
-
-    struct ResetActive {
-        ActiveRestore previous;
-        ~ResetActive() { activeRestore = previous; }
-    } reset{previous};
 
     if (auto spawn = target.tryCreateAddActorPacket()) {
         spawn->sendTo(viewer);
     }
-    if (target.isPlayer() || target.hasCategory(::ActorCategory::Mob)) {
-        static_cast<::Mob&>(target).refreshInventory();
+
+    auto property = target.getEntityContext().tryGetComponent<::PropertyComponent>();
+    ::SetActorDataPacket dataPacket{
+        target.getRuntimeID(), unwrap(target.mEntityData), property.as_ptr(), std::uint64_t{0}, true};
+    dataPacket.sendTo(viewer);
+
+    int selectedSlot = 0;
+    if (target.isPlayer()) {
+        selectedSlot = static_cast<::Player const&>(target).getSelectedItemSlot();
     }
-    target.refresh();
+    ::MobEquipmentPacket mainHand{
+        target.getRuntimeID(), target.getCarriedItem(), selectedSlot, selectedSlot, ::ContainerID::Inventory};
+    mainHand.sendTo(viewer);
+    ::MobEquipmentPacket offHand{
+        target.getRuntimeID(), target.getOffhandSlot(), 0, 0, ::ContainerID::Offhand};
+    offHand.sendTo(viewer);
+
+    if (target.isPlayer() || target.hasCategory(::ActorCategory::Mob)) {
+        ScopedRestoreScope scope{viewerKey, runtimeId};
+        static_cast<::Mob&>(target).sendArmor(::std::bitset<5>{0x1F});
+    }
 }
 
 } // namespace detail
@@ -822,7 +804,6 @@ void clear() {
     {
         std::unique_lock lock(cacheMutex);
         snapshot.swap(viewers);
-        restoreGates.clear();
         hiddenPairs = 0;
         refreshEmptyLocked();
     }
@@ -848,8 +829,6 @@ void clear() {
             }
         }
     }
-    std::unique_lock lock(cacheMutex);
-    restoreGates.clear();
 }
 
 std::vector<std::int64_t> tracked(::Player& viewer) {

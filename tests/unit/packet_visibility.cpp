@@ -362,6 +362,7 @@ int main() {
     ServerPlayer alice;
     ServerPlayer bob;
     ServerPlayer victim;
+    ServerPlayer charlie;
     Player aliceAlias;
     alice.uid = {1};
     alice.rid = {11};
@@ -382,6 +383,12 @@ int main() {
     victim.name = "victim";
     victim.dimension = 7;
     victim.level = nullptr;
+    charlie.uid = {4};
+    charlie.rid = {44};
+    charlie.network = {404};
+    charlie.name = "charlie";
+    charlie.dimension = 7;
+    charlie.level = nullptr;
     aliceAlias.uid = {1};
     aliceAlias.rid = {999};
     aliceAlias.network = {999};
@@ -411,8 +418,8 @@ int main() {
     item.type = ActorType::ItemEntity;
 
     Level level;
-    level.players = {&alice, &bob, &victim, &aliceAlias};
-    level.actors = {&mob, &other, &farMob, &crossDim, &item, &victim, &alice, &bob};
+    level.players = {&alice, &bob, &victim, &charlie, &aliceAlias};
+    level.actors = {&mob, &other, &farMob, &crossDim, &item, &victim, &alice, &bob, &charlie};
     ll::service::testLevel = &level;
     for (auto* actor : level.actors) actor->level = &level;
     for (auto* player : level.players) player->level = &level;
@@ -572,11 +579,17 @@ int main() {
         TestPacket<MinecraftPacketIds::SpawnParticleEffect, SpawnParticleEffectPacketPayload> p;
         body(p).mActorId = {100};
         assert(dropped(alice, p));
+        body(p).mActorId = {200};
+        assert(!dropped(alice, p));
     }
+    // Hearing remains available for sound localisation: ordinary sounds pass,
+    // including sounds attributed to the otherwise hidden target.
     {
         TestPacket<MinecraftPacketIds::LevelSoundEvent, LevelSoundEventPacketPayload> p;
         body(p).mActor = {100};
-        assert(dropped(alice, p));
+        assert(!dropped(alice, p));
+        body(p).mActor = {200};
+        assert(!dropped(alice, p));
     }
     {
         TestPacket<MinecraftPacketIds::SetActorLink, SetActorLinkPacketPayload> p;
@@ -670,6 +683,57 @@ int main() {
         assert(!dropped(alice, p));
     }
 
+    // Same-tick restore for two viewers plus third-party normal updates. The
+    // synchronous restore scope may only restrict this target's armor packet;
+    // unrelated packets for other viewers must keep flowing.
+    setHidden(bob, mob, true);
+    {
+        RecipientKey const scopeKey{charlie.network, charlie.subId};
+        ScopedRestoreScope scope{scopeKey, mob.rid.rawID};
+        {
+            TestPacket<MinecraftPacketIds::MobArmorEquipment, MobArmorEquipmentPacketPayload> p;
+            body(p).mRuntimeId = {1500};
+            assert(!dropped(charlie, p));
+            assert(dropped(bob, p));
+            assert(dropped(victim, p)); // visible third party, target armor restricted to scope viewer
+            body(p).mRuntimeId = {2000};
+            assert(!dropped(victim, p)); // unrelated armor packet still passes
+        }
+        {
+            TestPacket<MinecraftPacketIds::SetActorData, SetActorDataPacketPayload> p;
+            body(p).mId = {1500};
+            assert(!dropped(victim, p)); // target metadata is not the scoped broadcast type
+        }
+        {
+            TestPacket<MinecraftPacketIds::MoveAbsoluteActor, MoveActorAbsolutePacketPayload> p;
+            body(p).mMoveData.mRuntimeId = {1500};
+            assert(!dropped(victim, p));
+        }
+        {
+            TestPacket<MinecraftPacketIds::LevelSoundEvent, LevelSoundEventPacketPayload> p;
+            body(p).mActor = {100};
+            assert(!dropped(victim, p));
+        }
+    }
+    {
+        TestPacket<MinecraftPacketIds::MobArmorEquipment, MobArmorEquipmentPacketPayload> p;
+        body(p).mRuntimeId = {1500};
+        assert(!dropped(victim, p)); // no persistent gate after the scope ends
+    }
+    detail::restored.clear();
+    setHidden(alice, mob, false);
+    setHidden(bob, mob, false);
+    assert(detail::restored.size() == 2);
+    assert((detail::restored[0] == std::pair<std::int64_t, std::int64_t>{1, 100}));
+    assert((detail::restored[1] == std::pair<std::int64_t, std::int64_t>{2, 100}));
+    {
+        TestPacket<MinecraftPacketIds::MobArmorEquipment, MobArmorEquipmentPacketPayload> p;
+        body(p).mRuntimeId = {1500};
+        assert(!dropped(alice, p));
+        assert(!dropped(bob, p));
+        assert(!dropped(charlie, p)); // third-party normal update survives both restores
+    }
+
     // Player targets are matched by UUID/name even when AddPlayer carries an
     // unknown new runtime ID (untracked respawn).
     detail::removed.clear();
@@ -698,6 +762,7 @@ int main() {
 
     // Restoration preconditions: dead, cross-dimension and no longer natively
     // tracked targets must not receive a restore broadcast.
+    setHidden(alice, mob, true);
     mob.alive = false;
     detail::restored.clear();
     setHidden(alice, mob, false);
