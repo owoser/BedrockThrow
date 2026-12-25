@@ -33,3 +33,7 @@ python -B scripts/foley.py
 ```
 
 `build/listen/` 生成五组分类 WAV、打火机与吹灭各三组试听、单声道素材合集与动作试听。动作试听依次为回插、M67 蓄力投掷、放烟、闪光、吹灭与燃烧瓶破碎，部分等待时间做了压缩，游戏内另有个人音量和距离衰减。
+
+## 烟雾逐观察者包过滤参考
+
+`src-runtime/visibility/` 的逐观察者出站包过滤、隐藏/恢复配对与生命周期边界参考了 [Ieckseyr/HologramLib](https://github.com/Ieckseyr/HologramLib) 的 `platform/levilamina/src/view/` 与 `platform/levilamina/src/visibility/`，对应提交 `01bc85951d72c07d97bf418dcc26c34be085ed27`。仅参考并内联其 MIT 许可部分的思路；未引入上游 LGPL-3.0 `FloatingTextManager` 代码、外部库或构建前置。完整 MIT 许可与版权声明见 [LICENSES/HologramLib-MIT.txt](LICENSES/HologramLib-MIT.txt)。

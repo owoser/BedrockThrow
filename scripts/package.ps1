@@ -105,6 +105,7 @@ foreach ($target in $targets) {
     Add-ArchiveFile $files "${prefix}BedrockThrow.dll" $dllPath
     Add-ArchiveFile $files "${prefix}btpack.exe" $btpackExe
     Add-ArchiveFile $files "${prefix}btpack-LICENSE.txt" $btpackLicense
+    Add-ArchiveFile $files "${prefix}HologramLib-MIT.txt" (Join-Path $repo 'LICENSES/HologramLib-MIT.txt')
 
     Add-ArchiveTree $files (Join-Path $repo 'packs/default') "${prefix}packs/default"
     Add-ArchiveTree $files (Join-Path $repo 'schemas') "${prefix}schemas"

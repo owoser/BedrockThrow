@@ -32,6 +32,8 @@ def unpack(file, dest, prefix):
     mod = dest / prefix
     assert (mod / "BedrockThrow.dll").stat().st_size > 0
     assert (mod / "btpack.exe").is_file() and (mod / "btpack-LICENSE.txt").is_file()
+    notice = Path(__file__).resolve().parent.parent / "LICENSES" / "HologramLib-MIT.txt"
+    assert (mod / "HologramLib-MIT.txt").read_bytes() == notice.read_bytes()
     assert (mod / "packs/default/pack.json").is_file()
     return mod
 
