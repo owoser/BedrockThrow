@@ -46,7 +46,7 @@
 
 `version.lua` 为完整模组版本的唯一来源，建议首个里程碑为 `0.1.0`，标签使用 `v0.1.0`。客户端、服务端、清单与 SDK 归档共享同一完整版本。协议版本、ABI 版本、资源包数字版本和注册表修订单独维护，并在打包时生成兼容矩阵。不得手工维护两份共享源码。
 
-| 拟定产物 | 内容 |
+| 拟定产物（并非 0.4.0 全部已生成） | 内容 |
 | --- | --- |
 | `client/BedrockThrow-client-v<version>.mcmod` | 客户端模组、清单和必要的客户端配置 |
 | `server/BedrockThrow-server-v<version>.zip` | 服务端模组、清单、行为包、配套资源包和世界引用样例 |
@@ -54,12 +54,14 @@
 | `BedrockThrow-<version>-source.zip` | 与构建对应的源码、构建脚本、公开资源源文件和依赖说明 |
 | `SHA256SUMS` | 本次所有归档的校验和 |
 
+表中是拟定的包系列，不代表每个版本都会生成全部归档。0.4.0 当前实际生成的是 `../Artifacts/BedrockThrow/` 下的 `client/BedrockThrow-client-v0.4.0.mcmod`、`server/BedrockThrow-server-v0.4.0.zip`、`developer-v0.4.0/`、`BedrockThrow-developer-v0.4.0.zip` 与 `tutorial/v0.4.0/`。`BedrockThrow-0.4.0-sdk.zip`、`BedrockThrow-0.4.0-source.zip` 与通用 `SHA256SUMS` 仍是后续拟定产物，当前未交付。根校验清单为 `../Artifacts/BedrockThrow/SHA256-v0.4.0.txt`，教程清单为 `../Artifacts/BedrockThrow/tutorial/v0.4.0/SHA256-v0.4.0.txt`。
+
 0.4.0 的 TaCZ 适配随 `BedrockThrow` 本体交付，不新增独立模组、DLL、清单或分发包，也不把 TaCZ 代码、枪包、贴图或音效打入本仓发行包。未安装 TaCZ 或版本不匹配时继续启用内置能力并记录降级原因。首轮只按已核验的 `1.2.0-beta.3` 接口设计，不对尚未确认的 Beta 4 接口作兼容承诺。完整设计见[0.4.0 设计规范草案](<基岩投掷 (BedrockThrow) — 烟雾、闪光、生物感知遮蔽与防腐层技术规范.md>)。源归档需检查可直接取得的资源内容，避免仅包含外部存储指针。发行说明列出双端精确版本、资源安装位置、兼容组合、变更和已知限制。仓库创建、首次公开推送和正式发行是不同操作。当前仅公开开发原型，未正式发行。
 
-精简开发者包由仓库脚本复现。脚本从 `version.lua` 读取完整版本，检查输入客户端 mcmod 的 `manifest.json` 为 `name=BedrockThrow`、`platform=client` 且版本一致，并要求清单及 `btpack.exe`、`btpack-LICENSE.txt` 各唯一，再取包内同版文件。归档仅含 `btpack.exe`、`快速开始.txt`、`schemas/` 4 个文件、`examples/packs/` 12 个 JSON/必要贴图及 `LICENSES/` 4 个许可/声明，不包含网站、截图、整仓文档、源码、SDK 或默认资源包；输出已存在时拒绝覆盖。
+精简开发者包由仓库脚本复现。脚本每次从当前工作树读取 `version.lua`、`schemas/`、`examples/packs/`、`LICENSES/`、根 `LICENSE` 与 `THIRD_PARTY_NOTICES.md`，并从 `--client` 指定的客户端 mcmod 取 `btpack.exe` 与 `btpack-LICENSE.txt`。复现与客户端同版的交付包时，必须在版本一致、内容匹配的干净检出中运行，混合工作树的结果只能作本地验证。包内 `LICENSES/GPL-3.0-only.txt` 当前取自根 `LICENSE`。脚本校验客户端 `manifest.json` 的 `name=BedrockThrow`、`platform=client` 与版本一致，并要求清单及两个 btpack 条目各唯一。归档仅含 `btpack.exe`、`快速开始.txt`、`schemas/` 4 个文件、`examples/packs/` 12 个 JSON/必要贴图及 `LICENSES/` 4 个许可/声明，不包含网站、截图、整仓文档、源码、SDK 或默认资源包；输出已存在时拒绝覆盖。
 
-在仓库根目录执行。`scripts\build.ps1` 生成的客户端包位于相对路径 `..\Artifacts\BedrockThrow\client\`；以下命令只生成新的 `build/` 包，不写入 Artifacts。若目标 ZIP 已存在，脚本会直接拒绝，请换一个新输出路径。
+在仓库根目录执行。`scripts/build.ps1` 生成的客户端包位于相对路径 `../Artifacts/BedrockThrow/client/`；以下命令只生成新的 `build/` 包，不写入 Artifacts。若目标 ZIP 已存在，脚本会直接拒绝，请换一个新输出路径。
 
 ```powershell
-python -B scripts\package-developer.py --client ..\Artifacts\BedrockThrow\client\BedrockThrow-client-v0.4.0.mcmod --output build\BedrockThrow-developer-v0.4.0.zip
+python -B ./scripts/package-developer.py --client ../Artifacts/BedrockThrow/client/BedrockThrow-client-v0.4.0.mcmod --output build/BedrockThrow-developer-v0.4.0.zip
 ```

@@ -1,6 +1,15 @@
 # 第一个 Throw Pack：蓝色烟雾弹
 
-本教程从空目录开始，制作一个继承 M18 烟雾弹、带自定义烟色和半径属性的测试包。命令示例假设当前目录是带 `btpack.exe` 的模组根目录（发行包解压后的目录或源码环境中的工具目录）；独立工具不需要 Python。
+本教程可从空目录开始，也可直接使用解压后的 `BedrockThrow-developer-v0.4.0.zip`，制作一个继承 M18 烟雾弹、带自定义烟色和半径属性的测试包。命令示例假设当前目录是含 `btpack.exe` 的工作根（开发者包解压目录或其他同结构目录）；独立工具不需要 Python。
+
+解压开发者包后，根目录包含 `btpack.exe`、`快速开始.txt`、`schemas/` 和 `examples/packs/`。`快速开始.txt` 给出从创建到打包的短流程，字段定义在 `schemas/`，三份完整示例位于 `examples/packs/`，其中 `examples` 是它们的工作根。可直接在解压目录运行：
+
+```powershell
+.\btpack.exe validate .\examples --json
+.\btpack.exe compile --root .\examples --output .\out-examples
+```
+
+`快速开始.txt` 中的 `create --root . --id demo` 会在包根生成 `packs/demo` 脚手架。`demo` 与教程的 `test` 是不同包 ID，可以同时使用。真正不能重复安装的是同一 ID 的两份内容，例如本教程 `create --id test` 生成的脚手架与 `examples/packs/test` 完整示例，或同一个包的展开目录与 ZIP。
 
 ::: tip 完整示例与脚手架不同
 仓库的 `examples/packs/test/` 是完整演示包：`test:blue_smoke` 为**钴蓝烟雾弹**，含自制图标/实体贴图、固定钴蓝烟色粒子，以及 `M18 烟雾弹 + 蓝色染料（minecraft:blue_dye）` 的无序合成配方。`btpack.exe create` 只生成脚手架，默认复用 M18 官方贴图，不生成配方和自定义 PNG。
