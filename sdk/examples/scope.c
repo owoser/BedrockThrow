@@ -45,6 +45,16 @@ int32_t bt_example_bind_inputs(const BtScopeApi* api, uint64_t scope_id, int64_t
     return api->spectate(&spectator);
 }
 
+int32_t bt_example_query_scope_stats(const BtScopeApi* api, uint64_t scope_id, BtScopeCountResult* result) {
+    if (!api || !result || api->api_version != BT_SCOPE_API_VERSION ||
+        api->struct_size < sizeof(*api) || !api->query_scope_stats)
+        return BT_INVALID;
+    BtScopeIdRequest request = {sizeof(request), BT_SCOPE_API_VERSION, scope_id};
+    result->struct_size = sizeof(*result);
+    result->api_version = BT_SCOPE_API_VERSION;
+    return api->query_scope_stats(&request, result);
+}
+
 int32_t bt_example_destroy_scope(const BtScopeApi* api, uint64_t scope_id) {
     if (!api || !scope_id || api->api_version != BT_SCOPE_API_VERSION || api->struct_size < sizeof(*api) ||
         !api->destroy_scope)

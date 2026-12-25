@@ -1,15 +1,26 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 #include <cstdint>
+#include <vector>
 
 namespace bt::scope {
 using Id = std::uint64_t;
+
+struct ScopeStats {
+    Id scopeId = 0;
+    std::uint64_t players = 0;
+    std::uint64_t mobs = 0;
+    std::uint64_t spectators = 0;
+    std::uint64_t activeSmoke = 0;
+};
 
 struct Stats {
     std::uint64_t scopes = 0;
     std::uint64_t players = 0;
     std::uint64_t mobs = 0;
     std::uint64_t spectators = 0;
+    std::uint64_t activeSmoke = 0;
+    std::vector<ScopeStats> byScope;
 };
 
 // All lifecycle operations are authoritative game-thread operations. Scope 0
@@ -27,4 +38,5 @@ bool spectator(std::int64_t actorId);
 void forget(std::int64_t actorId);
 void clear();
 Stats stats();
+bool scopeStats(Id id, ScopeStats& out);
 } // namespace bt::scope

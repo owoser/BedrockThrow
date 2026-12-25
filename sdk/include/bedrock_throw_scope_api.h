@@ -47,7 +47,18 @@ typedef struct BtScopeStats {
     uint64_t players;
     uint64_t mobs;
     uint64_t spectators;
+    uint64_t active_smoke;
 } BtScopeStats;
+
+typedef struct BtScopeCountResult {
+    uint32_t struct_size;
+    uint32_t api_version;
+    uint64_t scope_id;
+    uint64_t players;
+    uint64_t mobs;
+    uint64_t spectators;
+    uint64_t active_smoke;
+} BtScopeCountResult;
 
 typedef struct BtScopeSmokeLineRequest {
     uint32_t struct_size;
@@ -87,7 +98,9 @@ typedef struct BtScopeVisibilityResult {
  * game-thread operations. Scope 0 addresses the default world; non-zero scope
  * generations are unique and invalidated by destroy_scope. Spectators are
  * receive-only bindings. actor_id is the real signed ActorUniqueID.rawID.
- * query_smoke_line uses min_thickness 0 for the default one-block threshold. */
+ * query_smoke_line uses min_thickness 0 for the default one-block threshold.
+ * stats reports global totals; query_scope_stats reports one scope (0 is the
+ * default world). active_smoke counts active smoke volumes in that scope. */
 typedef struct BtScopeApi {
     uint32_t struct_size;
     uint32_t api_version;
@@ -104,6 +117,8 @@ typedef struct BtScopeApi {
                                    BtScopeVisibilityResult* result);
     int32_t(BT_CALL* query_outline)(const BtScopeVisibilityRequest* request,
                                     BtScopeVisibilityResult* result);
+    int32_t(BT_CALL* query_scope_stats)(const BtScopeIdRequest* request,
+                                        BtScopeCountResult* result);
 } BtScopeApi;
 
 typedef const BtScopeApi*(BT_CALL* GetBedrockThrowScopeApiFn)(void);

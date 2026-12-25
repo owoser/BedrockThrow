@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "Scope.h"
 #include "../sdk/include/bedrock_throw_scope_api.h"
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -124,25 +125,57 @@ void clear() {
 }
 
 Stats stats() {
-    auto& s = state();
-    std::lock_guard lock(s.guard);
     Stats result;
-    result.scopes = s.scopes.size();
-    for (auto const& [actor, binding] : s.actors) {
-        (void)actor;
-        switch (binding.role) {
-        case Role::Player:
-            ++result.players;
-            break;
-        case Role::Mob:
-            ++result.mobs;
-            break;
-        case Role::Spectator:
-            ++result.spectators;
-            break;
+    std::unordered_map<Id, ScopeStats> byScope;
+    {
+        auto& s = state();
+        std::lock_guard lock(s.guard);
+        result.scopes = s.scopes.size();
+        byScope.emplace(0, ScopeStats{0});
+        for (auto const& [scopeId, unused] : s.scopes) {
+            (void)unused;
+            byScope.emplace(scopeId, ScopeStats{scopeId});
+        }
+        for (auto const& [actor, binding] : s.actors) {
+            (void)actor;
+            auto& entry = byScope.try_emplace(binding.scope, ScopeStats{binding.scope}).first->second;
+            switch (binding.role) {
+            case Role::Player:
+                ++entry.players;
+                ++result.players;
+                break;
+            case Role::Mob:
+                ++entry.mobs;
+                ++result.mobs;
+                break;
+            case Role::Spectator:
+                ++entry.spectators;
+                ++result.spectators;
+                break;
+            }
         }
     }
+    result.byScope.reserve(byScope.size());
+    for (auto& [scopeId, entry] : byScope) {
+        entry.activeSmoke = bt::smoke::scopeSize(scopeId);
+        result.activeSmoke += entry.activeSmoke;
+        result.byScope.push_back(entry);
+    }
+    std::sort(result.byScope.begin(), result.byScope.end(),
+              [](ScopeStats const& a, ScopeStats const& b) { return a.scopeId < b.scopeId; });
     return result;
+}
+
+bool scopeStats(Id id, ScopeStats& out) {
+    if (!alive(id)) return false;
+    auto const snapshot = stats();
+    for (auto const& entry : snapshot.byScope) {
+        if (entry.scopeId != id) continue;
+        out = entry;
+        return true;
+    }
+    out = ScopeStats{id};
+    return true;
 }
 } // namespace bt::scope
 
@@ -212,6 +245,19 @@ int32_t BT_CALL stats(BtScopeRequest const* request, BtScopeStats* result) {
     result->players = current.players;
     result->mobs = current.mobs;
     result->spectators = current.spectators;
+    result->active_smoke = current.activeSmoke;
+    return BT_OK;
+}
+
+int32_t BT_CALL queryScopeStats(BtScopeIdRequest const* request, BtScopeCountResult* result) {
+    if (!validHeader(request) || !validHeader(result)) return BT_INVALID;
+    bt::scope::ScopeStats current;
+    if (!bt::scope::scopeStats(request->scope_id, current)) return BT_NOT_FOUND;
+    result->scope_id = current.scopeId;
+    result->players = current.players;
+    result->mobs = current.mobs;
+    result->spectators = current.spectators;
+    result->active_smoke = current.activeSmoke;
     return BT_OK;
 }
 
@@ -236,10 +282,19 @@ int32_t queryVisibility(BtScopeVisibilityRequest const* request, BtScopeVisibili
     if (!validHeader(request) || !validHeader(result) || !validActorId(request->viewer_id) ||
         !validActorId(request->target_id))
         return BT_INVALID;
-    bool const hidden = request->viewer_id != request->target_id &&
-                        bt::visibility::hidden(request->viewer_id, request->target_id);
+    bool hidden = false;
+    bool outlineHidden = false;
+    if (bt::scope::of(request->viewer_id) != bt::scope::of(request->target_id)) {
+        // A cross-match viewer must never learn whether the target is present,
+        // and the target outline is hidden even when no smoke is active.
+        hidden = true;
+        outlineHidden = true;
+    } else if (request->viewer_id != request->target_id) {
+        hidden = bt::visibility::hidden(request->viewer_id, request->target_id);
+        outlineHidden = bt::visibility::outlineHidden(request->viewer_id, request->target_id);
+    }
     result->hidden = hidden ? 1 : 0;
-    result->outline_visible = hidden ? 0 : 1;
+    result->outline_visible = outlineHidden ? 0 : 1;
     result->reserved[0] = result->reserved[1] = 0;
     return BT_OK;
 }
@@ -263,7 +318,8 @@ constexpr BtScopeApi api{sizeof(BtScopeApi),
                          stats,
                          querySmokeLine,
                          queryHidden,
-                         queryOutline};
+                         queryOutline,
+                         queryScopeStats};
 } // namespace
 
 #ifdef _WIN32

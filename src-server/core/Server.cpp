@@ -70,6 +70,7 @@ class Server {
 
     void advance(Level& level) {
         if (!registryReady || level.isClientSide()) return;
+        // Dimension travel keeps the same Level. Only a replaced world resets scope bindings.
         if (activeLevel && activeLevel != &level) reset();
         activeLevel = &level;
         panel::enter(level);
