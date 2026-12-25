@@ -49,9 +49,9 @@ python -B tests/check_audio.py
 - 64 项上限与容量错误。
 - `extends`、非法父 ID/飞行 ID、依赖版本、ZIP 安全展开。
 - 字段规范化、越界/步长错误、通用/Debug 防篡改。
-- 138 项规则与 `Rules.h`/`schemas/rules.json`/`item.schema.json` 同步，默认值与边界均对齐步长。
+- 141 项规则与 `Rules.h`/`schemas/rules.json`/`item.schema.json` 同步，默认值与边界均对齐步长；`smokeActive` 默认 32 且显式旧值保留，3 项 `General` 全局可见性开关默认 1 且不可被包修改。
 - Schema 1–6 旧配置、旧小半径闪光弹、继承与补丁迁移通过，Schema 7 显式冲突值被拒绝。
-- 64 物品各含 138 项规则时仍满足 256 KiB 目录快照上限，第 65 件被拒绝。
+- 64 物品各含 141 项规则（564 字节规则数组）时仍满足 256 KiB 目录快照上限，第 65 件被拒绝。
 - 资源生成回写 `smoke_particle` / `sounds`、图标与声音路径。
 - 编译失败不替换上次完整输出。
 - 行为包/资源包 manifest 内容版本指纹为 16 位安全分段，模块与依赖版本同步，规则单改不误改资源版本。
@@ -90,19 +90,20 @@ pwsh -NoProfile -File scripts/build.ps1
 | 图标 | 内置、自定义 display、SDK 附属菜单项同时存在 |
 | 包管理 | `default` 不可停用；客户端本地包切换/新增/删除/扫描均完全重启客户端；独立服只更新服务端包并重启，客户端重连；validate 不改 compiled，reload 仅规则热重载 |
 | 资源 | 自定义烟色粒子、声音映射、模型与透明排序 |
-| 玩法 | 本地与独立服动作、库存消耗、伤害/免伤、清场与重连 |
+| 玩法 | 本地与独立服动作、库存消耗、伤害/免伤、清场与重连；穿烟攻击保持允许 |
+| 作用域与可见性 | 默认世界 0 与非零作用域隔离、玩家/生物/观众绑定与销毁不复用；同作用域 9 点烟雾全遮挡连续 2 刻后按 `smokeHidePlayers`/`smokeHideMobs`/`smokeHideOutlines` 隐藏实体/轮廓、`pvpHideName` 控制烟外 PvP 名牌、跨作用域不可见；换房/切维度 `streamEpoch` 递增并丢弃旧流 |
+| 远距烟雾 | 所有画质共享 56 格可见距离，远距基础核心样本不占细节预算且不因画质消失，进入浓烟不叠整屏灰幕 |
 | 性能 | 64 项目录加载、菜单滚动、粒子上限、实例清理 |
 
 ## 0.4.0 当前验证边界
 
-截至 0.4.0 数据层提交，以下项目已有离线回归证据：
+当前源码（141 项规则/gen=3，Scope、可见性、`streamEpoch`、远距基础核心烟）与 R6 历史基线（`92a3a70`，138 项/gen=2）分开记录：
 
-- `Rules.h`、`rules.json` 与编译器内嵌字段同为 138 项。
-- 旧字段顺序保持，`back` 支持 12 与任意整数百分比，旧存档值保留。
-- Schema 1–6 迁移、Schema 7 严格校验、旧包继承与补丁、预设导入路径。
-- 64 物品目录容量与规则步长取整。
+- 规则数据层：`Rules.h`、`rules.json`、编译器内嵌字段与公开 schema 已同步 141 项；`smokeActive` 默认 32 与显式旧值保留、3 个全局可见性开关、gen=3 旧代际拒绝以及尺寸（`Rules` 564、`Settings` 前缀 588、`Change::Data` 704）有对应数据/单测断言。
+- Scope/可见性：新增 `scope_runtime`、`visibility_core`、`visibility_runtime`、`packet_visibility*`、`smoke_scope` 等离线单测文件；结果须在最终稳定树上运行后另记账，不能仅凭存在计为通过。
+- 构建与实机：`build/scope-integration/compile-server-5.log` 与 `compile-client-4.log` 记录当前工作树 Windows x64 release 双端编译与链接通过（已生成仓库内候选包 `build/scope-integration/candidate`，未写正式 Artifacts）。R6 记录的体素烟雾/闪光/感知/TaCZ 实机范围不覆盖当前 Scope、可见性、流代际与远距核心烟；这些当前均按未测处理，未启动隔离实机。
 
-体素烟雾、三通道闪光、生物感知、内部 TaCZ 适配及双端实机表现仍在集成验证。上述数据层测试不替代双端构建、客户端实机、独立服联调和性能采样。
+上述数据层测试不替代双端构建、客户端实机、独立服联调和性能采样。
 
 ## 报告纪律
 

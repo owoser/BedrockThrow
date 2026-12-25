@@ -29,6 +29,8 @@ BedrockThrow — 原创美术与文档采用 CC BY 4.0；C++ 核心采用 GPL-3.
 
 若修改了美术或文档，请注明“已修改”，并链接到对应许可文本。商业或闭源使用 SDK 时仍须保留 MIT 版权与许可声明；若同时集成 GPL 核心代码，则整体分发仍受 GPL-3.0-only 约束。
 
-## 第三方声明
+## 第三方与上游致谢
 
-完整列表见仓库根 `THIRD_PARTY_NOTICES.md`。文档站仅引用公开项目与技术名称；Minecraft、Mojang、LeviLamina 等名称归其各自权利人所有，本项目不声称官方关联或背书。
+- 双端构建依赖 LeviLamina `26.60.14` 与 levibuildscript `0.6.2`，按各自上游许可使用；Minecraft、Mojang、LeviLamina 等名称归其各自权利人所有，本项目不声称官方关联或背书。
+- 逐观察者出站包过滤、隐藏/恢复配对与生命周期实现参考了 [Ieckseyr/HologramLib](https://github.com/Ieckseyr/HologramLib) 的 `platform/levilamina/src/view/` 与 `visibility/` 中 MIT 许可部分（参考提交 `01bc85951d72c07d97bf418dcc26c34be085ed27`）。MIT 版权与许可全文见仓库 `LICENSES/HologramLib-MIT.txt`，不引入其 LGPL `FloatingTextManager` 或上游构建前置。
+- 声音素材来源、CC0 作者与 CC BY 4.0 署名见 `THIRD_PARTY_NOTICES.md` 与仓库根来源说明；完整第三方列表以仓库根 `THIRD_PARTY_NOTICES.md` 为准。

@@ -33,7 +33,7 @@ X(smokeRadius, M18, "烟雾半径（格）", 6, 1, 12, .5)
 | `bottle` | `Molotov` |
 | 全部 `kind` | 共享 `Perception` 页，可同时出现在物品菜单中 |
 
-通用规则、创造测试与 Debug 不显示在单个投掷物页，包也不能覆盖。M18 的历史 `selfSmoke` / `creativeSmoke` 仍保留在协议字段顺序中以兼容旧存档。纯本机画质、无障碍与展示参数由本机 UI 管理，不进入权威 `Rules`。
+通用规则、创造测试与 Debug 不显示在单个投掷物页，包也不能覆盖。当前 `General` 页包含 12 项既有全局项与 3 项烟雾可见性全局开关：`smokeHidePlayers`、`smokeHideMobs`、`smokeHideOutlines`（默认 1），可在 Alt+B 通用设置调整，分别控制烟中玩家/生物实体与轮廓隐藏；现有 `pvpHideName` 留在共享 `Perception` 页控制烟外 PvP 名牌。`smokeActive` 默认 32、标签为“每作用域活跃烟团上限”，旧存档或旧包显式写入的 8 原样保留。M18 的历史 `selfSmoke` / `creativeSmoke` 仍保留在协议字段顺序中以兼容旧存档。纯本机画质、无障碍与展示参数由本机 UI 管理，不进入权威 `Rules`。
 
 ## menu.fields 与自动合并
 
@@ -51,7 +51,7 @@ struct MenuField {
 UI 的 `editorFields(item)` 策略：
 
 1. 先把 `item.fields` 声明的字段按声明顺序加入，使用作者的 label、control、range。
-2. 再把该 `kind` 所属模块的其余适用字段补齐，确保每个模块属性都可编辑。
+2. 再把该 `kind` 所属模块的其余适用字段补齐，确保每个模块属性都可编辑；`General`/`Debug` 只进入全局/调试页，不进入单物品页。
 3. 过滤全局/Debug 字段和明确隐藏的 legacy 字段；不合法或重复 Key 在编译阶段先报错。
 4. 控件类型由声明与实际范围推导：布尔形状 → 开关；离散小范围/curve/tint → 枚举；`number/input` → 数字输入；其余 → 滑条 + 数字输入。
 5. 数字输入解析后校验有限性、范围和步长；兼容 `Ctrl+V` 粘贴数值与中英文搜索。

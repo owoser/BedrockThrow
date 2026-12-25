@@ -27,17 +27,20 @@
 
 许可正文与署名见[来源清单](../THIRD_PARTY_NOTICES.md)。第三方内容按自身条款记录，无法授权的内容替换或排除。SDK 的许可只覆盖相应文件，不能代替对组合分发方式的审查。
 
+逐观察者出站包过滤、隐藏/恢复配对与生命周期实现参考了 [Ieckseyr/HologramLib](https://github.com/Ieckseyr/HologramLib) 的 `platform/levilamina/src/view/` 与 `platform/levilamina/src/visibility/`（提交 `01bc85951d72c07d97bf418dcc26c34be085ed27`）中 MIT 许可的部分。仅参考并内联其思路，不引入上游 LGPL-3.0 `FloatingTextManager`、外部库或构建前置；MIT 许可与版权声明保存在 [LICENSES/HologramLib-MIT.txt](../LICENSES/HologramLib-MIT.txt)，并列入 `THIRD_PARTY_NOTICES.md`。
+
 初次核对所用上游材料如下。正式打包时按锁定的实际依赖复核。
 
 - `LiteLDev/LeviLamina@v26.60.14` 的 `README.md`、`COPYING`、`COPYING.LESSER` 和 `xmake.lua`。区分公开部分、目标运行数据和实际带入包中的文件。
 - `MRUIAW/TACZ-Bedrock@v1.2.0-beta.3` 的 `README.md`、`LICENSE`、`docs/API-SDK.md` 和 `xmake.lua`。区分代码与默认枪包素材。项目不附带 TaCZ 的默认枪包、贴图或音效。
+- `Ieckseyr/HologramLib@01bc859` 的 `platform/levilamina/src/view/`、`visibility/` 与相关许可声明。仅参考 MIT 部分的可见性思路并保留许可文本；不引入 LGPL 的 `FloatingTextManager` 或上游构建依赖。
 
 ## 3. 协作与检查
 
 建议短分支开发，通过合并请求进入 `main`。改动协议、公共头文件或素材时，同步提交对应文档、兼容测试或来源记录。每次合并优先检查以下内容。
 
 1. 从干净目录构建基础双端和纯逻辑测试，确认无需私有仓库与本机参考文件。
-2. 使用 C11 与 C++20 各编译一次 SDK 最小消费者，验证布局、导出和旧版前缀兼容。
+2. 使用 C11 与 C++20 各编译一次 SDK 最小消费者（含客户端菜单、服务端只读查询与 Scope v1），验证布局、导出和旧版前缀兼容；验证状态与实机边界分开记录。
 3. 校验清单、资源依赖、命名空间、动画引用、资源修订和双端完整版本。0.4.0 的 TaCZ 适配随本体构建另跑有依赖、缺依赖与版本不匹配路径，不生成独立分发包。
 4. 检查包清单、第三方声明、凭据与个人路径。真实客户端和 BDS 单独在隔离环境验证，不能用自动构建代替。
 5. 维护变更记录、已知问题和迁移说明。兼容性变更写明受影响的端、协议、ABI 或资源。

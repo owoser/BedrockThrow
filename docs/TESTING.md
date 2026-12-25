@@ -4,7 +4,15 @@
 
 下表为验收目标，已测范围单列。离线单测、编辑器预览、双端实机和对外发布分别记录。一个阶段的通过不代替另一个阶段的结果。
 
-## 0.4.0 R6 阶段状态（2026-12-25，第二轮补证与收尾）
+## 当前集成轮次（2026-12-25 后续，未完成验证）
+
+R6 之后的当前工作树已接入 141 项规则/gen=3、Scope v1、逐观察者可见性/轮廓、`streamEpoch` 与远距基础核心烟；下表状态只代表最终稳定源码提交前的记录，**不得把源码接入、离线数据检查或单测文件名当作构建/实机通过**。
+
+- 数据与规则：`Rules.h`、`tools/btpack/fields.py`、`schemas/rules.json`、`item.schema.json`、默认包与示例已同步 141 项和 `smokeActive` 默认 32；`tests/test_fields.py`/`test_compiler.py`/`tests/unit/rules.cpp`/`menu.cpp`/`migration.cpp`/`registry.cpp`/`session_binding.cpp` 已更新计数、尺寸、显式旧值保留与 gen=3 拒绝旧代际断言；新增 `tests/unit/rules_scope.cpp` 覆盖新开关与旧配置兼容。当前工作树 Python 全量数据测试 `tests/test_*.py` 运行 106/106 通过；这仅证明数据与编译器夹具，原生 Scope/可见性/烟雾单测不在本次结论内。
+- Scope/可见性：`tests/unit/scope_runtime.cpp`、`visibility_core.cpp`、`visibility_runtime.cpp`、`packet_visibility*.cpp`、`smoke_scope.cpp` 等文件已加入源码树；本页不把其存在或未重新运行的离线结果写成通过。统一双端 release 构建已通过（`compile-server-5.log`/`compile-client-4.log`），并已生成仓库内候选包 `build/scope-integration/candidate`（未写正式 Artifacts），未进入隔离实机。
+- 构建与烟雾体验：`build/scope-integration/compile-server-5.log` 与 `compile-client-4.log` 记录双端 release 配置、编译与链接通过（已生成仓库内候选包 `build/scope-integration/candidate`，未写正式 Artifacts）；`SmokeView`/`SmokeRender` 的核心样本、`streamEpoch` 换房清场、可见性实体/轮廓隐藏和穿烟攻击保持允许仍需在隔离环境进行双端多人、重进、切维度和性能验证，当前保持“未测”。
+
+## 0.4.0 R6 阶段状态（2026-12-25，第二轮补证与收尾；历史基线 `92a3a70`，138 项/gen=2）
 
 本节在 R6 第一批基础上并入第二轮记录并完成收尾。构建收据 `build/bt04-lab/r6/runs/smoke6/READY4.txt` 对应源码 `92a3a70`；`flow-53` 的数据与时间证据已纳入，清理与恢复结果见下。本轮 `0.4.0` 是本地开发包与隔离测试包，非正式发行；不把局部帧、自动门禁或隔离测试包扩写为完整音频或正式实机放行。R5 与更早记录保留在历史节。
 
@@ -232,6 +240,8 @@
 | 模拟宿主 | 禁投、免消耗、友伤、闪光豁免与助攻、AI 烟雾视线、HUD 让渡和同维度分局清场 |
 | SDK | C11 / C++20 最小消费者、短表和尾部扩展、缺符号和错误版本、重复注册、带活跃实例注销、回调内清场和重载 |
 | 网络与配置 | 无效数值、过长消息、未知定义、旧快照、重复删除、配置回滚、注册表修订与断线恢复 |
+| 作用域与可见性 | 默认世界 0 与非零作用域隔离；玩家/生物/观众绑定、解绑、销毁与代次不复用；跨作用域目标不可见；同作用域烟雾全遮挡 2 刻确认实体/轮廓隐藏、`smokeHidePlayers`/`smokeHideMobs`/`smokeHideOutlines` 分别关闭、`pvpHideName` 保持；穿烟攻击仍可命中；换房/切维度/同会话 `streamEpoch` 递增与迟到的旧代际包丢弃；断线、清场、禁停恢复隐藏包 |
+| 远距基础烟 | 低/中/高画质与粒子回退下所有 56 格内活跃烟团都可见；远距烟团保有独立于细节预算的核心样本；进入烟团时近眼核心样本不形成全屏灰幕；自定义粒子烟团仍跳过标准采样 |
 | 性能 | 空服基线、典型负载、配置上限、超上限、清场后恢复。记录 TPS、MSPT 分位数、客户端帧时、网络量、活跃数和预算耗尽次数 |
 
 每轮压测固定地图、视距、模拟距离、配置、双端版本和采样时长，分别记录预热、采样与清场恢复。先测基线再确定数值目标。出现重复结算、崩溃、清场泄漏或库存异常时停止扩大负载，保留最小复现。

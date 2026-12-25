@@ -12,7 +12,7 @@ BedrockThrow 采用双端共享源码 + 独立运行适配的结构。文档站�
 | `src-common/state/` | 动作、引信、火焰、音频等纯状态规则 |
 | `src-client/core/` | 输入、预测、世界显示、音频客户端 |
 | `src-client/ui/` | Alt+B 面板、属性模型、图标和菜单扩展 |
-| `src-runtime/` | 本地/服务端共用运行管理与效果结算 |
+| `src-runtime/` | 本地/服务端共用运行管理、效果结算、`Scope` 作用域与 `visibility` 逐观察者出站包过滤 |
 | `src-server/` | 独立服入口与玩家连接协调 |
 | `tools/btpack/` | Throw Pack 解析、继承、资源生成、缓存与独立 `btpack.exe` 的源码 |
 | `sdk/` | C ABI 头文件与示例 |
@@ -43,7 +43,7 @@ authority Catalog ──► Settings 编码同步 ──► client view Catalog
 
 `/bt packs reload` 只走 `preview → sameResources → panel::reload`，资源或物品结构一旦变化就拒绝。客户端本地包需完全重启客户端；独立服只需更新服务端包并重启服务端，客户端保持同版核心并重新连接接收资源。
 
-0.4.0 的规则表、Schema 7 迁移和编译器数据层已通过离线回归。烟雾、闪光、感知等新运行时与实机表现需在[构建与测试](/development/testing)中单独记录，离线通过不等于双端实机通过。
+0.4.0 的规则表（当前 141 项）、Schema 7 迁移和编译器数据层已有离线回归。当前源码使用 `Hello` gen=3，并接入对局作用域（Scope）、逐观察者烟雾可见性/轮廓、`streamEpoch` 与每作用域默认 32 烟团；当前工作树已通过 Windows x64 release 双端编译与链接（已生成仓库内候选包 `build/scope-integration/candidate`，未写正式 Artifacts），这些新运行时的隔离实机表现仍需在[构建与测试](/development/testing)中单独记录，R6 历史基线（138 项/gen=2）不替代当前验收。离线与构建通过不等于双端实机通过。
 
 ## 修改原则
 

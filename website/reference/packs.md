@@ -27,7 +27,7 @@
 | `name` | 中文显示名称 |
 | `kind` | `frag`、`smoke`、`flash`、`bottle` 之一 |
 | `item` | 原版物品属性，如 `max_stack_size`、`creative_group` |
-| `rules` | 138 项规范规则字段；允许当前 kind 模块与共享 `Perception` 页 |
+| `rules` | 141 项规范规则字段；允许当前 kind 模块与共享 `Perception` 页；`General` 全局开关由运行时规则页管理 |
 | `trigger` | `timer`、`impact`、`rest` |
 | `physics` | 速度、重力缩放、阻力、弹跳、摩擦等有限数值对象 |
 | `effects` | `damage` / `explosion` / `smoke` / `flash` / `tinnitus` / `fire_area` / `status_effect` / `particle` / `sound` / `light` / `knockback` 等对象，可复合 |
@@ -38,18 +38,19 @@
 
 ### 0.4.0 规则扩展与兼容
 
-规范规则从 89 项扩展到 138 项，旧字段顺序不变，新字段全部追加在后面。
+规范规则从 89 项扩展到 141 项，旧字段顺序不变，新字段全部追加在后面；其中末尾 3 项为 `General` 全局烟雾可见性开关。
 
 | 模块 | 0.4.0 新增范围 |
 | --- | --- |
 | M18 | `smokeVoxelSize`、`smokeHeight`、`smokeVoxels`、`smokeActive`、`smokeCarve*` 射线挖洞、`smokeWalk*` 穿行扰动 |
 | M67 | `dispelRadius`、`dispelStrength`、`dispelHold`、`dispelRefill` |
 | M84 | `flashFullRadius`、`flashConcussRadius`、`blind*`、`deaf*`、`concuss*`、玻璃透射、烟雾视觉衰减、玩家与友军控制缩放 |
-| Perception | 18 项共享感知规则，供所有 `kind` 的物品菜单与包配置使用 |
+| Perception | 18 项共享感知规则（含 `pvpHideName` 烟外 PvP 名牌开关），供所有 `kind` 的物品菜单与包配置使用 |
+| General（全局新增） | `smokeHidePlayers`、`smokeHideMobs`、`smokeHideOutlines`（默认 1）；全局权威开关，包不可覆盖，Alt+B 通用设置页可调 |
 
 旧 `blind` 和 `ringing` 仍保留旧总时长语义。缺少新曲线字段时，编译器按旧值派生 `blindHold`/`blindFade` 与 `deafHold`/`deafRecover` 并产生 `W_LEGACY_RULE_MIGRATION` 警告。`back` 的默认值改为 12%、步长为 1，显式旧值继续保留。旧 Schema 1–6 若只有合法小 `flashRadius`，迁移会先收敛新半径默认值再校验，Schema 7 的显式冲突值直接拒绝。
 
-M18 的 `smokeHeight` 默认值为 5 格，`smokeRadius` 6 格与 `smokeVoxels` 4096 体素预算保持不变。烟雾由落点地面向上覆盖，烟顶随扩散和烟冠相位起伏。旧存档、预设或第三方包已经显式写入的 `3.5` 会原样保留，不随默认值更新改写。
+M18 的 `smokeHeight` 默认值为 5 格，`smokeRadius` 6 格与 `smokeVoxels` 4096 体素预算保持不变。烟雾由落点地面向上覆盖，烟顶随扩散和烟冠相位起伏。旧存档、预设或第三方包已经显式写入的 `3.5` 会原样保留，不随默认值更新改写。`smokeActive` 已调整为默认 **32**（每作用域活跃烟团上限，原默认 8），旧包、预设或存档显式写入的 `8` 同样原样保留。
 
 ### 烟色与 `smoke_particle`
 
@@ -211,7 +212,7 @@ ZIP 包会被安全展开；拒绝越界路径与危险条目。绝对路径、�
 | 项目 | 上限 / 约束 |
 | --- | --- |
 | 物品总数 | 64 |
-| 规范规则 | 138 项，旧 89 项顺序不变 |
+| 规范规则 | 141 项，旧 89 项顺序不变；含 3 项 `General` 全局烟雾可见性开关 |
 | 目录/包数量 | 64（运行时快照） |
 | 物品菜单字段 | 256 |
 | 物品声音映射 | 128 |

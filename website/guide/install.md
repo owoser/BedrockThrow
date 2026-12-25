@@ -8,7 +8,7 @@
 - 正式替换前关闭游戏/服务器，并备份世界、`mods/BedrockThrow`、包源目录和配置文件。
 
 ::: info 0.4.0 验证边界
-规则表、Schema 7 迁移、编译器、默认包和教学包已完成离线回归。体素烟雾、三通道闪光、生物感知、内部 TaCZ 适配和双端实机联调仍在推进，实际验证范围见[构建与测试](/development/testing)。
+规则表（141 项）、Schema 7 迁移、编译器、默认包和教学包已有离线回归。体素烟雾、三通道闪光、生物感知、Scope/逐观察者可见性、`streamEpoch`、远距基础烟与内部 TaCZ 适配的当前工作树已通过 Windows x64 release 双端编译与链接（已生成仓库内候选包 `build/scope-integration/candidate`，未写正式 Artifacts），隔离实机联调仍未完成，实际验证范围见[构建与测试](/development/testing)。当前双端必须来自同一 0.4.0 构建（`Hello` gen=3）；旧 gen=1/gen=2 开发构建即使版本号相同也不能混搭。
 :::
 
 ::: tip 两种运行方式不要混淆
