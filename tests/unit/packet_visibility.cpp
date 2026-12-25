@@ -326,11 +326,13 @@ struct RemoveActorPacketPayload {
 namespace bt::visibility::packets::detail {
 inline std::vector<std::pair<std::int64_t, std::int64_t>> removed;
 inline std::vector<std::pair<std::int64_t, std::int64_t>> restored;
+inline bool enabledAtRestore = false;
 
 void sendRemoveActor(::Player& viewer, std::int64_t targetUniqueId) {
     removed.emplace_back(viewer.getOrCreateUniqueID().rawID, targetUniqueId);
 }
 void sendRestoreActor(::Player& viewer, ::Actor& target) {
+    enabledAtRestore = bt::visibility::packets::enabledFlag.load(std::memory_order_relaxed);
     restored.emplace_back(viewer.getOrCreateUniqueID().rawID, target.getOrCreateUniqueID().rawID);
 }
 } // namespace bt::visibility::packets::detail
@@ -426,6 +428,13 @@ int main() {
 
     assert(enable());
     assert(enable());
+    {
+        // With no hidden state and no restore scope, multicast takes the
+        // direct passthrough without scanning recipients.
+        TestPacket<MinecraftPacketIds::SetActorData, SetActorDataPacketPayload> p;
+        body(p).mId = {2000};
+        assert(!needsRecipientFiltering(p));
+    }
 
     // Self-hide is rejected by pointer and by shared unique ID.
     setHidden(alice, alice, true);
@@ -446,6 +455,27 @@ int main() {
     detail::removed.clear();
     setHidden(alice, mob, true);
     assert(detail::removed.empty());
+
+    // Multicast filtering builds one allowed recipient list and preserves
+    // ordering and sub-client identity without re-dispatching through hooks.
+    {
+        std::vector<NetworkIdentifierWithSubId> ids{
+            {alice.network, alice.subId},
+            {alice.network, SubClientId::Client2},
+            {bob.network, bob.subId},
+            {charlie.network, charlie.subId},
+        };
+        TestPacket<MinecraftPacketIds::SetActorData, SetActorDataPacketPayload> p;
+        body(p).mId = {1000};
+        assert(needsRecipientFiltering(p));
+        auto allowed = filterRecipients(ids, p);
+        assert(allowed.size() == 3);
+        assert(allowed[0].id == ids[1].id && allowed[0].subClientId == ids[1].subClientId);
+        assert(allowed[1].id == ids[2].id && allowed[1].subClientId == ids[2].subClientId);
+        assert(allowed[2].id == ids[3].id && allowed[2].subClientId == ids[3].subClientId);
+        body(p).mId = {2000};
+        assert(filterRecipients(ids, p).size() == ids.size());
+    }
 
     // Spawn packets are matched by unique ID even when runtime ID is new/unknown.
     {
@@ -691,13 +721,23 @@ int main() {
         RecipientKey const scopeKey{charlie.network, charlie.subId};
         ScopedRestoreScope scope{scopeKey, mob.rid.rawID};
         {
+            std::vector<NetworkIdentifierWithSubId> ids{
+                {alice.network, alice.subId},
+                {bob.network, bob.subId},
+                {charlie.network, charlie.subId},
+                {victim.network, victim.subId},
+            };
             TestPacket<MinecraftPacketIds::MobArmorEquipment, MobArmorEquipmentPacketPayload> p;
             body(p).mRuntimeId = {1500};
             assert(!dropped(charlie, p));
             assert(dropped(bob, p));
             assert(dropped(victim, p)); // visible third party, target armor restricted to scope viewer
+            auto allowed = filterRecipients(ids, p);
+            assert(allowed.size() == 1);
+            assert(allowed[0].id == charlie.network && allowed[0].subClientId == charlie.subId);
             body(p).mRuntimeId = {2000};
             assert(!dropped(victim, p)); // unrelated armor packet still passes
+            assert(filterRecipients(ids, p).size() == ids.size());
         }
         {
             TestPacket<MinecraftPacketIds::SetActorData, SetActorDataPacketPayload> p;
@@ -836,7 +876,9 @@ int main() {
     detail::restored.clear();
     setHidden(alice, mob, true);
     detail::restored.clear();
+    detail::enabledAtRestore = false;
     disable();
+    assert(detail::enabledAtRestore); // restoration runs before hooks and enable state unwind
     assert(detail::restored.size() == 1);
     assert((detail::restored.back() == std::pair<std::int64_t, std::int64_t>{1, 100}));
     {

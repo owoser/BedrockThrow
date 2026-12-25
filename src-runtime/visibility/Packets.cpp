@@ -362,7 +362,7 @@ bool filterOutbound(::NetworkIdentifier const& recipient, ::SubClientId subId, :
     return shouldDropLocked(it->second, packet);
 }
 
-bool recipientTracked(::NetworkIdentifier const& recipient, ::SubClientId subId) {
+[[maybe_unused]] bool recipientTracked(::NetworkIdentifier const& recipient, ::SubClientId subId) {
     if (!enabledFlag.load(std::memory_order_relaxed)) return false;
     if (!cacheNonEmpty.load(std::memory_order_relaxed)) return false;
     RecipientKey key{recipient, subId};
@@ -371,7 +371,22 @@ bool recipientTracked(::NetworkIdentifier const& recipient, ::SubClientId subId)
     return it != viewers.end() && !it->second.targets.empty();
 }
 
-[[maybe_unused]] bool restoreRestrictsPacket(::Packet const& packet) { return isScopedArmorRecoveryPacket(packet); }
+bool needsRecipientFiltering(::Packet const& packet) {
+    if (!enabledFlag.load(std::memory_order_relaxed)) return false;
+    return isScopedArmorRecoveryPacket(packet) || cacheNonEmpty.load(std::memory_order_relaxed);
+}
+
+std::vector<::NetworkIdentifierWithSubId> filterRecipients(
+    ::std::vector<::NetworkIdentifierWithSubId> const& ids,
+    ::Packet const& packet
+) {
+    std::vector<::NetworkIdentifierWithSubId> allowed;
+    allowed.reserve(ids.size());
+    for (auto const& entry : ids) {
+        if (!filterOutbound(entry.id, entry.subClientId, packet)) allowed.push_back(entry);
+    }
+    return allowed;
+}
 
 void refreshEmptyLocked() { cacheNonEmpty.store(hiddenPairs != 0, std::memory_order_relaxed); }
 
@@ -567,8 +582,6 @@ LL_TYPE_INSTANCE_HOOK(
     origin(id, packet, recipientSubId);
 }
 
-thread_local bool dispatchingPerRecipient = false;
-
 LL_TYPE_INSTANCE_HOOK(
     PacketVisibilitySendToClients,
     ll::memory::HookPriority::Normal,
@@ -578,29 +591,17 @@ LL_TYPE_INSTANCE_HOOK(
     ::std::vector<::NetworkIdentifierWithSubId> const& ids,
     ::Packet const& packet
 ) {
-    if (dispatchingPerRecipient) return;
-
-    bool needsPerRecipient = restoreRestrictsPacket(packet);
-    if (!needsPerRecipient) {
-        for (auto const& entry : ids) {
-            if (recipientTracked(entry.id, entry.subClientId)) {
-                needsPerRecipient = true;
-                break;
-            }
-        }
-    }
-    if (!needsPerRecipient) {
+    if (!needsRecipientFiltering(packet)) {
         origin(ids, packet);
         return;
     }
-
-    dispatchingPerRecipient = true;
-    struct ResetDispatch {
-        ~ResetDispatch() { dispatchingPerRecipient = false; }
-    } reset;
-    for (auto const& entry : ids) {
-        this->sendToClient(entry.id, packet, entry.subClientId);
+    auto allowed = filterRecipients(ids, packet);
+    if (allowed.empty()) return;
+    if (allowed.size() == ids.size()) {
+        origin(ids, packet);
+        return;
     }
+    origin(allowed, packet);
 }
 
 ll::event::ListenerPtr tickListener;
@@ -646,12 +647,16 @@ void disable() {
         tickListener.reset();
         if (disconnectListener) bus.removeListener(disconnectListener);
         disconnectListener.reset();
+        // Restore while packet hooks are still active so per-viewer restores
+        // never broadcast to other clients.
+        clear();
         PacketVisibilitySendToClients::unhook();
         PacketVisibilityNetSend::unhook();
         hooksInstalled = false;
+    } else {
+        clear();
     }
     enabledFlag.store(false, std::memory_order_release);
-    clear();
 }
 
 #else // BT_PACKET_VISIBILITY_UNIT_TEST
@@ -662,8 +667,8 @@ bool enable() {
 }
 
 void disable() {
-    enabledFlag.store(false, std::memory_order_release);
     clear();
+    enabledFlag.store(false, std::memory_order_release);
 }
 
 #endif
