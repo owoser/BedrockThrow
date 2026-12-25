@@ -256,8 +256,6 @@ void tick(Level& level) {
 
         struct Drained {
             bool reset = false;
-            bool dead = false;
-            bool teleported = false;
             std::vector<std::int64_t> hiddenTargets;
             std::vector<PairKey> previous;
         } drained;
@@ -278,15 +276,13 @@ void tick(Level& level) {
             }
             if (!scopeValid || !alive || teleported) {
                 drained.reset = true;
-                drained.dead = !alive;
-                drained.teleported = teleported;
                 model.drainViewer(viewerId, [&](PairKey const& key, bool wasHidden) {
                     if (wasHidden) drained.hiddenTargets.push_back(key.target);
                 });
-                if (drained.dead || drained.teleported || !scopeValid) {
-                    model.drainTarget(viewerId, [](PairKey const&, bool) {});
-                    viewers.erase(viewerId);
-                }
+                // Keep reverse pairs owned by other viewers. Their own tick
+                // normalizes or restores them using the observer's current
+                // target state instead of silently dropping their packet cache.
+                viewers.erase(viewerId);
             }
             if (scopeValid && alive) viewers[viewerId] = ViewerTrack{dimension, viewerPos, true};
             if (!drained.reset) drained.previous = model.keysForViewer(viewerId);

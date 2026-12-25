@@ -186,6 +186,7 @@ inline std::vector<PacketEvent> packetEvents;
 inline std::vector<std::int64_t> trackedIds;
 inline bool packetsEnabled = false;
 inline bool packetReenterVisible = true;
+inline std::unordered_map<std::int64_t, std::unordered_set<std::int64_t>> packetHiddenTargets;
 
 namespace bt::visibility::packets {
 inline bool enable() {
@@ -194,19 +195,38 @@ inline bool enable() {
     return true;
 }
 inline void disable() {
+    packetHiddenTargets.clear();
     packetsEnabled = false;
     packetEvents.push_back(PacketEvent{PacketEvent::Disable});
 }
-inline void clear() { packetEvents.push_back(PacketEvent{PacketEvent::Clear}); }
+inline void clear() {
+    packetHiddenTargets.clear();
+    packetEvents.push_back(PacketEvent{PacketEvent::Clear});
+}
 inline std::vector<std::int64_t> tracked(Player&) { return trackedIds; }
 inline void setHidden(Player& viewer, Actor& target, bool hidden) {
     // Must be able to query visibility without blocking: no state lock is held.
     auto v = viewer.id.rawID;
     auto t = target.id.rawID;
     packetReenterVisible = bt::visibility::hidden(v, t) || bt::visibility::outlineHidden(v, t) || !hidden;
+    if (hidden) {
+        packetHiddenTargets[v].insert(t);
+    } else if (auto it = packetHiddenTargets.find(v); it != packetHiddenTargets.end()) {
+        it->second.erase(t);
+        if (it->second.empty()) packetHiddenTargets.erase(it);
+    }
     packetEvents.push_back(PacketEvent{PacketEvent::Hidden, v, t, hidden, 0});
 }
 inline void forget(std::int64_t actorId) {
+    for (auto it = packetHiddenTargets.begin(); it != packetHiddenTargets.end();) {
+        if (it->first == actorId) {
+            it = packetHiddenTargets.erase(it);
+            continue;
+        }
+        it->second.erase(actorId);
+        if (it->second.empty()) it = packetHiddenTargets.erase(it);
+        else ++it;
+    }
     packetEvents.push_back(PacketEvent{PacketEvent::Forget, 0, 0, false, actorId});
 }
 } // namespace bt::visibility::packets
@@ -274,6 +294,20 @@ int countEvents(PacketEvent::Kind kind, std::int64_t viewer = 0, std::int64_t ta
         if (target && e.target != target) continue;
         if (matchHidden && e.hidden != hidden) continue;
         ++count;
+    }
+    return count;
+}
+
+bool packetLayerHidden(std::int64_t viewer, std::int64_t target) {
+    auto it = packetHiddenTargets.find(viewer);
+    return it != packetHiddenTargets.end() && it->second.contains(target);
+}
+
+std::size_t packetLayerHiddenPairs() {
+    std::size_t count = 0;
+    for (auto const& [viewer, targets] : packetHiddenTargets) {
+        (void)viewer;
+        count += targets.size();
     }
     return count;
 }
@@ -415,6 +449,75 @@ int main() {
             if (bt::visibility::hidden(1, 1000 + i)) ++hiddenCount;
         assert(hiddenCount == 530);
         assert(countEvents(PacketEvent::Hidden, 0, 0, true, true) == 530);
+    }
+    {
+        // Two players hide each other. Both model pairs and packet caches must exist.
+        resetWorld();
+        addPlayer(1, 0.f);
+        addPlayer(2, 10.f);
+        fullSmoke();
+        bt::visibility::tick(currentLevel);
+        bt::visibility::tick(currentLevel);
+        assert(bt::visibility::hidden(1, 2) && bt::visibility::hidden(2, 1));
+        assert(packetLayerHidden(1, 2) && packetLayerHidden(2, 1));
+        assert(packetLayerHiddenPairs() == 2);
+    }
+    {
+        // First-traversed viewer teleports while also being the other viewer's hidden target.
+        resetWorld();
+        auto* first = addPlayer(1, 0.f);
+        addPlayer(2, 10.f);
+        fullSmoke();
+        bt::visibility::tick(currentLevel);
+        bt::visibility::tick(currentLevel);
+        assert(packetLayerHidden(1, 2) && packetLayerHidden(2, 1));
+        first->pos = {30.f, 0.f, 0.f};
+        first->eye = {30.f, 1.62f, 0.f};
+        first->box = {{29.4f, 0.f, -.6f}, {30.6f, 1.8f, .6f}};
+        packetEvents.clear();
+        bt::visibility::tick(currentLevel);
+        bool value = true;
+        assert(!bt::visibility::hidden(1, 2) && !bt::visibility::hidden(2, 1));
+        assert(lastHiddenEvent(1, 2, &value) && !value);
+        value = true;
+        assert(lastHiddenEvent(2, 1, &value) && !value);
+        assert(!packetLayerHidden(1, 2) && !packetLayerHidden(2, 1));
+        assert(packetLayerHiddenPairs() == 0);
+    }
+    {
+        // First-traversed viewer changes dimension while the reverse viewer still tracks them.
+        resetWorld();
+        auto* first = addPlayer(1, 0.f);
+        addPlayer(2, 10.f);
+        fullSmoke();
+        bt::visibility::tick(currentLevel);
+        bt::visibility::tick(currentLevel);
+        assert(packetLayerHidden(1, 2) && packetLayerHidden(2, 1));
+        first->dimension = 1;
+        packetEvents.clear();
+        bt::visibility::tick(currentLevel);
+        bool value = true;
+        assert(!bt::visibility::hidden(1, 2) && !bt::visibility::hidden(2, 1));
+        assert(lastHiddenEvent(2, 1, &value) && !value);
+        assert(!packetLayerHidden(1, 2) && !packetLayerHidden(2, 1));
+        assert(packetLayerHiddenPairs() == 0);
+    }
+    {
+        // First-traversed viewer dies while hidden from the second viewer.
+        resetWorld();
+        auto* first = addPlayer(1, 0.f);
+        addPlayer(2, 10.f);
+        fullSmoke();
+        bt::visibility::tick(currentLevel);
+        bt::visibility::tick(currentLevel);
+        assert(packetLayerHidden(1, 2) && packetLayerHidden(2, 1));
+        first->alive = false;
+        packetEvents.clear();
+        bt::visibility::tick(currentLevel);
+        assert(!bt::visibility::hidden(1, 2) && !bt::visibility::hidden(2, 1));
+        assert(!packetLayerHidden(1, 2) && !packetLayerHidden(2, 1));
+        assert(packetLayerHiddenPairs() == 0);
+        assert(countEvents(PacketEvent::Forget, 0, 0, false, false) >= 1);
     }
     {
         // Teleport, dimension change, scope mismatch/destroy and death cleanup.
