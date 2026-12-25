@@ -22,18 +22,40 @@ struct Sample {
     std::uint32_t volumeId = 0;
     Form form = Form::Body;
     float coverage = 1.f; // Compensate for fewer lanes per cloud, within the global cap.
+    // Core samples are a deterministic per-volume display floor. They do not
+    // consume the quality-dependent detail budget and never depend on the
+    // client's view distance / quality tier.
+    bool core = false;
+    // True when the camera is inside this sample's source cloud.
+    bool eyeInside = false;
 };
 
+// All quality tiers share one visibility distance. Quality only changes the
+// extra detail layer, never which clouds can be seen.
+inline constexpr float SharedViewDistance = 56.f;
+// Guaranteed core sprites stay outside this radius so an eye inside a cloud
+// cannot turn into an opaque full-screen gray veil.
+inline constexpr float CoreNearEyeRadius = 1.45f;
+// The core layer is a quality-independent spatial/density floor. It scales with
+// the cloud's occupied volume instead of a fixed handful of sprites, and is
+// never cut by the detail view distance or detail budget.
+inline constexpr std::size_t MinCoreSamplesPerVolume = 12;
+inline constexpr std::size_t MaxCoreSamplesPerVolume = 48;
+// Even ordinary detail samples very close to the eye are capped per tick.
+inline constexpr std::size_t MaxNearEyeDetailPerTick = 2;
+
 struct SampleOptions {
-    int quality = 2; // 0 low, 1 medium, 2 high
+    int quality = 2; // 0 low, 1 medium, 2 high; affects the detail layer only
     std::uint32_t tick = 0;
-    std::uint32_t budget = 144;
-    float viewDistance = 48.f;
+    std::uint32_t budget = 144; // detail-layer cap; core samples are additional
+    float viewDistance = SharedViewDistance;
 };
 
 // Samples only existing, effective voxels reported by bt::smoke::Volume. A
 // carved or dispersed cell produces no candidate, so its opening remains open.
-// The function never expands the cloud or changes bt::smoke state.
+// Every visible active volume gets deterministic core samples outside the
+// detail budget; the detail layer remains bounded by options.budget and
+// quality. The function never expands the cloud or changes bt::smoke state.
 std::vector<Sample> sample(std::span<bt::smoke::Volume const> volumes, std::int32_t dimension,
                            bt::smoke::Vec3f eye, SampleOptions const& options);
 
@@ -49,8 +71,20 @@ bool shouldEmit(Sample const& sample, std::uint32_t tick, std::uint32_t lane);
 // authoritative density nor sample positions.
 float cameraCoverageScale(bt::smoke::Vec3f eye, bt::smoke::Vec3f at);
 
+inline float viewDistanceForQuality(int /*quality*/) noexcept { return SharedViewDistance; }
+
 inline std::uint32_t budgetForQuality(int quality, bool particlesOnly) {
     if (particlesOnly) quality = 0;
     return quality <= 0 ? 64u : quality == 1 ? 112u : 144u;
 }
+
+// Near-eye suppression is shared by the core selector and emission planner.
+bool coreNearEye(bt::smoke::Vec3f eye, bt::smoke::Vec3f at) noexcept;
+
+// Applies camera attenuation and deterministic emission tests. Core samples
+// outside the near-eye radius are always retained. Near-eye detail samples are
+// capped per tick so close billboards cannot stack into a full-screen veil.
+// Returned values index into `samples`.
+std::vector<std::size_t> selectEmissions(std::span<Sample const> samples, bt::smoke::Vec3f eye,
+                                         std::uint32_t tick);
 } // namespace bt::smokeview

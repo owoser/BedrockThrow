@@ -34,4 +34,30 @@ inline NameplateRule nameplateRule(pack::Catalog const& catalog) {
 inline NameplateRule nameplateRule(std::shared_ptr<pack::Catalog const> const& catalog) {
     return catalog ? nameplateRule(*catalog) : NameplateRule{};
 }
+
+// Global visibility switches shared by the smoke occlusion policy. They are
+// General-page rules, so every catalog item carries the current global value;
+// the existing M18 nameplate fields above remain independent.
+struct VisibilityRule {
+    bool hidePlayers = true;
+    bool hideMobs = true;
+    bool hideOutlines = true;
+};
+
+inline VisibilityRule visibilityRule(rule::Rules const& rules) {
+    VisibilityRule result;
+    result.hidePlayers = rules[rule::smokeHidePlayers] >= .5f;
+    result.hideMobs = rules[rule::smokeHideMobs] >= .5f;
+    result.hideOutlines = rules[rule::smokeHideOutlines] >= .5f;
+    return result;
+}
+
+inline VisibilityRule visibilityRule(pack::Catalog const& catalog) {
+    if (catalog.items.empty()) return {};
+    return visibilityRule(catalog.items.front().rules);
+}
+
+inline VisibilityRule visibilityRule(std::shared_ptr<pack::Catalog const> const& catalog) {
+    return catalog ? visibilityRule(*catalog) : VisibilityRule{};
+}
 } // namespace bt::smokeview

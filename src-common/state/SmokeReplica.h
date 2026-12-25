@@ -239,6 +239,13 @@ public:
             pending_.erase(it);
             return ApplyResult::Invalid;
         }
+        // Several snapshots can be assembled concurrently. Re-check the room
+        // cap at completion so pending chunks cannot push the replica past 32
+        // active volumes.
+        if (!findMutable(v.id) && volumes_.size() >= MaxActiveVolumes) {
+            pending_.erase(it);
+            return ApplyResult::Invalid;
+        }
         rebuildIndex(v);
         pending_.erase(it);
         markApplied(v.id, v.revision);

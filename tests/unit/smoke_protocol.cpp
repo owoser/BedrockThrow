@@ -98,7 +98,7 @@ static DeltaHeader singleCellDelta(Volume const& v, std::uint32_t session, std::
 
 int main() {
     static_assert(sizeof(WireCell) == 20);
-    static_assert(SnapshotPacketBytes == 4072 && SnapshotPacketBytes <= 4096);
+    static_assert(SnapshotPacketBytes == 4080 && SnapshotPacketBytes <= 4096);
     static_assert(DeltaPacketBytes <= 4096);
     static_assert(SnapshotChunkCells == 200);
     static_assert(MaxSnapshotChunks >= (DefaultMaxCells + SnapshotChunkCells - 1) / SnapshotChunkCells);

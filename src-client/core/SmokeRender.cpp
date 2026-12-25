@@ -8,6 +8,9 @@
 namespace bt::smokeview {
 namespace {
 constexpr float twoPi = 6.28318530718f;
+// When the camera itself is inside a smoke cloud, ordinary detail is throttled
+// strongly and the opaque guaranteed core is suppressed for that volume.
+constexpr float EyeInsideDetailScale = .12f;
 constexpr std::array<bt::smoke::Voxel, 6> normals{{{1, 0, 0}, {-1, 0, 0}, {0, 1, 0},
                                                     {0, -1, 0}, {0, 0, 1}, {0, 0, -1}}};
 
@@ -47,6 +50,8 @@ bt::smoke::Vec3f clampInsideCell(bt::smoke::Vec3f center, bt::smoke::Vec3f offse
             center.z + clampOffset(offset.z, cell)};
 }
 
+enum class CoreRole : std::uint8_t { Main = 0, Base, Recover, Vortex, Crown };
+
 struct Candidate {
     bt::smoke::Vec3f at{};
     std::uint8_t density = 0;
@@ -54,6 +59,8 @@ struct Candidate {
     std::uint8_t cluster = 0;
     std::uint32_t order = 0;
     float gain = 1.f;
+    Layer layer = Layer::Surface;
+    CoreRole role = CoreRole::Main;
 };
 
 struct Clearance {
@@ -249,20 +256,15 @@ ClearanceField buildClearance(bt::smoke::Volume const& volume) {
 }
 struct Candidates {
     std::vector<Candidate> base, surface, crown, interior, vortex, recovering;
+    std::vector<Candidate> core;
+    std::vector<bt::smoke::Vec3f> coreAnchors;
+    std::vector<bt::smoke::Voxel> coreVoxels;
+    std::size_t occupied = 0;
     std::uint32_t id = 0;
     std::uint8_t tint = 0;
+    float cellSize = .5f;
+    bool eyeInside = false;
 };
-
-bool inRange(bt::smoke::Vec3f eye, bt::smoke::Volume const& v, float view2) {
-    auto box = bt::smoke::bounds(v);
-    float size = v.config.cellSize;
-    float minX = float(box.min.x) * size, maxX = float(box.max.x + 1) * size;
-    float minY = float(box.min.y) * size, maxY = float(box.max.y + 1) * size;
-    float minZ = float(box.min.z) * size, maxZ = float(box.max.z + 1) * size;
-    bt::smoke::Vec3f near{std::clamp(eye.x, minX, maxX), std::clamp(eye.y, minY, maxY),
-                          std::clamp(eye.z, minZ, maxZ)};
-    return bt::smoke::dot(near - eye, near - eye) <= view2;
-}
 
 struct Lobe {
     float x = 0.f, z = 0.f, lift = .8f;
@@ -298,6 +300,133 @@ std::pair<std::uint8_t, float> crownCluster(bt::smoke::Vec3f center, bt::smoke::
     return {cluster, best};
 }
 
+bool sameAnchor(bt::smoke::Vec3f a, bt::smoke::Vec3f b) {
+    return a.x == b.x && a.y == b.y && a.z == b.z;
+}
+
+// A deterministic, quality-independent display floor per active volume. The
+// core layer is never cut by the detail view distance or detail budget. It
+// scales with the cloud's occupied volume and samples the authoritative cells
+// spatially and by local density, so wide clouds keep their silhouette,
+// openings and refills instead of a fixed handful of sprites. Carved cells
+// have no effective density and therefore contribute no anchors; near-eye
+// candidates are excluded and an engulfing cloud suppresses its core entirely.
+void appendCore(Candidates& list, bt::smoke::Vec3f eye, std::vector<Sample>& out) {
+    if (list.eyeInside || list.core.empty()) return;
+    std::stable_sort(list.core.begin(), list.core.end(), [](Candidate const& a, Candidate const& b) {
+        if (a.order != b.order) return a.order < b.order;
+        if (a.density != b.density) return a.density < b.density;
+        return int(a.form) < int(b.form);
+    });
+    std::size_t target = std::clamp<std::size_t>(
+        std::max(list.occupied / 32u, list.core.size() / 24u), MinCoreSamplesPerVolume,
+        MaxCoreSamplesPerVolume);
+    target = std::min(target, list.core.size());
+
+    std::vector<Candidate const*> picked;
+    picked.reserve(target);
+    auto alreadyPicked = [&](Candidate const* c) {
+        for (auto const* p : picked)
+            if (sameAnchor(p->at, c->at)) return true;
+        return false;
+    };
+    auto add = [&](Candidate const* c) {
+        if (!c || picked.size() >= target || !bt::smoke::finite(c->at) || coreNearEye(eye, c->at) ||
+            alreadyPicked(c))
+            return false;
+        picked.push_back(c);
+        return true;
+    };
+
+    // Preserve the special visual roles (backfill, hole rim, ground, crown)
+    // wherever they exist, independent of the detail budget or quality.
+    for (CoreRole role : {CoreRole::Recover, CoreRole::Vortex, CoreRole::Base, CoreRole::Crown}) {
+        Candidate const* best = nullptr;
+        for (auto const& c : list.core) {
+            if (c.role != role || !bt::smoke::finite(c.at) || coreNearEye(eye, c.at)) continue;
+            if (!best || c.density > best->density || (c.density == best->density && c.order < best->order))
+                best = &c;
+        }
+        if (picked.size() < target) add(best);
+    }
+
+    // Keep both ends of the authoritative density range in the contour.
+    Candidate const* low = nullptr;
+    Candidate const* high = nullptr;
+    for (auto const& c : list.core) {
+        if (!bt::smoke::finite(c.at) || coreNearEye(eye, c.at)) continue;
+        if (!low || c.density < low->density || (c.density == low->density && c.order < low->order)) low = &c;
+        if (!high || c.density > high->density || (c.density == high->density && c.order > high->order)) high = &c;
+    }
+    if (picked.size() < target) add(low);
+    if (picked.size() < target) add(high);
+
+    // Fill the remaining anchor budget with the spatial order (Morton code)
+    // split into contiguous segments. Each segment picks the candidate whose
+    // density is nearest its local median, keeping quiet and dense regions
+    // represented across the whole cloud rather than clustering in one lobe.
+    std::vector<Candidate const*> usable;
+    if (picked.size() < target) {
+        usable.reserve(list.core.size());
+        for (auto const& c : list.core)
+            if (bt::smoke::finite(c.at) && !coreNearEye(eye, c.at)) usable.push_back(&c);
+    }
+    std::size_t const remaining = target > picked.size() ? target - picked.size() : 0;
+    if (!usable.empty() && remaining) {
+        std::size_t const n = usable.size();
+        for (std::size_t seg = 0; seg < remaining && picked.size() < target; ++seg) {
+            std::size_t const begin = (seg * n) / remaining;
+            std::size_t const end = ((seg + 1) * n) / remaining;
+            if (begin >= end) continue;
+            std::array<std::uint16_t, 256> histogram{};
+            for (std::size_t i = begin; i < end; ++i) ++histogram[usable[i]->density];
+            std::size_t const half = (end - begin + 1) / 2;
+            std::size_t cumulative = 0;
+            int median = 0;
+            for (int d = 0; d < 256; ++d) {
+                cumulative += histogram[size_t(d)];
+                if (cumulative >= half) {
+                    median = d;
+                    break;
+                }
+            }
+            Candidate const* best = nullptr;
+            int bestDistance = 1 << 30;
+            for (std::size_t i = begin; i < end; ++i) {
+                auto const* c = usable[i];
+                if (coreNearEye(eye, c->at) || alreadyPicked(c)) continue;
+                int const distance = std::abs(int(c->density) - median);
+                if (!best || distance < bestDistance ||
+                    (distance == bestDistance && c->order < best->order)) {
+                    best = c;
+                    bestDistance = distance;
+                }
+            }
+            add(best);
+        }
+    }
+    if (picked.empty()) {
+        for (auto const& c : list.core)
+            if (add(&c)) break;
+    }
+    std::sort(picked.begin(), picked.end(), [](Candidate const* a, Candidate const* b) {
+        if (a->order != b->order) return a->order < b->order;
+        if (a->density != b->density) return a->density < b->density;
+        return int(a->form) < int(b->form);
+    });
+    for (auto const* c : picked) {
+        list.coreAnchors.push_back(c->at);
+        list.coreVoxels.push_back(bt::smoke::toVoxel(c->at, list.cellSize));
+        out.push_back({c->at, c->density, list.tint, c->layer, list.id, c->form, 1.f, true, false});
+    }
+}
+
+bool isCoreAnchor(Candidates const& list, bt::smoke::Vec3f at) {
+    auto const voxel = bt::smoke::toVoxel(at, list.cellSize);
+    for (auto const& anchor : list.coreVoxels)
+        if (anchor == voxel) return true;
+    return false;
+}
 } // namespace
 
 float emissionChance(Sample const& sample) {
@@ -317,6 +446,7 @@ float emissionChance(Sample const& sample) {
 }
 
 bool shouldEmit(Sample const& sample, std::uint32_t tick, std::uint32_t lane) {
+    if (sample.core) return sample.coverage > 0.f;
     float chance = emissionChance(sample) * sample.coverage;
     if (chance >= 1.f) return true;
     if (chance <= 0.f) return false;
@@ -338,11 +468,20 @@ float cameraCoverageScale(bt::smoke::Vec3f eye, bt::smoke::Vec3f at) {
     return minimum + (1.f - minimum) * firstSmooth(t);
 }
 
+bool coreNearEye(bt::smoke::Vec3f eye, bt::smoke::Vec3f at) noexcept {
+    auto const delta = at - eye;
+    float const distance2 = bt::smoke::dot(delta, delta);
+    if (!std::isfinite(distance2)) return true;
+    return distance2 < CoreNearEyeRadius * CoreNearEyeRadius;
+}
+
 std::vector<Sample> sample(std::span<bt::smoke::Volume const> volumes, std::int32_t dimension,
                            bt::smoke::Vec3f eye, SampleOptions const& options) {
     int quality = std::clamp(options.quality, 0, 2);
-    std::uint32_t budget = std::clamp(options.budget, 16u, 384u);
-    float view = std::max(8.f, options.viewDistance);
+    std::uint32_t budget = std::min(options.budget, 384u);
+    float view = std::isfinite(options.viewDistance) && options.viewDistance > 0.f
+                     ? std::max(8.f, options.viewDistance)
+                     : SharedViewDistance;
     float view2 = view * view;
     std::uint32_t phaseTick = options.tick % 4096u;
     std::vector<Candidates> all;
@@ -353,7 +492,7 @@ std::vector<Sample> sample(std::span<bt::smoke::Volume const> volumes, std::int3
         // voxels in Replica for thickness/occlusion, but never add a generic
         // white/colored cloud on top (or duplicate a nozzle stream).
         if (volume.dimension != dimension || !volume.active() || volume.customParticle ||
-            !bt::smoke::finite(eye) || !inRange(eye, volume, view2))
+            !bt::smoke::finite(eye))
             continue;
 
         auto box = bt::smoke::bounds(volume);
@@ -373,21 +512,21 @@ std::vector<Sample> sample(std::span<bt::smoke::Volume const> volumes, std::int3
         Candidates list;
         list.id = volume.id;
         list.tint = volume.tint & 3u;
+        list.cellSize = cell;
+        list.eyeInside = bt::smoke::densityAt(volume, eye) != 0;
 
         for (std::size_t cellIndex = 0; cellIndex < volume.cells.size(); ++cellIndex) {
             auto const& cellRecord = volume.cells[cellIndex];
             if (cellRecord.deleted()) continue;
             std::uint8_t density = bt::smoke::effectiveDensity(volume, cellRecord);
             if (!density) continue;
+            ++list.occupied;
             auto center = bt::smoke::cellCenter(cellRecord.voxel, cell);
             auto toEye = eye - center;
-            if (bt::smoke::dot(toEye, toEye) > view2) continue;
-
-            std::uint32_t exposedMask = 0;
-            int exposed = 0;
-            bool recovering = cellRecord.regrowRemaining && !cellRecord.detached();
+            bool const withinView = bt::smoke::dot(toEye, toEye) <= view2;
             auto seed = cellHash(cellRecord.voxel, volume.id, 0x7a51u);
             auto order = spatialOrder(cellRecord.voxel, box.min);
+            bool recovering = cellRecord.regrowRemaining && !cellRecord.detached();
             if (recovering) {
                 // Both players and mobs leave nonzero residual density. Sample
                 // those *interior* cells even on low. A fully carved opening
@@ -405,8 +544,10 @@ std::vector<Sample> sample(std::span<bt::smoke::Volume const> volumes, std::int3
                 float const gain = std::clamp(fill, 0.f, 1.f);
                 bt::smoke::Vec3f offset{cell * .30f * std::cos(phase), cell * (.25f - .5f * remaining),
                                         cell * .30f * std::sin(phase)};
-                list.recovering.push_back({clampInsideCell(center, offset, cell), density,
-                                           partial ? Form::Vortex : Form::Thin, 0, order, gain});
+                auto form = partial ? Form::Vortex : Form::Thin;
+                auto at = clampInsideCell(center, offset, cell);
+                list.core.push_back({at, density, form, 0, order, gain, Layer::Surface, CoreRole::Recover});
+                if (withinView) list.recovering.push_back({at, density, form, 0, order, gain});
                 continue;
             }
             if (auto const field = clearance.at(cellRecord.voxel, cellIndex); field.weight >= .25f) {
@@ -428,13 +569,16 @@ std::vector<Sample> sample(std::span<bt::smoke::Volume const> volumes, std::int3
                     inv * az * push + cell * .045f * std::sin(phase * .9f),
                 };
                 float const gain = std::clamp(1.f - .68f * weight, .28f, 1.f);
-                list.vortex.push_back({clampInsideCell(center, offset, cell), density, Form::Vortex,
-                                       0, order, gain});
+                auto at = clampInsideCell(center, offset, cell);
+                list.core.push_back({at, density, Form::Vortex, 0, order, gain, Layer::Surface, CoreRole::Vortex});
+                if (withinView) list.vortex.push_back({at, density, Form::Vortex, 0, order, gain});
                 continue;
             }
             // One local pass. A missing neighbour is a terrain or exterior
             // face. Authoritative openings were handled by the clearance field
             // above so their large neighbouring billboards cannot refill them.
+            std::uint32_t exposedMask = 0;
+            int exposed = 0;
             for (int i = 0; i < 6; ++i) {
                 auto const& normal = normals[size_t(i)];
                 auto const* neighbour = volume.findCell(cellRecord.voxel + normal);
@@ -456,12 +600,15 @@ std::vector<Sample> sample(std::span<bt::smoke::Volume const> volumes, std::int3
             std::uint8_t cluster = clusterResult.first;
             float lobe = clusterResult.second;
             bool clustered = radius <= cell * 1.25f || lobe >= .15f;
-            bool crownChosen = quality > 0 && upper && clustered;
+            // Quality gates only the detail pool. The core pool below uses the
+            // same crown/body shape on every quality tier.
+            bool crownShape = upper && clustered;
+            bool crownChosen = quality > 0 && crownShape;
             bool gatedTop = !baseBand && topExposed && heightT >= .68f && !clustered && exposed < 3;
             float phase = angle(seed);
             float swirl = phase + float(phaseTick) * .11f + heightT * 2.3f;
 
-            if (exposed && !gatedTop) {
+            if (exposed) {
                 int bestFace = -1;
                 float bestScore = -1.e38f;
                 for (int i = 0; i < 6; ++i) {
@@ -483,18 +630,19 @@ std::vector<Sample> sample(std::span<bt::smoke::Volume const> volumes, std::int3
                 };
                 if (topExposed) offset.y += cell * (.06f + .03f * std::sin(swirl * .71f));
                 bt::smoke::Vec3f body = clampInsideCell(center, offset, cell);
+                bt::smoke::Vec3f ground{};
                 if (baseBand) {
-                    bt::smoke::Vec3f ground{
-                        offset.x * .68f + cell * .06f * std::sin(swirl * 1.31f),
-                        offset.y * .34f + cell * (.12f + .18f * std::sin(swirl)),
-                        offset.z * .68f + cell * .06f * std::cos(swirl * 1.09f),
-                    };
-                    list.base.push_back({clampInsideCell(center, ground, cell), density,
-                                         thin ? Form::Thin : Form::Root, cluster, order});
-                } else if (crownChosen) {
-                    // A cell belongs to one visual family. Producing both a body
-                    // and a crown billboard at the same anchor created the old
-                    // duplicated bright spots.
+                    ground = clampInsideCell(center,
+                                             bt::smoke::Vec3f{
+                                                 offset.x * .68f + cell * .06f * std::sin(swirl * 1.31f),
+                                                 offset.y * .34f + cell * (.12f + .18f * std::sin(swirl)),
+                                                 offset.z * .68f + cell * .06f * std::cos(swirl * 1.09f),
+                                             },
+                                             cell);
+                }
+                bt::smoke::Vec3f crown{};
+                bool crownComputed = false;
+                auto crownAnchor = [&]() {
                     auto const& lobeCenter = lobes[cluster];
                     bt::smoke::Vec3f target{volume.source.x + lobeCenter.x * radius,
                                             minY + lobeCenter.lift * height,
@@ -508,12 +656,37 @@ std::vector<Sample> sample(std::span<bt::smoke::Volume const> volumes, std::int3
                         (target.z - center.z) * .16f +
                             cell * (.18f * std::sin(crownPhase * .91f) + .06f * std::cos(phase * 1.1f)),
                     };
-                    list.crown.push_back(
-                        {clampInsideCell(center, crownOffset, cell), density, thin ? Form::Thin : Form::Crown, cluster, order});
+                    return clampInsideCell(center, crownOffset, cell);
+                };
+
+                // Core silhouette: all exposed cells contribute spatially
+                // stratified anchors regardless of quality or detail range.
+                if (baseBand) {
+                    list.core.push_back({ground, density, thin ? Form::Thin : Form::Root, cluster, order, 1.f,
+                                         Layer::Surface, CoreRole::Base});
+                } else if (crownShape) {
+                    crown = crownAnchor();
+                    crownComputed = true;
+                    list.core.push_back({crown, density, thin ? Form::Thin : Form::Crown, cluster, order, 1.f,
+                                         Layer::Edge, CoreRole::Crown});
                 } else {
-                    list.surface.push_back({body, density, thin ? Form::Thin : Form::Body, cluster, order});
+                    list.core.push_back({body, density, thin ? Form::Thin : Form::Body, cluster, order, 1.f,
+                                         Layer::Surface, CoreRole::Main});
                 }
-            } else if (quality > 0 && !gatedTop) {
+
+                // Ordinary detail pools retain the original quality gates.
+                if (!gatedTop && withinView) {
+                    if (baseBand) {
+                        list.base.push_back({ground, density, thin ? Form::Thin : Form::Root, cluster, order});
+                    } else if (crownChosen) {
+                        if (!crownComputed) crown = crownAnchor();
+                        list.crown.push_back(
+                            {crown, density, thin ? Form::Thin : Form::Crown, cluster, order});
+                    } else {
+                        list.surface.push_back({body, density, thin ? Form::Thin : Form::Body, cluster, order});
+                    }
+                }
+            } else if (quality > 0 && !gatedTop && withinView) {
                 std::uint32_t salt = cellHash(cellRecord.voxel, volume.id, 0x91a3u);
                 if (salt % std::uint32_t(densityStride) != 0) continue;
                 float innerPhase = angle(salt);
@@ -541,14 +714,17 @@ std::vector<Sample> sample(std::span<bt::smoke::Volume const> volumes, std::int3
         sortSpatial(list.interior);
         sortSpatial(list.vortex);
         sortSpatial(list.recovering);
-        if (!list.base.empty() || !list.surface.empty() || !list.crown.empty() || !list.interior.empty() ||
-            !list.vortex.empty() || !list.recovering.empty())
+        if (!list.core.empty() || !list.base.empty() || !list.surface.empty() || !list.crown.empty() ||
+            !list.interior.empty() || !list.vortex.empty() || !list.recovering.empty())
             all.push_back(std::move(list));
     }
 
     std::vector<Sample> out;
-    out.reserve(budget);
+    out.reserve(std::min<std::size_t>(MaxCoreSamplesPerVolume * all.size(), 2048u) + budget);
     if (all.empty()) return out;
+
+    // Core samples are emitted first and are not part of the ordinary budget.
+    for (auto& list : all) appendCore(list, eye, out);
 
     auto hasLayer = [&](auto member) {
         std::size_t total = 0;
@@ -596,11 +772,30 @@ std::vector<Sample> sample(std::span<bt::smoke::Volume const> volumes, std::int3
             // when the pool size is a multiple of the requested share.
             std::uint32_t salt = phaseTick * 0x9e3779b9u + mix(all[i].id ^ (unsigned(layer) * 97531u));
             auto start = std::size_t((std::uint64_t(salt) * candidates.size()) >> 32);
+            std::vector<std::uint8_t> used(candidates.size(), 0);
+            bool hasUnusedNonCore = false;
+            for (std::size_t k = 0; k < candidates.size(); ++k) {
+                if (isCoreAnchor(all[i], candidates[k].at)) used[k] = 1;
+                else hasUnusedNonCore = true;
+            }
             for (std::uint32_t j = 0; j < count; ++j) {
                 auto offset = std::size_t((std::uint64_t(j) * candidates.size()) / count);
-                auto const& candidate = candidates[(start + offset) % candidates.size()];
-                out.push_back({candidate.at, candidate.density, all[i].tint, layer, all[i].id,
-                               candidate.form, candidate.gain * coverage});
+                auto index = (start + offset) % candidates.size();
+                // Do not duplicate a guaranteed core anchor with detail spray.
+                // Walk forward to an unused non-core cell while preserving the
+                // detail budget composition whenever other cells exist.
+                Candidate const* choice = nullptr;
+                for (std::size_t step = 0; step < candidates.size(); ++step) {
+                    auto const k = (index + step) % candidates.size();
+                    if (used[k]) continue;
+                    used[k] = 1;
+                    choice = &candidates[k];
+                    break;
+                }
+                if (!choice && !hasUnusedNonCore) choice = &candidates[index];
+                if (!choice) continue;
+                out.push_back({choice->at, choice->density, all[i].tint, layer, all[i].id,
+                               choice->form, choice->gain * coverage, false, all[i].eyeInside});
             }
         }
     };
@@ -640,6 +835,47 @@ std::vector<Sample> sample(std::span<bt::smoke::Volume const> volumes, std::int3
     }
     for (auto const& pool : pools)
         if (pool.allowance) takeLayer(pool.member, pool.layer, pool.allowance);
+    return out;
+}
+
+std::vector<std::size_t> selectEmissions(std::span<Sample const> samples, bt::smoke::Vec3f eye,
+                                         std::uint32_t tick) {
+    std::vector<std::size_t> core, far, near;
+    std::vector<std::pair<float, std::size_t>> nearDetails;
+    for (std::size_t i = 0; i < samples.size(); ++i) {
+        auto const& sample = samples[i];
+        if (!bt::smoke::finite(sample.at) || !std::isfinite(sample.coverage) || sample.coverage <= 0.f) continue;
+        float const scale = cameraCoverageScale(eye, sample.at);
+        if (sample.core) {
+            // Guaranteed core emission still respects near-eye suppression.
+            if (scale >= 1.f && !coreNearEye(eye, sample.at)) core.push_back(i);
+            continue;
+        }
+        Sample emission = sample;
+        emission.coverage *= scale;
+        if (sample.eyeInside) emission.coverage *= EyeInsideDetailScale;
+        if (!shouldEmit(emission, tick, std::uint32_t(i))) continue;
+        if (scale >= 1.f && !sample.eyeInside) {
+            far.push_back(i);
+        } else {
+            auto const delta = sample.at - eye;
+            nearDetails.push_back({bt::smoke::dot(delta, delta), i});
+        }
+    }
+    // Keep only the farthest few near-eye billboards so a cloud around the
+    // camera cannot stack into an opaque gray screen.
+    std::sort(nearDetails.begin(), nearDetails.end(), [](auto const& a, auto const& b) {
+        if (a.first != b.first) return a.first > b.first;
+        return a.second < b.second;
+    });
+    for (std::size_t k = 0; k < nearDetails.size() && k < MaxNearEyeDetailPerTick; ++k)
+        near.push_back(nearDetails[k].second);
+    std::vector<std::size_t> out;
+    out.reserve(core.size() + far.size() + near.size());
+    out.insert(out.end(), core.begin(), core.end());
+    out.insert(out.end(), far.begin(), far.end());
+    out.insert(out.end(), near.begin(), near.end());
+    std::sort(out.begin(), out.end());
     return out;
 }
 } // namespace bt::smokeview

@@ -18,6 +18,25 @@ enum class EventKind : std::uint8_t { Ray = 0, Sphere = 1 };
 enum RequestFlags : std::uint16_t { RequestAll = 1 };
 enum RemoveReasons : std::uint32_t { Expired = 0, Range = 1, Shutdown = 2, Resync = 3 };
 
+// Client-side monotonic gate for the room stream epoch carried by all four
+// downstream smoke headers. Within one active session/dimension a lower epoch
+// is stale, an equal epoch continues the current stream, and a greater epoch
+// requires resetting the replica before applying the packet. Epoch 0 remains
+// valid for legacy tests and packets without a room generation.
+struct StreamEpochGate {
+    enum class Decision : std::uint8_t { Accept, Reset, Drop };
+    std::uint32_t current = 0;
+    Decision observe(std::uint32_t incoming) noexcept {
+        if (incoming < current) return Decision::Drop;
+        if (incoming > current) {
+            current = incoming;
+            return Decision::Reset;
+        }
+        return Decision::Accept;
+    }
+    void clear() noexcept { current = 0; }
+};
+
 inline bool validWorldSource(float x, float y, float z) noexcept { return inWorld({x, y, z}); }
 
 // Compact 20-byte authoritative cell encoding. It stores world-cell coordinates
@@ -108,6 +127,7 @@ struct SnapshotHeader {
     float cellSize = 0, radius = 0, height = 0;
     std::uint8_t mode = 0, flags = 0;
     std::uint16_t occlusionMilli = 1000;
+    std::uint32_t streamEpoch = 0;
 
     Config config() const noexcept {
         Config c;
@@ -140,7 +160,7 @@ struct SnapshotHeader {
     }
     Vec3f source() const noexcept { return {sourceX, sourceY, sourceZ}; }
 };
-static_assert(sizeof(SnapshotHeader) == 72);
+static_assert(sizeof(SnapshotHeader) == 80);
 static_assert(std::is_standard_layout_v<SnapshotHeader> && std::is_trivially_copyable_v<SnapshotHeader>);
 
 struct DeltaHeader {
@@ -152,6 +172,7 @@ struct DeltaHeader {
     std::uint16_t cellCount = 0;
     std::uint8_t op = 0, sourceChanged = 0;
     std::uint16_t maxCells = 0, reserved = 0;
+    std::uint32_t streamEpoch = 0;
 
     bool valid() const noexcept {
         if (!session || !volumeId || !revision || baseRevision >= revision || age > 1200 || maxCells == 0 ||
@@ -183,6 +204,7 @@ struct EventHeader {
     std::uint16_t holdTicks = 0, regrowTicks = 0;
     std::uint8_t kind = 0, flags = 0;
     std::uint16_t reserved = 0;
+    std::uint32_t streamEpoch = 0;
 
     bool valid() const noexcept {
         if (!session || !volumeId || !revision || kind > static_cast<std::uint8_t>(EventKind::Sphere) || flags ||
@@ -201,11 +223,12 @@ struct RemoveHeader {
     std::uint32_t session = 0, volumeId = 0, revision = 0;
     std::int32_t dimension = 0;
     std::uint32_t reason = 0, reserved = 0;
+    std::uint32_t streamEpoch = 0;
     bool valid() const noexcept {
         return session && revision && reason <= Resync && !reserved && (volumeId || reason == Resync);
     }
 };
-static_assert(sizeof(RemoveHeader) == 24);
+static_assert(sizeof(RemoveHeader) == 28);
 static_assert(std::is_standard_layout_v<RemoveHeader> && std::is_trivially_copyable_v<RemoveHeader>);
 
 struct RequestHeader {

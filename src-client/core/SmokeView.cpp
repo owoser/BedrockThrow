@@ -32,6 +32,7 @@
 namespace bt::smokeview {
 namespace {
 constexpr std::size_t maxInbox = bt::smoke::MaxInboxPackets;
+static_assert(MaxVolumesPerRoom == bt::smoke::MaxActiveVolumes);
 static_assert(maxInbox >= static_cast<std::size_t>(bt::smoke::DefaultMaxVolumes) * bt::smoke::MaxSnapshotChunks);
 
 struct Incoming {
@@ -59,9 +60,12 @@ std::deque<Incoming> inbox;
 std::vector<Target> targets;
 std::uint32_t activeSession = 0;
 std::int32_t activeDimension = -1;
+std::uint64_t activeScope = 0;
+bt::smoke::StreamEpochGate streamGate;
 std::uint32_t tickCounter = 0;
 std::uint32_t nextFullResync = 0;
 std::size_t lastSamples = 0, lastEmitted = 0, lastSuppressed = 0, lastLowDensityCells = 0, lastVortex = 0;
+std::size_t lastCoreSamples = 0, lastCustomVolumes = 0;
 std::size_t lastDisturbedCells = 0, lastReceivedPatchCells = 0, lastAppliedPatchCells = 0;
 std::uint64_t lastTotalPatchCells = 0;
 std::size_t lastHeld = 0, lastPartial = 0, lastRefilling = 0, lastVortexEmitted = 0;
@@ -171,7 +175,8 @@ void queueResync(std::vector<OutgoingRequest>& requests, std::uint32_t session, 
 }
 
 void applyInbox(std::uint32_t session, std::int32_t dimension, std::uint32_t now,
-                std::vector<OutgoingRequest>& requests, std::size_t& appliedPatchCells, std::size_t& snapshotCells) {
+                std::vector<OutgoingRequest>& requests, std::size_t& appliedPatchCells, std::size_t& snapshotCells,
+                bool& epochReset) {
     if (overflowed) {
         overflowed = false;
         inbox.clear();
@@ -182,6 +187,46 @@ void applyInbox(std::uint32_t session, std::int32_t dimension, std::uint32_t now
     while (!inbox.empty()) {
         Incoming packet = std::move(inbox.front());
         inbox.pop_front();
+        std::uint32_t epoch = 0;
+        std::uint32_t packetSession = 0;
+        std::int32_t packetDimension = 0;
+        switch (packet.kind) {
+        case Incoming::Kind::Snapshot:
+            epoch = packet.snapshot.streamEpoch;
+            packetSession = packet.snapshot.session;
+            packetDimension = packet.snapshot.dimension;
+            break;
+        case Incoming::Kind::Delta:
+            epoch = packet.delta.streamEpoch;
+            packetSession = packet.delta.session;
+            packetDimension = packet.delta.dimension;
+            break;
+        case Incoming::Kind::Event:
+            epoch = packet.event.streamEpoch;
+            packetSession = packet.event.session;
+            packetDimension = packet.event.dimension;
+            break;
+        case Incoming::Kind::Remove:
+            epoch = packet.remove.streamEpoch;
+            packetSession = packet.remove.session;
+            packetDimension = packet.remove.dimension;
+            break;
+        }
+        // A stale or foreign context must neither advance the stream epoch nor
+        // reset the current room before the replica rejects it.
+        if (packetSession != session || packetDimension != dimension) continue;
+        auto const decision = streamGate.observe(epoch);
+        if (decision == bt::smoke::StreamEpochGate::Decision::Drop) continue;
+        if (decision == bt::smoke::StreamEpochGate::Decision::Reset) {
+            // The server stamps a strictly newer stream epoch when the player
+            // switches rooms inside the same session and dimension. Reset the
+            // old room's replica and nameplate targets before applying the new
+            // stream, so late packets from the previous room stay discarded.
+            replica.reset(session, dimension);
+            targets.clear();
+            nextResync.clear();
+            epochReset = true;
+        }
         bt::smoke::ApplyResult result = bt::smoke::ApplyResult::Invalid;
         std::uint32_t volumeId = 0;
         std::uint32_t known = 0;
@@ -333,9 +378,12 @@ void clear() {
     targets.clear();
     activeSession = 0;
     activeDimension = -1;
+    activeScope = 0;
+    streamGate.clear();
     tickCounter = 0;
     nextFullResync = 0;
     lastSamples = lastEmitted = lastSuppressed = lastLowDensityCells = lastVortex = 0;
+    lastCoreSamples = lastCustomVolumes = 0;
     lastDisturbedCells = lastReceivedPatchCells = lastAppliedPatchCells = 0;
     lastTotalPatchCells = totalAppliedCells = 0;
     lastHeld = lastPartial = lastRefilling = lastVortexEmitted = lastSnapshotCells = 0;
@@ -355,7 +403,7 @@ void rules(bool hideNames, float nameplateThickness) {
     nameThresholdPref.store(std::clamp(nameplateThickness, .25f, 8.f), std::memory_order_relaxed);
 }
 
-void tick(Level& level, Player& player, std::uint32_t session) {
+void tick(Level& level, Player& player, std::uint32_t session, std::uint64_t scopeId) {
     if (!enabledFlag.load(std::memory_order_relaxed)) return;
     if (!session) {
         clear();
@@ -370,19 +418,26 @@ void tick(Level& level, Player& player, std::uint32_t session) {
     bool active = false;
     std::uint32_t renderTick = 0;
     std::size_t lowDensityCells = 0, disturbedCells = 0, vortexSamples = 0;
+    std::size_t coreSamples = 0, customVolumes = 0;
     std::size_t receivedPatchCells = 0, appliedPatchCells = 0;
     std::uint64_t totalPatchCells = 0, totalApplied = 0;
     std::size_t held = 0, partial = 0, refilling = 0, snapshotCells = 0;
     std::uint8_t minimum = 0;
+    bool epochReset = false;
     {
         std::lock_guard lock(guard);
         bool fresh = false;
-        if (activeSession != session || activeDimension != dimension) {
+        if (activeSession != session || activeDimension != dimension || activeScope != scopeId) {
+            // Room switch: drop queued packets and in-flight snapshot/retire
+            // state from the previous room before starting the new context.
             replica.reset(session, dimension);
+            inbox.clear();
             targets.clear();
             nextResync.clear();
             activeSession = session;
             activeDimension = dimension;
+            activeScope = scopeId;
+            streamGate.clear();
             tickCounter = 0;
             nextFullResync = 0;
             overflowed = false;
@@ -395,7 +450,7 @@ void tick(Level& level, Player& player, std::uint32_t session) {
             if (packet.kind == Incoming::Kind::Delta && packet.delta.session == session &&
                 packet.delta.dimension == dimension)
                 receivedPatchCells += packet.delta.cellCount;
-        applyInbox(session, dimension, now, requests, appliedPatchCells, snapshotCells);
+        applyInbox(session, dimension, now, requests, appliedPatchCells, snapshotCells, epochReset);
         replica.step(1);
         if (replica.takeResync()) queueResync(requests, session, dimension, 0, 0, bt::smoke::RequestAll, now);
         // No-delta static volumes would otherwise be invisible after the
@@ -411,9 +466,17 @@ void tick(Level& level, Player& player, std::uint32_t session) {
             options.quality = quality;
             options.tick = now;
             options.budget = budgetForQuality(quality, particlesOnly);
-            options.viewDistance = quality == 0 ? 32.f : quality == 1 ? 42.f : 56.f;
+            // Every quality sees the same smoke range; only detail density
+            // changes with quality and particle fallback.
+            options.viewDistance = viewDistanceForQuality(quality);
             samples = sample(replica.volumes(), dimension, eyePos, options);
             lastSamples = samples.size();
+            coreSamples = 0;
+            for (auto const& sample : samples)
+                if (sample.core) ++coreSamples;
+            customVolumes = 0;
+            for (auto const& volume : replica.volumes())
+                if (volume.dimension == dimension && volume.active() && volume.customParticle) ++customVolumes;
             minimum = 255;
             for (auto const& volume : replica.volumes()) {
                 if (volume.dimension != dimension || !volume.active()) continue;
@@ -436,12 +499,24 @@ void tick(Level& level, Player& player, std::uint32_t session) {
             lastDisturbedCells = disturbedCells;
             lastVortex = vortexSamples;
             lastMinDensity = minimum;
+            lastCoreSamples = coreSamples;
+            lastCustomVolumes = customVolumes;
         } else {
             targets.clear();
             lastSamples = lastEmitted = lastSuppressed = lastLowDensityCells = lastVortex = 0;
             lastDisturbedCells = 0;
             lastMinDensity = 0;
+            lastCoreSamples = lastCustomVolumes = 0;
             lowDensityCells = disturbedCells = vortexSamples = 0;
+            coreSamples = customVolumes = 0;
+        }
+        if (epochReset) {
+            // New stream epoch means a new room; do not carry old visual
+            // counters into its first status snapshot.
+            lastSamples = lastEmitted = lastSuppressed = lastLowDensityCells = lastVortex = 0;
+            lastCoreSamples = lastCustomVolumes = 0;
+            lastDisturbedCells = 0;
+            lastMinDensity = 0;
         }
         lastHeld = held;
         lastPartial = partial;
@@ -459,25 +534,16 @@ void tick(Level& level, Player& player, std::uint32_t session) {
     if (!active) return;
     auto& world = static_cast<ILevel&>(level);
     std::size_t emitted = 0, suppressed = 0, vortexEmitted = 0;
-    for (std::size_t i = 0; i < samples.size(); ++i) {
-        auto const& item = samples[i];
-        float const cameraScale = cameraCoverageScale(eyePos, item.at);
-        if (cameraScale <= 0.f) {
-            ++suppressed;
-            continue;
-        }
-        Sample emission = item;
-        emission.coverage *= cameraScale;
-        if (!shouldEmit(emission, renderTick, std::uint32_t(i))) {
-            ++suppressed;
-            continue;
-        }
+    auto selected = selectEmissions(samples, eyePos, renderTick);
+    for (std::size_t index : selected) {
+        auto const& item = samples[index];
         std::uint8_t tint = item.tint & 3u;
         world.addParticleEffect(HashedString(effectName(item.form, tint)),
                                 Vec3{item.at.x, item.at.y, item.at.z});
         ++emitted;
         if (item.form == Form::Vortex) ++vortexEmitted;
     }
+    suppressed = samples.size() - emitted;
     {
         std::lock_guard lock(guard);
         lastVortexEmitted = vortexEmitted;
@@ -537,6 +603,10 @@ Status status() {
     result.refillingCells = lastRefilling;
     result.emittedVortexSamples = lastVortexEmitted;
     result.minEffectiveDensity = lastMinDensity;
+    result.coreSamples = lastCoreSamples;
+    result.customVolumes = lastCustomVolumes;
+    result.scope = activeScope;
+    result.streamEpoch = streamGate.current;
     return result;
 }
 } // namespace bt::smokeview

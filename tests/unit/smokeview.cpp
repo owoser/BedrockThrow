@@ -73,7 +73,13 @@ smoke::Volume plume() {
 }
 
 smokeview::SampleOptions options(int q, unsigned tick) {
-    return {q, tick, smokeview::budgetForQuality(q, false), 32.f};
+    return {q, tick, smokeview::budgetForQuality(q, false), smokeview::viewDistanceForQuality(q)};
+}
+std::size_t detailCount(std::vector<smokeview::Sample> const& picks) {
+    std::size_t n = 0;
+    for (auto const& sample : picks)
+        if (!sample.core) ++n;
+    return n;
 }
 float recoveringPotential(smoke::World const& world, std::uint32_t id, smoke::Vec3f eye,
                           smokeview::SampleOptions const& opts) {
@@ -81,6 +87,7 @@ float recoveringPotential(smoke::World const& world, std::uint32_t id, smoke::Ve
     if (!volume) return 0.f;
     float total = 0.f;
     for (auto const& sample : smokeview::sample(world.volumes(), 0, eye, opts)) {
+        if (sample.core) continue;
         auto const* cell = volume->findCell(smoke::toVoxel(sample.at, volume->config.cellSize));
         if (cell && cell->regrowRemaining)
             total += smokeview::emissionChance(sample) * sample.coverage;
@@ -182,10 +189,11 @@ void visualRegression() {
             std::array<unsigned, 2> totals{};
             for (unsigned t = 1; t <= 32; ++t) {
                 auto picks = sample(clouds, 0, {8, 6, 24}, options(q, t));
-                assert(picks.size() <= options(q, t).budget);
+                assert(detailCount(picks) <= options(q, t).budget);
+                assert(picks.size() > detailCount(picks));
                 unsigned n = 0;
                 for (unsigned i = 0; i < picks.size(); ++i) {
-                    if (!shouldEmit(picks[i], t, i)) continue;
+                    if (picks[i].core || !shouldEmit(picks[i], t, i)) continue;
                     ++n;
                     ++totals[picks[i].volumeId == id ? 0 : 1];
                 }
@@ -263,7 +271,7 @@ void visualRegression() {
         rebuildIndex(probe);
         probe.boundsDirty = true;
         auto picks = smokeview::sample({&probe, 1}, 0, {3.f, 2.f, 3.f}, {2, 77, 64, 16.f});
-        assert(picks.size() == 1 && picks[0].form == Form::Vortex);
+        assert(!picks.empty() && picks[0].form == Form::Vortex);
         return picks[0].at.x;
     };
     assert(rimAnchor(1) > .75f);
@@ -317,7 +325,8 @@ void visualRegression() {
         cell.regrowTotal = 10;
         auto picks = smokeview::sample({&probe, 1}, 0, {3.f, 2.f, 3.f}, {2, 901, 64, 16.f});
         float total = 0.f;
-        for (auto const& s : picks) total += emissionChance(s) * s.coverage;
+        for (auto const& s : picks)
+            if (!s.core) total += emissionChance(s) * s.coverage;
         return total;
     };
     float const cavity = emissionOf(26, 0);
@@ -366,7 +375,8 @@ void clearanceStressRegression() {
     for (unsigned tick = 1; tick <= 12; ++tick) {
         smokeview::SampleOptions opts{2, tick, 144, 56.f};
         auto samples = smokeview::sample(volumes, 0, {26.f, 26.f, 34.f}, opts);
-        assert(!samples.empty() && samples.size() <= opts.budget);
+        assert(!samples.empty() && detailCount(samples) <= opts.budget);
+        assert(samples.size() > detailCount(samples));
         for (auto& volume : volumes) step(volume, 1);
     }
 }
@@ -415,7 +425,7 @@ int main() {
     opts.budget = 192;
     auto samples = smokeview::sample(std::span<smoke::Volume const>(&carvedList.front(), carvedList.size()), 0,
                                      {8.f, 2.f, 8.f}, opts);
-    assert(!samples.empty() && samples.size() <= opts.budget);
+    assert(!samples.empty() && detailCount(samples) <= opts.budget);
     bool surface = false, edge = false, interior = false;
     for (auto const& s : samples) {
         assert(s.volumeId == carved.id);
@@ -430,8 +440,9 @@ int main() {
     // Low quality is surface-only and the shared budget never overruns.
     auto low = smokeview::sample(std::span<smoke::Volume const>(&carvedList.front(), carvedList.size()), 0,
                                  {8.f, 2.f, 8.f}, {0, 1, 64, 48.f});
-    assert(!low.empty() && low.size() <= 64);
-    for (auto const& s : low) assert(s.layer == smokeview::Layer::Surface);
+    assert(!low.empty() && detailCount(low) <= 64);
+    for (auto const& s : low)
+        if (!s.core) assert(s.layer == smokeview::Layer::Surface);
     assert(smokeview::budgetForQuality(0, false) == 64 && smokeview::budgetForQuality(1, false) == 112 &&
            smokeview::budgetForQuality(2, false) == 144 && smokeview::budgetForQuality(2, true) == 64);
 
@@ -441,7 +452,7 @@ int main() {
     auto tall = plume();
     std::vector<smoke::Volume> tallList{tall};
     auto tallSolid = smokeview::sample(tallList, 0, {4.5f, 2.f, 4.5f}, {2, 1, 144, 56.f});
-    assert(tallSolid.size() == 144);
+    assert(detailCount(tallSolid) == 144);
     int baseCount = 0, topCount = 0, tallSurface = 0, tallEdge = 0, tallInterior = 0;
     float minY = 1e6f, maxY = -1e6f, topMinY = 1e6f, topMaxY = -1e6f;
     std::array<bool, 128> yBins{};
@@ -481,11 +492,11 @@ int main() {
     assert(emptySectors > 0 || crownPeak >= crownFloor * 2);
 
     auto tallLow = smokeview::sample(tallList, 0, {4.5f, 2.f, 4.5f}, {0, 1, 64, 32.f});
-    assert(tallLow.size() == 64);
+    assert(detailCount(tallLow) == 64);
     int lowBase = 0, lowTop = 0;
     float lowMinY = 1e6f, lowMaxY = -1e6f;
     for (auto const& s : tallLow) {
-        assert(s.layer == smokeview::Layer::Surface);
+        if (!s.core) assert(s.layer == smokeview::Layer::Surface);
         lowMinY = std::min(lowMinY, s.at.y);
         lowMaxY = std::max(lowMaxY, s.at.y);
         if (s.at.y < 1.5f) ++lowBase;
@@ -512,8 +523,10 @@ int main() {
     }
     assert(moved);
 
-    // A cloud in another dimension or beyond the view distance contributes
-    // no samples. An expired volume likewise has no visual instances.
+    // A cloud in another dimension contributes no samples. Detail is bounded
+    // by view distance, while the quality-independent core layer still covers
+    // a same-room cloud far beyond the detail range. An expired volume has no
+    // visual instances.
     assert(smokeview::sample(std::span<smoke::Volume const>(&carvedList.front(), carvedList.size()), 1,
                              {8.f, 2.f, 8.f}, opts).empty());
     auto apart = cloud(5, 1);
@@ -521,9 +534,10 @@ int main() {
     for (auto& c : apart.cells) { c.voxel.x += 200; c.voxel.y += 200; c.voxel.z += 200; }
     smoke::rebuildIndex(apart);
     std::vector<smoke::Volume> apartList{apart};
-    assert(smokeview::sample(std::span<smoke::Volume const>(&apartList.front(), apartList.size()), 0, {0, 0, 0},
-                             {2, 1, 144, 16.f})
-               .empty());
+    auto farPicks = smokeview::sample(std::span<smoke::Volume const>(&apartList.front(), apartList.size()), 0,
+                                      {0, 0, 0}, {2, 1, 144, 16.f});
+    assert(!farPicks.empty());
+    for (auto const& s : farPicks) assert(s.core);
     apart.cells.clear();
     assert(!apart.active());
 
