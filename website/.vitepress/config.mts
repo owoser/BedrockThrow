@@ -8,16 +8,23 @@ export default defineConfig({
   lastUpdated: true,
   cleanUrls: false,
   head: [
-    ['link', { rel: 'icon', type: 'image/svg+xml', href: '/logo.svg' }],
-    ['meta', { name: 'theme-color', content: '#0d1a22' }],
+    ['link', { rel: 'icon', type: 'image/png', sizes: '32x32', href: '/brand/favicon-32.png' }],
+    ['link', { rel: 'icon', type: 'image/png', sizes: '128x128', href: '/brand/favicon.png' }],
+    ['meta', { name: 'theme-color', content: '#f7f4eb', media: '(prefers-color-scheme: light)' }],
+    ['meta', { name: 'theme-color', content: '#10150f', media: '(prefers-color-scheme: dark)' }],
     ['meta', { property: 'og:type', content: 'website' }],
     ['meta', { property: 'og:title', content: 'BedrockThrow 文档' }],
     ['meta', { property: 'og:description', content: '四种投掷物、可继承 Throw Pack、数据驱动属性编辑与双端集成指南。' }],
-    ['meta', { property: 'og:image', content: '/images/control-panel.png' }],
-    ['meta', { name: 'twitter:card', content: 'summary_large_image' }]
+    ['meta', { property: 'og:image', content: '/brand/banner.jpg' }],
+    ['meta', { property: 'og:image:width', content: '1280' }],
+    ['meta', { property: 'og:image:height', content: '720' }],
+    ['meta', { property: 'og:image:alt', content: 'BedrockThrow 基岩投掷横幅' }],
+    ['meta', { name: 'twitter:card', content: 'summary_large_image' }],
+    ['meta', { name: 'twitter:image', content: '/brand/banner.jpg' }],
+    ['meta', { name: 'twitter:image:alt', content: 'BedrockThrow 基岩投掷横幅' }]
   ],
   themeConfig: {
-    logo: { src: '/logo.svg', alt: 'BedrockThrow' },
+    logo: { src: '/brand/logo.png', alt: 'BedrockThrow' },
     siteTitle: 'BedrockThrow',
     appearance: true,
     nav: [

@@ -1,3 +1,5 @@
+![BedrockThrow 基岩投掷](website/public/brand/banner.jpg)
+
 # 基岩投掷 · BedrockThrow
 
 面向 Minecraft 基岩版 Windows x64 的双端投掷物模组。内置四件道具以 **Throw Pack** 提供，客户端、独立服、规则编辑和资源生成共用同一套声明。

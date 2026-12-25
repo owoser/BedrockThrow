@@ -8,6 +8,39 @@ const repoRoot = resolve(siteRoot, '..')
 const dist = resolve(siteRoot, '.vitepress/dist')
 const errors = []
 
+function pngInfo(file) {
+  const bytes = readFileSync(file)
+  const signature = '89504e470d0a1a0a'
+  if (bytes.length < 26 || bytes.subarray(0, 8).toString('hex') !== signature) return null
+  return {
+    width: bytes.readUInt32BE(16),
+    height: bytes.readUInt32BE(20),
+    colorType: bytes[25]
+  }
+}
+
+function jpegSize(file) {
+  const bytes = readFileSync(file)
+  if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return null
+  let offset = 2
+  while (offset < bytes.length) {
+    if (bytes[offset] !== 0xff) {
+      offset++
+      continue
+    }
+    while (offset < bytes.length && bytes[offset] === 0xff) offset++
+    const marker = bytes[offset++]
+    if (marker === 0xd9 || marker === 0xda || offset + 2 > bytes.length) break
+    const length = bytes.readUInt16BE(offset)
+    if ([0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf].includes(marker)) {
+      return { height: bytes.readUInt16BE(offset + 3), width: bytes.readUInt16BE(offset + 5) }
+    }
+    if (length < 2) break
+    offset += length
+  }
+  return null
+}
+
 function walk(dir, predicate, output = []) {
   for (const name of readdirSync(dir)) {
     if (name === 'node_modules' || name === '.vitepress' || name === 'dist') continue
@@ -34,11 +67,19 @@ for (const file of markdown) {
   const text = readFileSync(file, 'utf8')
   for (const match of text.matchAll(/\]\((\/[^)\s]+)\)/g)) {
     const link = match[1]
-    if (link.startsWith('/images/') || link.startsWith('/logo.svg')) {
+    if (link.startsWith('/images/') || link.startsWith('/brand/')) {
       if (!existsSync(join(siteRoot, 'public', link.slice(1)))) errors.push(`${relative(siteRoot, file)}: missing public asset ${link}`)
       continue
     }
     if (!routeToFile(link)) errors.push(`${relative(siteRoot, file)}: unresolved internal link ${link}`)
+  }
+  for (const match of text.matchAll(/!\[[^\]]*\]\(([^)\s]+)(?:\s+["'][^"']*["'])?\)/g)) {
+    let target = match[1].replace(/^<|>$/g, '')
+    if (/^(?:https?:|data:)/.test(target)) continue
+    target = target.split('#')[0].split('?')[0]
+    if (!target) continue
+    const asset = target.startsWith('/') ? join(siteRoot, 'public', target.slice(1)) : resolve(dirname(file), target)
+    if (!existsSync(asset)) errors.push(`${relative(siteRoot, file)}: missing markdown image ${target}`)
   }
 }
 
@@ -52,7 +93,12 @@ const requiredDist = [
   'reference/properties.html',
   'reference/packs.html',
   'reference/license.html',
-  'reference/migration.html'
+  'reference/migration.html',
+  'brand/logo.png',
+  'brand/favicon.png',
+  'brand/favicon-32.png',
+  'brand/hero.jpg',
+  'brand/banner.jpg'
 ]
 for (const rel of requiredDist) {
   if (!existsSync(join(dist, rel))) errors.push(`missing build artifact: ${rel}`)
@@ -61,6 +107,40 @@ for (const rel of requiredDist) {
 const home = existsSync(join(dist, 'index.html')) ? readFileSync(join(dist, 'index.html'), 'utf8') : ''
 if (!home.includes('BedrockThrow')) errors.push('dist/index.html does not contain site title')
 if (!home.includes('/_assets') && !home.includes('/assets/')) errors.push('dist/index.html missing bundled assets')
+for (const asset of ['/brand/logo.png', '/brand/favicon.png', '/brand/hero.jpg', '/brand/banner.jpg'])
+  if (!home.includes(asset)) errors.push(`dist/index.html missing brand asset ${asset}`)
+if (!home.includes('property="og:image" content="/brand/banner.jpg"')) errors.push('dist/index.html missing banner Open Graph image')
+if (!home.includes('name="twitter:image" content="/brand/banner.jpg"')) errors.push('dist/index.html missing banner Twitter image')
+if (home.includes('/logo.svg')) errors.push('dist/index.html still references legacy /logo.svg')
+
+if (existsSync(join(siteRoot, 'public/logo.svg'))) errors.push('legacy website/public/logo.svg must be removed')
+for (const file of [...markdown, join(siteRoot, '.vitepress/config.mts')]) {
+  if (readFileSync(file, 'utf8').includes('/logo.svg')) errors.push(`${relative(siteRoot, file)}: stale /logo.svg reference`)
+}
+
+const brand = join(siteRoot, 'public/brand')
+const logo = pngInfo(join(brand, 'logo.png'))
+if (!logo || logo.width !== 458 || logo.height !== 512 || logo.colorType !== 6)
+  errors.push(`brand/logo.png must be 458x512 transparent RGBA (${JSON.stringify(logo)})`)
+const favicon = pngInfo(join(brand, 'favicon.png'))
+if (!favicon || favicon.width !== 128 || favicon.height !== 128 || favicon.colorType !== 6)
+  errors.push(`brand/favicon.png must be 128x128 transparent RGBA (${JSON.stringify(favicon)})`)
+const favicon32 = pngInfo(join(brand, 'favicon-32.png'))
+if (!favicon32 || favicon32.width !== 32 || favicon32.height !== 32 || favicon32.colorType !== 6)
+  errors.push(`brand/favicon-32.png must be 32x32 transparent RGBA (${JSON.stringify(favicon32)})`)
+const hero = jpegSize(join(brand, 'hero.jpg'))
+if (!hero || hero.width !== 1280 || hero.height !== 1280) errors.push(`brand/hero.jpg must stay 1:1 1280x1280 (${JSON.stringify(hero)})`)
+const banner = jpegSize(join(brand, 'banner.jpg'))
+if (!banner || banner.width !== 1280 || banner.height !== 720) errors.push(`brand/banner.jpg must stay 16:9 1280x720 (${JSON.stringify(banner)})`)
+
+const readme = readFileSync(join(repoRoot, 'README.md'), 'utf8')
+if (!readme.includes('![BedrockThrow 基岩投掷](website/public/brand/banner.jpg)')) errors.push('README.md must open with the relative brand banner')
+for (const match of readme.matchAll(/!\[[^\]]*\]\(([^)\s]+)(?:\s+["'][^"']*["'])?\)/g)) {
+  const target = match[1].replace(/^<|>$/g, '')
+  if (/^(?:https?:|data:)/.test(target)) continue
+  const clean = target.split('#')[0].split('?')[0]
+  if (clean && !existsSync(resolve(repoRoot, clean))) errors.push(`README.md: missing image ${target}`)
+}
 
 const contentExpectations = {
   'guide/install.md': ['完全重启客户端', '只安装在独立服', '仅安装默认 `default` 包', '不能禁用'],

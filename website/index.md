@@ -8,8 +8,8 @@ hero:
   text: 基岩版投掷物
   tagline: 四种内置道具与可继承 Throw Pack，属性菜单和结算规则由同一份注册表驱动。
   image:
-    src: /logo.svg
-    alt: BedrockThrow
+    src: /brand/hero.jpg
+    alt: BedrockThrow 基岩投掷：M18 烟雾弹、M67 破片手榴弹与燃烧瓶
   actions:
     - theme: brand
       text: 快速开始
