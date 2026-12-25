@@ -58,6 +58,8 @@
 
 精简开发者包由仓库脚本复现。脚本从 `version.lua` 读取完整版本，检查输入客户端 mcmod 的 `manifest.json` 为 `name=BedrockThrow`、`platform=client` 且版本一致，并要求清单及 `btpack.exe`、`btpack-LICENSE.txt` 各唯一，再取包内同版文件。归档仅含 `btpack.exe`、`快速开始.txt`、`schemas/` 4 个文件、`examples/packs/` 12 个 JSON/必要贴图及 `LICENSES/` 4 个许可/声明，不包含网站、截图、整仓文档、源码、SDK 或默认资源包；输出已存在时拒绝覆盖。
 
+在仓库根目录执行。`scripts\build.ps1` 生成的客户端包位于相对路径 `..\Artifacts\BedrockThrow\client\`；以下命令只生成新的 `build/` 包，不写入 Artifacts。若目标 ZIP 已存在，脚本会直接拒绝，请换一个新输出路径。
+
 ```powershell
-python -B scripts\package-developer.py --client build\bt04-lab\r6\runs\smoke6\artifacts\client\BedrockThrow-client-v0.4.0.mcmod --output build\developer-repro\BedrockThrow-developer-v0.4.0.zip
+python -B scripts\package-developer.py --client ..\Artifacts\BedrockThrow\client\BedrockThrow-client-v0.4.0.mcmod --output build\BedrockThrow-developer-v0.4.0.zip
 ```
