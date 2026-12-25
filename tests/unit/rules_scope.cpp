@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Focused offline tests for global smoke visibility switches, the per-scope
 // smoke default, legacy config preservation and protocol generation gating.
+#define BT_UNIT_TEST
 #include "config/Rules.h"
 #include "protocol/Hello.h"
 #include "state/Migration.h"

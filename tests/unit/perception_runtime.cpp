@@ -126,11 +126,22 @@ Level* getLevel() { return live; }
 namespace bt::smoke {
 SegmentInfluence ray;
 std::size_t boundCount = 1;
-std::vector<WakeBounds> wakeBounds() { return std::vector<WakeBounds>(boundCount, WakeBounds{7, {}, {}}); }
+std::vector<WakeBounds> wakeBounds() {
+    return std::vector<WakeBounds>(boundCount, WakeBounds{7, {}, {}, 0.f, 0});
+}
 bool anyActive() { return !ray.volumes.empty(); }
-bool active(int dim) { return dim == 7 && anyActive(); }
-SegmentInfluence segmentInfluence(int, Vec3 const&, Vec3 const&) { return ray; }
-float thickness(int, Vec3 const&, Vec3 const&) { return ray.thickness; }
+bool active(int dim, std::uint64_t scopeId) {
+    (void)scopeId;
+    return dim == 7 && anyActive();
+}
+SegmentInfluence segmentInfluence(int, Vec3 const&, Vec3 const&, std::uint64_t scopeId) {
+    (void)scopeId;
+    return ray;
+}
+float thickness(int, Vec3 const&, Vec3 const&, std::uint64_t scopeId) {
+    (void)scopeId;
+    return ray.thickness;
+}
 }
 namespace bt::flash {
 std::unordered_map<std::int64_t, Status> samples;
