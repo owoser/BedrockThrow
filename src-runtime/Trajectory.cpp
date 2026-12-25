@@ -134,9 +134,9 @@ void pruneFrozenLocked() {
     auto const now = runtime.lastTick;
     for (auto it = runtime.frozenScopes.begin(); it != runtime.frozenScopes.end();) {
         bool const stale = now > it->second.tick && now - it->second.tick > SegmentTracker::maxAge;
-        bool const dead = !scopeAlive(it->second.scopeId);
-        if (stale || dead) {
-            if (dead) runtime.tracker.erase(it->first);
+        // Keep ownership for the remaining tracking window even if the
+        // room is destroyed. Otherwise a later hook could rebind the shot.
+        if (stale) {
             it = runtime.frozenScopes.erase(it);
         } else {
             ++it;
@@ -233,7 +233,7 @@ SmokeBoundsPtr smokeBoundsSnapshotFor(int dimension) {
         if (!runtime.enabled) return {};
         if (runtime.smokeBounds && hasActiveDimension(*runtime.smokeBounds, dimension)) return runtime.smokeBounds;
     }
-    if (!bt::smoke::active(dimension)) return {};
+    if (!anySmokeFast()) return {};
     auto fresh = std::make_shared<const SmokeBounds>(bt::smoke::wakeBounds());
     if (fresh->empty()) return {};
     std::lock_guard lock(runtime.guard);
@@ -244,7 +244,7 @@ SmokeBoundsPtr smokeBoundsSnapshotFor(int dimension) {
 
 void clearTrackingLocked() {
     runtime.tracker.clear();
-    runtime.frozenScopes.clear();
+    pruneFrozenLocked();
     runtime.scanCursor = 0;
     runtime.lastScanTick = 0;
     runtime.trackingDirty.store(false, std::memory_order_relaxed);
@@ -355,7 +355,7 @@ void carveSegment(Level& level, Segment const& segment, SmokeBounds const& bound
     if (!scopeAlive(scopeId)) {
         // A destroyed scope never transfers its projectile to the default room.
         std::lock_guard lock(runtime.guard);
-        eraseTrackLocked(segment.source);
+        runtime.tracker.erase(segment.source);
         return;
     }
     if (!segmentIntersectsBounds(bounds, segment, scopeId)) return;

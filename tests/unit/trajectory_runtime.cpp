@@ -399,6 +399,17 @@ void testNoSmokeFastPathAndProbe() {
     Level level;
     level.addPlayer(1, 0);
     auto& arrow = level.addActor(2, {0.f, 0.f, 0.f}, "minecraft:arrow", 0);
+    // Cold-cache discovery cannot depend on the default scope's active flag.
+    test_state::smokeDimensions = {0};
+    assert(smokeBoundsSnapshotFor(0) && test_state::activeCalls == 0);
+    runtime.frozenScopes.emplace(2, FrozenScope{73, runtime.lastTick});
+    clearTrackingLocked();
+    assert(ensureFrozenScopeLocked(arrow, 2) == 73);
+    runtime.lastTick += SegmentTracker::maxAge + 1;
+    pruneFrozenLocked();
+    assert(!runtime.frozenScopes.contains(2));
+    runtime.lastTick = 0;
+    runtime.smokeBounds.reset();
     test_state::smokeDimensions.clear();
 
     int anyBefore = test_state::anyActiveCalls;
