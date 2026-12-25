@@ -26,7 +26,7 @@
   --vp-c-gutter: #e8e1d2;
   --vp-c-text-1: #252c20;
   --vp-c-text-2: #4d5746;
-  --vp-c-text-3: #727b6c;
+  --vp-c-text-3: #535d4c;
   --vp-nav-bg-color: rgba(247, 244, 235, 0.9);
   --vp-button-brand-text: #fffdf7;
   --vp-button-brand-bg: #546f3f;
@@ -60,7 +60,7 @@
   --vp-c-gutter: #090d08;
   --vp-c-text-1: #eee9da;
   --vp-c-text-2: #b9b6a5;
-  --vp-c-text-3: #878b7c;
+  --vp-c-text-3: #a3a89a;
   --vp-nav-bg-color: rgba(16, 21, 15, 0.88);
   --vp-button-brand-text: #fbf7eb;
   --vp-button-brand-bg: #546d3f;
@@ -692,23 +692,27 @@ body {
 
 .bt-module-badge {
   background: var(--vp-c-brand-soft);
-  color: var(--vp-c-brand-1);
+  color: #314f25;
   font-family: var(--vp-font-family-mono);
+}
+
+.dark .bt-module-badge {
+  color: #e1c489;
 }
 
 .bt-control-pill.slider {
   background: rgba(85, 182, 232, 0.14);
-  color: #2a86bd;
+  color: #175d89;
 }
 
 .bt-control-pill.toggle {
   background: rgba(233, 162, 75, 0.16);
-  color: #b46c19;
+  color: #7e4508;
 }
 
 .bt-control-pill.choice {
   background: rgba(171, 140, 242, 0.16);
-  color: #7954cf;
+  color: #5e3ba8;
 }
 
 .dark .bt-control-pill.slider { color: #8bd1fa; }

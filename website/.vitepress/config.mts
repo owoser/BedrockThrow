@@ -1,4 +1,43 @@
-import { defineConfig } from 'vitepress'
+import { defineConfig, type HeadConfig } from 'vitepress'
+
+function normalizeSiteUrl(value: string): string {
+  let url: URL
+  try {
+    url = new URL(value)
+  } catch {
+    throw new Error('BT_SITE_URL must be a valid https:// origin, optionally with a deployment subpath.')
+  }
+  if (url.protocol !== 'https:' || !url.hostname || url.username || url.password)
+    throw new Error('BT_SITE_URL must use https:// and contain a host without credentials.')
+  url.search = ''
+  url.hash = ''
+  if (!url.pathname.endsWith('/')) url.pathname += '/'
+  return url.href
+}
+
+const configuredSiteUrl = process.env.BT_SITE_URL?.trim()
+const siteUrl = configuredSiteUrl ? normalizeSiteUrl(configuredSiteUrl) : null
+const bannerUrl = siteUrl ? new URL('brand/banner.jpg', siteUrl).href : null
+const head: HeadConfig[] = [
+  ['link', { rel: 'icon', type: 'image/png', sizes: '32x32', href: '/brand/favicon-32.png' }],
+  ['link', { rel: 'icon', type: 'image/png', sizes: '128x128', href: '/brand/favicon.png' }],
+  ['meta', { name: 'theme-color', content: '#f7f4eb', media: '(prefers-color-scheme: light)' }],
+  ['meta', { name: 'theme-color', content: '#10150f', media: '(prefers-color-scheme: dark)' }],
+  ['meta', { property: 'og:type', content: 'website' }],
+  ['meta', { property: 'og:title', content: 'BedrockThrow 文档' }],
+  ['meta', { property: 'og:description', content: '四种投掷物、可继承 Throw Pack、数据驱动属性编辑与双端集成指南。' }]
+]
+if (bannerUrl) {
+  head.push(
+    ['meta', { property: 'og:image', content: bannerUrl }],
+    ['meta', { property: 'og:image:width', content: '1280' }],
+    ['meta', { property: 'og:image:height', content: '720' }],
+    ['meta', { property: 'og:image:alt', content: 'BedrockThrow 基岩投掷横幅' }],
+    ['meta', { name: 'twitter:card', content: 'summary_large_image' }],
+    ['meta', { name: 'twitter:image', content: bannerUrl }],
+    ['meta', { name: 'twitter:image:alt', content: 'BedrockThrow 基岩投掷横幅' }]
+  )
+}
 
 export default defineConfig({
   lang: 'zh-CN',
@@ -7,22 +46,7 @@ export default defineConfig({
   description: 'BedrockThrow 基岩版投掷物模组与 Throw Pack 数据包开发文档，覆盖客户端、服主、属性、模型动画、SDK、协议与排错。',
   lastUpdated: true,
   cleanUrls: false,
-  head: [
-    ['link', { rel: 'icon', type: 'image/png', sizes: '32x32', href: '/brand/favicon-32.png' }],
-    ['link', { rel: 'icon', type: 'image/png', sizes: '128x128', href: '/brand/favicon.png' }],
-    ['meta', { name: 'theme-color', content: '#f7f4eb', media: '(prefers-color-scheme: light)' }],
-    ['meta', { name: 'theme-color', content: '#10150f', media: '(prefers-color-scheme: dark)' }],
-    ['meta', { property: 'og:type', content: 'website' }],
-    ['meta', { property: 'og:title', content: 'BedrockThrow 文档' }],
-    ['meta', { property: 'og:description', content: '四种投掷物、可继承 Throw Pack、数据驱动属性编辑与双端集成指南。' }],
-    ['meta', { property: 'og:image', content: '/brand/banner.jpg' }],
-    ['meta', { property: 'og:image:width', content: '1280' }],
-    ['meta', { property: 'og:image:height', content: '720' }],
-    ['meta', { property: 'og:image:alt', content: 'BedrockThrow 基岩投掷横幅' }],
-    ['meta', { name: 'twitter:card', content: 'summary_large_image' }],
-    ['meta', { name: 'twitter:image', content: '/brand/banner.jpg' }],
-    ['meta', { name: 'twitter:image:alt', content: 'BedrockThrow 基岩投掷横幅' }]
-  ],
+  head,
   themeConfig: {
     logo: { src: '/brand/logo.png', alt: 'BedrockThrow' },
     siteTitle: 'BedrockThrow',

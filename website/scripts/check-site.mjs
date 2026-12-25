@@ -8,6 +8,26 @@ const repoRoot = resolve(siteRoot, '..')
 const dist = resolve(siteRoot, '.vitepress/dist')
 const errors = []
 
+function expectedSocialImage() {
+  const raw = process.env.BT_SITE_URL?.trim()
+  if (!raw) return null
+  let url
+  try {
+    url = new URL(raw)
+  } catch {
+    errors.push('BT_SITE_URL must be a valid https:// origin, optionally with a deployment subpath.')
+    return null
+  }
+  if (url.protocol !== 'https:' || !url.hostname || url.username || url.password) {
+    errors.push('BT_SITE_URL must use https:// and contain a host without credentials.')
+    return null
+  }
+  url.search = ''
+  url.hash = ''
+  if (!url.pathname.endsWith('/')) url.pathname += '/'
+  return new URL('brand/banner.jpg', url.href).href
+}
+
 function pngInfo(file) {
   const bytes = readFileSync(file)
   const signature = '89504e470d0a1a0a'
@@ -107,10 +127,29 @@ for (const rel of requiredDist) {
 const home = existsSync(join(dist, 'index.html')) ? readFileSync(join(dist, 'index.html'), 'utf8') : ''
 if (!home.includes('BedrockThrow')) errors.push('dist/index.html does not contain site title')
 if (!home.includes('/_assets') && !home.includes('/assets/')) errors.push('dist/index.html missing bundled assets')
-for (const asset of ['/brand/logo.png', '/brand/favicon.png', '/brand/hero.jpg', '/brand/banner.jpg'])
+for (const asset of ['/brand/logo.png', '/brand/favicon.png', '/brand/favicon-32.png', '/brand/hero.jpg'])
   if (!home.includes(asset)) errors.push(`dist/index.html missing brand asset ${asset}`)
-if (!home.includes('property="og:image" content="/brand/banner.jpg"')) errors.push('dist/index.html missing banner Open Graph image')
-if (!home.includes('name="twitter:image" content="/brand/banner.jpg"')) errors.push('dist/index.html missing banner Twitter image')
+const socialImage = expectedSocialImage()
+if (socialImage) {
+  if (!home.includes(`property="og:image" content="${socialImage}"`)) errors.push(`dist/index.html missing absolute Open Graph image ${socialImage}`)
+  if (!home.includes('property="og:image:width" content="1280"')) errors.push('dist/index.html missing Open Graph image width')
+  if (!home.includes('property="og:image:height" content="720"')) errors.push('dist/index.html missing Open Graph image height')
+  if (!home.includes('property="og:image:alt"')) errors.push('dist/index.html missing Open Graph image alt text')
+  if (!home.includes('name="twitter:card" content="summary_large_image"')) errors.push('dist/index.html missing Twitter large-image card')
+  if (!home.includes(`name="twitter:image" content="${socialImage}"`)) errors.push(`dist/index.html missing absolute Twitter image ${socialImage}`)
+  if (!home.includes('name="twitter:image:alt"')) errors.push('dist/index.html missing Twitter image alt text')
+} else if (!process.env.BT_SITE_URL?.trim()) {
+  for (const marker of [
+    'property="og:image"',
+    'property="og:image:width"',
+    'property="og:image:height"',
+    'property="og:image:alt"',
+    'name="twitter:card"',
+    'name="twitter:image"',
+    'name="twitter:image:alt"'
+  ])
+    if (home.includes(marker)) errors.push(`dist/index.html must omit ${marker} when BT_SITE_URL is not configured`)
+}
 if (home.includes('/logo.svg')) errors.push('dist/index.html still references legacy /logo.svg')
 
 if (existsSync(join(siteRoot, 'public/logo.svg'))) errors.push('legacy website/public/logo.svg must be removed')
