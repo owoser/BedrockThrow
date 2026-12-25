@@ -308,12 +308,52 @@ void eyeJustInsideSmokeKeepsFarCore() {
             core.emplace_back(s.volumeId, s.density, int(s.form), s.at.x, s.at.y, s.at.z);
         }
         assert(farSide && farthest > 3.f);
-        auto selected = selectEmissions(picks, eye, 33);
-        assert(selected.size() == picks.size());
-        for (auto index : selected) assert(picks[index].core);
+        bool selectedFar = false;
+        for (std::uint32_t tick = 33; tick < 40; ++tick) {
+            auto selected = selectEmissions(picks, eye, tick);
+            assert(!selected.empty());
+            for (auto index : selected) {
+                assert(picks[index].core);
+                assert(!coreNearEye(eye, picks[index].at));
+                selectedFar |= picks[index].at.x > eye.x + 2.f;
+            }
+        }
+        assert(selectedFar);
         std::sort(core.begin(), core.end());
         if (q == 0) reference = core;
         else assert(core == reference);
+    }
+}
+
+void coreRotationContinuity() {
+    using namespace smokeview;
+    auto cloud = cubeCloud(62, 4);
+    std::vector<smoke::Volume> list{cloud};
+    smoke::Vec3f eye{40.f, 30.f, 30.f};
+    auto picks = sample(list, 0, eye, {2, 1, 0, viewDistanceForQuality(2)});
+    std::size_t coreCount = 0;
+    for (auto const& s : picks) coreCount += s.core ? 1 : 0;
+    assert(coreCount >= 24);
+    std::vector<std::vector<std::uint32_t>> emittedAt(picks.size());
+    for (std::uint32_t tick = 0; tick < 15; ++tick) {
+        auto selected = selectEmissions(picks, eye, tick);
+        assert(!selected.empty());
+        for (auto index : selected) emittedAt[index].push_back(tick);
+        std::size_t selectedCore = 0;
+        for (auto index : selected)
+            if (picks[index].core) ++selectedCore;
+        assert(selectedCore > 0 && selectedCore < coreCount);
+    }
+    for (std::size_t i = 0; i < picks.size(); ++i) {
+        if (!picks[i].core) continue;
+        auto const& ticks = emittedAt[i];
+        assert(!ticks.empty());
+        std::uint32_t const cadence = picks[i].form == Form::Vortex ? VortexCoreRotationTicks : CoreRotationTicks;
+        assert(ticks.front() < cadence);
+        for (std::size_t k = 1; k < ticks.size(); ++k)
+            assert(ticks[k] - ticks[k - 1] <= cadence);
+        assert(14u - ticks.back() < cadence);
+        assert(ticks.back() - ticks.front() >= 6);
     }
 }
 
@@ -444,26 +484,67 @@ void renderStress() {
     smoke::Vec3f farEye{0.f, 0.f, 0.f};
     smoke::Vec3f nearEye{4.f, 4.f, 4.f};
 
-    auto bench = [](auto const& volumes, smoke::Vec3f eye, int rounds) {
-        double totalMs = 0.0;
-        std::size_t lastCount = 0;
+    struct BenchResult {
+        double ms = 0.0;
+        std::size_t picks = 0;
+        std::size_t coreVolumes = 0;
+        std::size_t detail = 0;
+        std::size_t emitted = 0;
+    };
+    auto bench = [](auto const& volumes, smoke::Vec3f eye, std::uint32_t budget, int quality, int rounds) {
+        BenchResult result;
         for (int round = 0; round < rounds; ++round) {
             auto start = std::chrono::steady_clock::now();
-            auto picks = sample(volumes, 0, eye, {2, std::uint32_t(100 + round), 0, SharedViewDistance});
+            auto picks = sample(volumes, 0, eye,
+                                {quality, std::uint32_t(100 + round), budget, viewDistanceForQuality(quality)});
             auto end = std::chrono::steady_clock::now();
-            totalMs += std::chrono::duration<double, std::milli>(end - start).count();
-            lastCount = picks.size();
+            result.ms += std::chrono::duration<double, std::milli>(end - start).count();
+            result.picks = picks.size();
+            std::set<std::uint32_t> coreIds;
+            std::size_t detail = 0;
+            for (auto const& s : picks) {
+                if (s.core) {
+                    coreIds.insert(s.volumeId);
+                    assert(!coreNearEye(eye, s.at));
+                } else {
+                    ++detail;
+                }
+            }
+            assert(coreIds.size() == 32);
+            assert(detail <= budget);
+            result.coreVolumes = coreIds.size();
+            result.detail = detail;
+            auto selected = selectEmissions(picks, eye, std::uint32_t(100 + round));
+            std::set<std::uint32_t> emittedCore;
+            for (auto index : selected) {
+                if (picks[index].core) emittedCore.insert(picks[index].volumeId);
+            }
+            assert(emittedCore.size() == 32);
+            result.emitted = selected.size();
         }
-        return std::pair<double, std::size_t>{totalMs / rounds, lastCount};
+        result.ms /= double(rounds);
+        return result;
     };
-    auto farResult = bench(far, farEye, 12);
-    std::printf("smoke fair stress far 32x4096: %.3f ms/round, picks=%zu\n", farResult.first, farResult.second);
-    assert(farResult.second >= 32 * MinCoreSamplesPerVolume);
-    assert(farResult.first < 120.0);
-    auto nearResult = bench(near, nearEye, 6);
-    std::printf("smoke fair stress near 32x4096: %.3f ms/round, picks=%zu\n", nearResult.first, nearResult.second);
-    assert(nearResult.second >= 32 * MinCoreSamplesPerVolume);
-    assert(nearResult.first < 500.0);
+    auto far0 = bench(far, farEye, 0, 2, 12);
+    auto near0 = bench(near, nearEye, 0, 2, 12);
+    auto near144 = bench(near, nearEye, 144, 2, 6);
+    std::printf("smoke fair stress far0 32x4096: %.3f ms/round, picks=%zu emitted=%zu\n", far0.ms,
+                far0.picks, far0.emitted);
+    std::printf("smoke fair stress near0 32x4096: %.3f ms/round, picks=%zu emitted=%zu\n", near0.ms,
+                near0.picks, near0.emitted);
+    std::printf("smoke fair stress near144 32x4096: %.3f ms/round, picks=%zu detail=%zu emitted=%zu\n",
+                near144.ms, near144.picks, near144.detail, near144.emitted);
+    assert(far0.coreVolumes == 32 && near0.coreVolumes == 32 && near144.coreVolumes == 32);
+    assert(far0.detail == 0 && near0.detail == 0);
+    assert(near144.detail > 0 && near144.detail <= 144);
+    assert(far0.emitted < 32 * MaxCoreSamplesPerVolume / 2);
+    assert(near0.emitted < 32 * MaxCoreSamplesPerVolume / 2);
+    assert(near144.emitted < 32 * MaxCoreSamplesPerVolume);
+    // Far basic path must stay clearly cheaper than the old full 32-cloud
+    // detail pass; near 0-budget must skip detail entirely.
+    assert(far0.ms < 20.0);
+    assert(near0.ms < 25.0);
+    assert(near144.ms < 80.0);
 }
 
 void streamEpochGate() {
@@ -582,6 +663,7 @@ int main() {
     coreContourHolesAndBackfill();
     nearEyeSuppression();
     eyeJustInsideSmokeKeepsFarCore();
+    coreRotationContinuity();
     roomCapacityAndCustomParticles();
     renderStress();
     std::puts("PASS: smoke fair core floor, shared quality distance, near-eye suppression, 32/room and room reset");

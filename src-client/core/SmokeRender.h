@@ -39,6 +39,14 @@ inline constexpr float CoreNearEyeRadius = 1.45f;
 // never cut by the detail view distance or detail budget.
 inline constexpr std::size_t MinCoreSamplesPerVolume = 12;
 inline constexpr std::size_t MaxCoreSamplesPerVolume = 48;
+// Only this many closest in-range clouds build the expensive detail pools per
+// tick; every other cloud still keeps the same lightweight basic core layer.
+inline constexpr std::size_t MaxDetailVolumes = 4;
+// Core anchors are emitted on staggered ticks at or below the corresponding
+// particle lifetime (0.17-0.21 s for body/edge/thin, 0.12 s for vortex) so a
+// cloud remains continuous without emitting every anchor every tick.
+inline constexpr std::uint32_t CoreRotationTicks = 3;
+inline constexpr std::uint32_t VortexCoreRotationTicks = 2;
 // Even ordinary detail samples very close to the eye are capped per tick.
 inline constexpr std::size_t MaxNearEyeDetailPerTick = 2;
 

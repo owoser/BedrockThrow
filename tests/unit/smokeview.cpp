@@ -246,6 +246,13 @@ void visualRegression() {
                 }
             }
             if (!nearHole) continue;
+            // The shared basic core layer is deliberately independent of the
+            // expensive clearance field; detail rim billboards are the ones
+            // displaced into Vortex.
+            if (sample.core) {
+                assert(densityAt(clearanceProbe, at) > 0);
+                continue;
+            }
             assert(sample.form == Form::Vortex);
             if (sample.coverage > 0.f) ++displaced;
         }
@@ -271,8 +278,14 @@ void visualRegression() {
         rebuildIndex(probe);
         probe.boundsDirty = true;
         auto picks = smokeview::sample({&probe, 1}, 0, {3.f, 2.f, 3.f}, {2, 77, 64, 16.f});
-        assert(!picks.empty() && picks[0].form == Form::Vortex);
-        return picks[0].at.x;
+        Sample const* rim = nullptr;
+        for (auto const& sample : picks)
+            if (!sample.core && sample.form == Form::Vortex) {
+                rim = &sample;
+                break;
+            }
+        assert(rim != nullptr);
+        return rim->at.x;
     };
     assert(rimAnchor(1) > .75f);
     assert(rimAnchor(-1) < -.25f);
