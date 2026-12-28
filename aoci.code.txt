@@ -6,12 +6,12 @@
 .gitignore[FV6T]: F:隔离构建目录、宿主设置、本机素材与凭据，放行项目正式认知卷 | R:code:docs/REPOSITORY.md | A:- | S:隐藏正式卷会使 scan 无法建基线，运行资产由内层忽略规则过滤
 AGENTS.md[SW7S]: F:约定项目认知的读取、压缩后重载、维护与恢复，指引场景特效制图和实测 | R:code:docs/MODELING.md | A:aoci_rules,aoci_overview,aoci_maintain,aoci_update_entry | S:压缩后以新事件重载，宿主基于绑定证据创作完整批次。已确认样图可复用，指定模型需以解码结果为证
 LICENSE[SG6M]: F:提供双端代码、测试与项目脚本所采用的 GNU GPL 第三版完整条款 | R:code:THIRD_PARTY_NOTICES.md | A:GPL-3.0-only | S:独立 SDK 和资源各有许可
-README.md[SG7T]: F:介绍四种道具、双端安装、附属开发和受管对局入口 | R:code:lip.toml,code:website/guide/install.md,code:docs/SDK.md | A:Alt+B,LeviLauncher,lip install | S:联机双端同版，普通存档无需托管
+README.md[SG7T]: F:引导玩家安装双端、使用四件道具及接入附属包和小游戏 | R:code:lip.toml,code:docs/SDK.md | A:Alt+B,LeviLauncher | S:联机双端必须同版，普通存档无需配置托管
 THIRD_PARTY_NOTICES.md[SV6T]: F:列明音效与工具来源及逐观察者可见性参考的许可边界 | R:code:LICENSES/HologramLib-MIT.txt | A:HologramLib | S:仅参考MIT部分，不捆绑上游构建依赖
-version.lua[FV7T]: F:提供双端编译、网络通道和发布脚本使用的核心版本1.0.1 | R:code:xmake.lua,code:lip.toml,code:scripts/package.ps1 | A:BT_VERSION | S:基础双包、工具、站点和Lip资产同步，附属内容独立版本化
+version.lua[FV7T]: F:集中声明双端构建和版本化消息通道使用的1.0.2版本 | R:code:xmake.lua,code:lip.toml,code:scripts/build.ps1 | A:BT_VERSION | S:双端与基础资产同步更新，附属内容独立发版
 xmake.lua[FV8T]: F:选择两端目标、锁定加载器与编译工具链，构建动态库并生成模组清单 | R:code:version.lua,code:scripts/build.ps1 | A:target_type,BedrockThrow | S:两端都编入运行时和服务端核心，仅客户端追加界面源码与系统库
-CONTRIBUTING.md[SW6T]: F:说明双端构建、分发验证与同版开发工具归档步骤 | R:code:scripts/build.ps1,code:scripts/package-developer.py | A:version.lua | S:开发者归档从客户端提取编译器
-lip.toml[FV9T]: F:声明正式包1.0.1的身份、Logo、Windows双端依赖、安装目录和配置保留项 | R:code:version.lua,code:scripts/package.ps1,code:src-common/LoaderVersion.h | A:github.com/owoser/BedrockThrow,variants | S:两端加载器均为>=26.60.14 <26.61.0，服务端归档含BedrockThrow目录
+CONTRIBUTING.md[SW6T]: F:说明贡献前的双端构建、回归和开发包校验步骤 | R:code:scripts/build.ps1,code:scripts/package-developer.py | A:version.lua | S:从同版客户端归档提取开发工具
+lip.toml[FV9T]: F:定义1.0.2分发身份、Logo、两端依赖和安装时保留的配置 | R:code:version.lua,code:scripts/package.ps1,code:src-common/LoaderVersion.h | A:github.com/owoser/BedrockThrow,variants | S:双端要求>=26.60.14 <26.61.0，服务端压缩包保留模组目录
 
 ===E:/code/LL3/Plugins/Game/BedrockThrow/LICENSES/===
 CC-BY-4.0.txt[SG5S]: F:收录文档与自制美术再分发及署名所依据的知识共享许可正文 | R:code:THIRD_PARTY_NOTICES.md | A:CC-BY-4.0 | S:-
@@ -49,7 +49,7 @@ m84_flash.json[FB4T]: F:定义闪光震撼弹的手持物品、显示名与默�
 molotov.json[FB4T]: F:注册装备类燃烧瓶及物品图集引用，允许八瓶叠放 | R:code:resource_pack/textures/item_texture.json | A:bedrock_throw:molotov | S:-
 
 ===E:/code/LL3/Plugins/Game/BedrockThrow/behavior_pack/===
-manifest.json[FV7T]: F:为行为包模板声明数据模块、引擎下限及配对资源包依赖 | R:code:resource_pack/manifest.json,code:version.lua | A:BedrockThrow Items | S:基础版本1.0.1，依赖须随资源指纹同步
+manifest.json[FV7T]: F:声明行为包数据模块及对应资源包版本依赖 | R:code:resource_pack/manifest.json,code:version.lua | A:BedrockThrow Items | S:模板版本1.0.2，编译时依赖随资源版本更新
 
 ===E:/code/LL3/Plugins/Game/BedrockThrow/behavior_pack/recipes/===
 m18_smoke.json[FB4T]: F:铁锭解锁营火与白染料参与的无序烟雾弹配方 | R:- | A:bedrock_throw:m18_smoke | S:-
@@ -58,16 +58,16 @@ m84_flash.json[FB4T]: F:以铁锭、荧石粉和红石无序合成闪光弹 | R:
 molotov.json[FB4T]: F:取得玻璃瓶后解锁煤与线参与的燃烧瓶配方 | R:- | A:bedrock_throw:molotov | S:-
 
 ===E:/code/LL3/Plugins/Game/BedrockThrow/docs/===
-ARCHITECTURE.md[SG8M]: F:描述双端生命周期、效果分发、房间可见性和宿主托管规则 | R:code:docs/PROTOCOL.md,code:docs/SDK.md | A:Scope,Match,streamEpoch | S:飞行物保持释放时归属，烟雾清理不解除跨房隐藏，受管房禁用创造测试特权
-MODELING.md[SU7M]: F:关联四件原图与工程，说明握点、双轨动画、火焰烟雾生成与美术验证 | R:code:scripts/build_poses.py,code:scripts/smoke_art.py | A:bt_grip,smoke_particle | S:自定义烟粒子替换通用表现，权威密度照常计算
-PROTOCOL.md[SN9M]: F:约定握手、动作、规则目录、火区、爆炸、闪光和烟雾的消息与恢复流程 | R:code:src-common/protocol/Hello.h,code:src-common/protocol/SmokeWire.h | A:ProtocolGeneration,Settings,streamEpoch | S:代际3独立于通道后缀1.0.1，换房或切维后拒收旧烟雾流
-SDK.md[SE8S]: F:说明附属包、菜单、感知、作用域和受管对局接口的接入与清理 | R:code:sdk/include/bedrock_throw_match_api.h,code:sdk/examples/match.c | A:GetBedrockThrowMatchApi,GetBedrockThrowScopeApi | S:先托管再绑定，按当前绑定的消耗差记账，等收势结束再换栈
-TECHNICAL_SPEC.md[SB8S]: F:定义投掷状态、消耗、四种效果、烟雾遮挡与生物感知的玩法契约 | R:code:docs/ARCHITECTURE.md,code:docs/SDK.md | A:Scope,Alt+B | S:同房九点全遮挡连续两刻才隐藏，穿烟攻击仍可命中
-TESTING.md[SQ7T]: F:列出投掷、远距烟雾和受管对局权限、消耗与清理的验收场景 | R:code:CONTRIBUTING.md,code:website/development/testing.md | A:M16,streamEpoch | S:跨房建议同位置验证，清单不代表已经实测
+ARCHITECTURE.md[SG8M]: F:描述双端模块、目录、效果同步与宿主作用域边界 | R:code:docs/PROTOCOL.md,code:docs/SDK.md | A:Scope,Match,streamEpoch | S:同房烟雾只影响名牌与轮廓等表现，跨房飞行物按原作用域过滤
+MODELING.md[SU7M]: F:说明四件道具的美术工程、原生双臂轨道与场景粒子工作流 | R:code:scripts/build_poses.py,code:scripts/smoke_art.py | A:bt_grip,smoke_particle | S:自定义粒子不改变权威遮挡，烟雾不移除实体
+PROTOCOL.md[SN9M]: F:定义握手、动作、目录、手持消息和场景效果的同步及过期策略 | R:code:src-common/protocol/BottlePose.h,code:src-common/protocol/SmokeWire.h | A:ProtocolGeneration,BottlePose,streamEpoch | S:完整版本1.0.2与握手代际3分开，176字节手持消息仅提供表现，过期不得恢复旧模型
+SDK.md[SE8S]: F:解释菜单、感知、作用域及小游戏托管接口的调用顺序和清理责任 | R:code:sdk/include/bedrock_throw_match_api.h,code:sdk/examples/match.c | A:query_hidden,query_outline,GetBedrockThrowMatchApi | S:同房烟雾不隐藏实体，轮廓独立查询，按消耗差记账并等待收势
+TECHNICAL_SPEC.md[SB8S]: F:定义投掷流程、权威结算、四种效果与烟雾感知规则 | R:code:docs/ARCHITECTURE.md,code:docs/SDK.md | A:Scope,Alt+B | S:同房连续两刻全遮挡只抑制轮廓，烟中实体仍可命中
+TESTING.md[SQ7T]: F:列出温雷、烟雾可见性、跨房隔离与宿主消耗验收场景 | R:code:website/development/testing.md,code:CONTRIBUTING.md | A:streamEpoch,busy | S:最后一枚须分别验本人、观察者、死亡与到期，清单本身不是实测记录
 
 ===E:/code/LL3/Plugins/Game/BedrockThrow/resource_pack/animations/===
 bedrock_throw_m67_frag.animation.json[FU5L]: F:保存破片弹待机、拔销、蓄力、出手至落地的分段关键帧 | R:- | A:animation.bedrock_throw.m67_frag.pull_pin | S:拔销同时驱动外壳、圆环和插销
-hold.animation.json[FU8L]: F:按主手物品及动作时钟分配玩家双臂姿势、空手和呼吸动画 | R:code:resource_pack/animations/item.animation.json | A:animation.player.holding | S:覆盖原生玩家动画入口，必须保留非投掷物分支
+hold.animation.json[FU8L]: F:按真实主手或扣空展示状态驱动双臂、握点和呼吸轨道 | R:code:scripts/build_poses.py,code:src-client/core/Client.cpp | A:animation.player.holding,v.bt_hand | S:非投掷物仍走原生分支，收势时仅保持手部动作
 item.animation.json[FU8L]: F:编排两种视角下握点、握片、液体及飞行火苗运动 | R:code:resource_pack/animations/hold.animation.json | A:animation.bedrock_throw.lever,animation.bedrock_throw.molotov.air | S:附件姿势由玩家时钟传入，火苗保持独立运动
 
 ===E:/code/LL3/Plugins/Game/BedrockThrow/resource_pack/attachables/===
@@ -83,7 +83,7 @@ m84_flight.entity.json[FU4T]: F:将闪光弹飞行实体映射至弹身贴图和
 molotov_flight.entity.json[FU5T]: F:将飞行瓶几何、玻璃混合、火苗发光和空中摇曳动画接入瓶类控制器 | R:code:resource_pack/render_controllers/molotov.json,code:resource_pack/animations/item.animation.json | A:bedrock_throw:molotov_flight | S:材质不负责照亮周围方块
 
 ===E:/code/LL3/Plugins/Game/BedrockThrow/resource_pack/===
-manifest.json[FV7T]: F:声明基础资源包标识、资源模块、最低引擎与1.0.1模板版本 | R:code:behavior_pack/manifest.json,code:version.lua | A:BedrockThrow Resources | S:资源编译后版本须与行为包依赖一致
+manifest.json[FV7T]: F:定义基础资源包及资源模块的标识、引擎下限和1.0.2版本 | R:code:behavior_pack/manifest.json,code:version.lua | A:BedrockThrow Resources | S:须与行为包依赖版本同步
 
 ===E:/code/LL3/Plugins/Game/BedrockThrow/resource_pack/models/entity/===
 bedrock_throw_m18_flight.geo.json[FU4T]: F:保留烟雾罐三十七块外壳和顶部组件供飞行显示 | R:code:resource_pack/entity/m18_flight.entity.json | A:geometry.bedrock_throw.m18_flight | S:移除保险组件
@@ -165,7 +165,7 @@ smoke_wisp_white.particle.json[FU4T]: F:生成冷灰白内部卷丝，为白烟�
 ===E:/code/LL3/Plugins/Game/BedrockThrow/resource_pack/render_controllers/===
 bedrock_throw.render_controllers.json[FU5T]: F:按实体提供的默认几何、材质和纹理渲染通用弹体 | R:- | A:controller.render.bedrock_throw | S:-
 molotov.json[FU6T]: F:按瓶体骨骼分派玻璃透明层和火苗火星材质 | R:code:resource_pack/attachables/bedrock_throw_molotov.json | A:controller.render.bedrock_throw.molotov | S:残烟与飘焰也走透明层
-player_arms.json[FU8T]: F:控制原皮肤双臂与袖套在投掷动作中的第一视角可见性 | R:code:resource_pack/animations/hold.animation.json | A:controller.render.player.first_person | S:左手按时钟短暂显示，保留地图、空手与副手原生条件
+player_arms.json[FU8T]: F:控制第一视角的原生手臂和袖套在持有与扣空阶段的显示 | R:code:resource_pack/animations/hold.animation.json | A:controller.render.player.first_person,v.bt_hand | S:保留地图和副手条件，左臂仅在动作窗口加入
 
 ===E:/code/LL3/Plugins/Game/BedrockThrow/resource_pack/sounds/===
 sound_definitions.json[FM6M]: F:把取出、机械动作、碰撞和效果事件映射到资源包声音变体 | R:code:scripts/build_effects.py,code:scripts/foley.py | A:bedrock_throw.draw_frag,bedrock_throw.ring | S:耳鸣由合成步骤追加
@@ -183,7 +183,7 @@ bottle.py[XU7M]: F:构建瓶体和左手打火机，编排液浪、点火和收�
 build.ps1[OV7T]: F:先构建独立编译器再按目标编译动态库并校验双端元数据 | R:code:scripts/build-btpack.ps1,code:scripts/package.ps1 | A:Side,OutputRoot | S:单端构建也从本次检出生成工具
 build_effects.py[XU7T]: F:统一生成四色烟团与喷口、火区及爆炸资源，整合拟音并追加耳鸣 | R:code:scripts/blast_art.py,code:scripts/ceiling_art.py,code:scripts/foley.py | A:main,particle | S:喷口有独立运动与寿命，不能用大烟团直接替代
 build_items.py[XU8M]: F:从建模源生成官方图标、工程、手持和飞行资源、实体及配方 | R:code:scripts/bottle.py,code:scripts/build_poses.py,code:behavior_pack/entities/m18_flight.json | A:main,export | S:复制破片弹模板后必须延长烟雾罐计时，飞行瓶排除打火机，预览保存后再编码自发光
-build_poses.py[XU8S]: F:合并玩家手臂、物品姿势及原生动作，重建其他道具轨道 | R:code:scripts/build_items.py | A:- | S:呼吸位移上移到父骨骼一次，隐藏副手表现时保留库存
+build_poses.py[XU8S]: F:把玩家与投掷物关键帧编入原生手臂动画和第一视角显示条件 | R:code:scripts/build_items.py,code:resource_pack/animations/hold.animation.json | A:v.bt_hand,v.bt_clock | S:空槽动作与真实主手共享时钟，物品查询表达式须支持目录扩展
 fire_art.py[XU7S]: F:绘制起伏火纹、墙面分流和随风火舌，导出地表、墙面、飞溅与碎片粒子 | R:code:scripts/ceiling_art.py,code:scripts/build_effects.py,code:src-client/core/FireView.cpp | A:build,film_frame,flame_frame,atlas,effect | S:火膜固定半格半宽配合客户端半格过渡。地面和顶面共享绘制函数，普通下落段引用顶面脚本生成的滴液图集
 foley.py[XU7M]: F:切分与混合空间音效变体，生成动作试听以及独立的吹灭录音对照 | R:code:THIRD_PARTY_NOTICES.md,code:scripts/build_effects.py | A:build,audition,preview | S:吹灭用真人录音，保留原随机序列的消耗以免其他音效随之变化
 package.ps1[OV8S]: F:收集双端DLL、编译器、基础资源与许可，生成并逐项校验发行归档 | R:code:LICENSES/HologramLib-MIT.txt,code:scripts/build.ps1 | A:Add-ArchiveFile,Add-ArchiveTree | S:客户端归档从根读取，服务端带BedrockThrow目录前缀，两端均需保留MIT声明
@@ -213,7 +213,7 @@ bedrock_throw_match_api.h[LE8T]: F:定义宿主托管、队伍权限、动作状
 ===E:/code/LL3/Plugins/Game/BedrockThrow/src-client/core/===
 Audio.cpp[IU7T]: F:按会话和维度消费SoundEvent队列，叠加本机混音与闪光听觉衰减并执行包事件覆盖及远爆方位压缩 | R:code:src-client/core/Audio.h,code:src-client/core/FlashAudio.h,code:src-client/core/ClientWorld.h,code:src-common/protocol/SoundEvent.h | A:apply,current,play,tick,clear | S:只有有效会话且clientworld可用才处理，队列最多128项，远爆保留方位并压进16格衰减范围，clear同时清FlashAudio
 Audio.h[IU5T]: F:声明客户端混音、指定事件播放及音频队列生命周期 | R:code:src-client/core/Audio.cpp | A:apply,current,play,tick,clear | S:事件留空沿用原装音色表
-Client.cpp[EU9L]: F:管理客户端加载、输入与握手、面板、内置服和各类投掷效果更新 | R:code:src-common/LoaderVersion.h,code:src-client/core/ClientLifecycle.h,code:src-runtime/pack/Host.h | A:load,enable,Greeting,ConfigHandler | S:加载器检查在准备本地内容前执行，只有有效世界会话与目录内投掷物才接管攻击输入
+Client.cpp[EU9L]: F:协调客户端生命周期、握手、投掷输入、设置与本地和观察者手持渲染 | R:code:src-common/protocol/BottlePose.h,code:src-common/state/Presentation.h,code:src-client/core/ClientLifecycle.h | A:animate,observe,HandPass,SetupHand,RenderHand | S:会话、来源、目录和姿态序号通过后按角色续期。仅扣空玩家绕开批量通道，临时主手只传给附件渲染，不能回写库存。收势保留手臂，退出清空缓存
 FireView.cpp[IU8M]: F:按FireArea快照调度地面墙面顶面、滴液与爆炸时序，维护客户端临时灯位及火区声音 | R:code:src-client/core/FireView.h,code:src-client/core/FireSurface.h,code:src-client/core/BlastView.cpp,code:src-client/core/ClientWorld.h | A:tick,clear | S:仅clientworld::bound且session维度匹配时运行，最多192区，每刻112次发射优先火根与接缝，灯位只占已加载空气或自有灯块且仅更新本地渲染世界不用发包，换维与退出按原样回收
 FireView.h[IU6T]: F:传递临时灯的坐标与亮度，声明火区更新和清理入口 | R:code:src-client/core/FireView.cpp | A:Lamp,tick,clear | S:-
 BlastView.cpp[IU8S]: F:消费一次性Blast消息，在当前维度按时序、画质和距离调度爆炸粒子分层与临时光 | R:code:src-client/core/BlastView.h,code:src-client/core/ClientWorld.h,code:src-client/core/FireView.cpp,code:src-common/protocol/Blast.h | A:tick,clear,effectiveQuality | S:仅session与维度匹配且64格内的有效事件，活动上限64、等待256、每刻96次发射，只影响客户端表现，水面只在向上4格内遇空气处喷溅
@@ -226,7 +226,7 @@ FlashAudio.h[DU7T]: F:定义听觉压制归一化曲线、耳鸣上限、可衰�
 FlashView.cpp[IU8M]: F:消费FlashSnapshot状态，绘制闪光与暗角、协调耳鸣并渲染HUD边缘屏幕震颤，按会话维度清理 | R:code:src-client/core/FlashView.h,code:src-client/core/FlashAudio.cpp,code:src-client/core/ClientWorld.h,code:src-common/protocol/Flash.h | A:enable,disable,tick,clear,prefs | S:只接受当前活跃session与dimension，待处理最多32条，激活换维重生会查最新快照，屏幕震颤只画HUD边缘且不改镜头或朝向，死亡退出停用清空视觉与发声
 FlashView.h[KU6T]: F:定义闪白或暗色视觉包络、屏幕空间震颤脉冲、耳鸣新事件判定与FlashView接口 | R:code:src-client/core/FlashView.cpp,code:src-common/state/Flash.h | A:ViewFrame,ShakePulse,ShakeFrame,newEpisode,frame,shakeFrame | S:输出强度统一限制在0到1，暗色模式采用暗底而非白屏，震颤最大0.22、边缘比例0.055且仅作用于屏幕空间，耳鸣只在新峰值或明显延长时触发
 LocalPrefs.h[FC5T]: F:定义controls.txt的0.4.0本机位23至26，控制烟雾粒子模式、深色闪光、关闭震颤和关闭耳鸣 | R:code:src-common/state/FirePrefs.h,code:src-client/core/Client.cpp | A:smokeParticlesOnly,flashDark,flashNoShake,flashNoRing,valid | S:0至22位保留历史含义，未知高位无效，快捷键须为A到Z且亮度至少1、画质不超2，这些偏好仅本机生效且不进入权威规则
-SmokePolicy.h[CU6T]: F:从权威目录解析M18名牌厚度和玩家、生物、轮廓三项全局可见性规则 | R:code:src-common/pack/Registry.h,code:src-common/config/Rules.h | A:nameplateRule,visibilityRule | S:名牌取M18有效规则，全局开关可读首项，空目录使用保守默认值
+SmokePolicy.h[CU6T]: F:从目录读取M18名牌遮挡参数和全局轮廓偏好 | R:code:src-common/config/Rules.h,code:src-common/pack/Registry.h | A:nameplateRule,visibilityRule | S:名牌厚度不受轮廓开关影响
 SmokeRender.cpp[KU8L]: F:为每个标准烟团生成确定性基础样本，分配近处细节并按寿命轮换实际发射 | R:code:src-client/core/SmokeRender.h,code:src-client/core/SmokeView.cpp | A:sample,selectEmissions,buildBasicCore | S:只有最近四个范围内烟团参与细节分配，零预算仍保留非近眼核心，自定义粒子跳过通用云
 SmokeRender.h[CU7T]: F:定义烟雾形态、采样选项、相机衰减与核心轮换参数 | R:code:src-client/core/SmokeRender.cpp | A:SharedViewDistance,CoreNearEyeRadius,budgetForQuality,selectEmissions | S:56格仅限细节，核心近眼半径1.45格，普通与涡流轮换分别为3和2刻
 SmokeView.cpp[IU9L]: F:接收烟雾分块与事件，管理副本重同步、名牌目标、渲染采样及状态统计 | R:code:src-client/core/SmokeView.h,code:src-client/core/SmokeRender.h,code:src-common/protocol/Smoke.h | A:tick,prefs,rules,streamGate | S:同会话内换流也清除旧副本与目标，首帧已到达的有效快照不可丢弃，迟到的旧流不得覆盖当前状态
@@ -235,7 +235,7 @@ SmokeView.h[IU6T]: F:声明客户端烟雾更新、偏好、名牌设置和含�
 ===E:/code/LL3/Plugins/Game/BedrockThrow/src-client/ui/===
 ItemIcons.cpp[IE8S]: F:解析资源包图集与物品覆盖项，缓存纹理并导出附属菜单注册表 | R:code:sdk/include/bedrock_throw_client_api.h,code:resource_pack/textures/item_texture.json | A:GetBedrockThrowClientApi | S:资源重建使图集失效，限制纹理根路径并拒绝目录穿越
 ItemIcons.h[IU6T]: F:向面板提供附属条目列表、物品绘制及缓存生命周期 | R:code:src-client/ui/ItemIcons.cpp | A:entries,draw,refresh,enable,disable | S:-
-Overlay.cpp[AU9L]: F:绘制Alt+B规则与本地设置、透明蓄力提示，维护键鼠焦点、规则草稿、预设、资源图标、访问性选项和关闭队列 | R:code:src-client/ui/MenuModel.cpp,code:src-client/ui/ItemIcons.cpp,code:src-client/core/LocalPrefs.h,code:src-common/protocol/Settings.h | A:open,receive,leave,capturesInput,trackCharge | S:排队的打开或关闭帧继续吞键鼠避免透明UI残影，提示只跟随本次会话和动作并在350毫秒无更新隐藏，本地偏好不写世界，权限或冲突阻止写入
+Overlay.cpp[AU9L]: F:绘制Alt+B面板、规则草稿、预设与蓄力提示，协调键鼠焦点和关闭动画 | R:code:src-client/ui/MenuModel.cpp,code:src-common/config/Rules.h,code:src-common/protocol/Settings.h | A:open,receive,leave,capturesInput,trackCharge | S:过滤两个停用的实体字段，保留轮廓设置。打开关闭排队时接管按键，蓄力条按会话及动作跟踪并在失联时清除
 Overlay.h[IU6T]: F:声明设置面板生命周期、键鼠接管、配置回包和当前蓄力动作跟踪接口 | R:code:src-client/ui/Overlay.cpp,code:src-client/core/Client.cpp | A:open,leave,key,mouse,capturesInput,trackCharge | S:跟踪时传入零动作号可撤销提示
 MenuModel.cpp[DU7M]: F:生成权威包与物品导航、动态属性编辑器、搜索、包状态和烟色锁定辅助模型 | R:code:src-client/ui/MenuModel.h,code:src-common/config/Rules.h,code:src-common/pack/Registry.h | A:editorFields,buildNavigation,parsePackConfig,smokeColorStatus | S:瓶类与撞击触发物品隐藏物理组，数值型烟源仍用选择器，每件物品在本页后追加共享Perception组再列物理，锁定字段不可编辑
 MenuModel.h[CU6T]: F:定义动态导航行、控件元数据、包状态、烟色状态和编辑辅助接口 | R:code:src-client/ui/MenuModel.cpp,code:src-common/config/Rules.h | A:EditorField,NavRow,PackConfig,SmokeColorStatus | S:EditorField保留稳定规则键与所属页面，展示排序不改变物品身份，草稿与缓存应依赖稳定标识
@@ -245,10 +245,10 @@ MemoryOperators.cpp[RG7T]: F:启用加载器提供的原生内存操作符 | R:-
 LoaderVersion.h[CV8T]: F:为手工安装和Lip安装共享正式版加载器准入判断及错误日志 | R:code:lip.toml,code:src-client/core/Client.cpp,code:src-server/core/Server.cpp | A:supportedLoader,checkLoaderVersion | S:仅允许26.60系列且补丁至少14，拒绝预发行版本，编译期断言覆盖上下边界
 
 ===E:/code/LL3/Plugins/Game/BedrockThrow/src-common/config/===
-Rules.h[CC9M]: F:定义投掷物种类、规则页与141项定长配置，提供默认值和有效范围 | R:code:schemas/rules.json,code:tools/btpack/fields.py | A:BT_FIELDS,Key,Rules,Field | S:字段顺序决定协议和持久化布局，三项全局隐藏开关追加在尾部且默认开启，smokeActive为每作用域1至32
+Rules.h[CC9M]: F:定义物品种类、页面与141项定长规则的默认值、范围和玩法判定 | R:code:schemas/rules.json,code:tools/btpack/fields.py | A:Rules,canCook,disableLegacySmokeEntityVisibility | S:原玩家与生物隐藏槽保留编号但归零，轮廓仍独立生效。瓶类不能温雷
 
 ===E:/code/LL3/Plugins/Game/BedrockThrow/src-common/protocol/===
-BottlePose.h[FN7T]: F:传递真实物品标识、持有者、动作时长及准备投出取消阶段 | R:code:src-client/core/Client.cpp | A:BottlePose | S:沿用瓶子通道传递所有投掷物的展示数据，固定一百六十字节
+BottlePose.h[FN7T]: F:传递持有者、物品、动作阶段与扣空后展示所需的槽位、序号和引信 | R:code:src-runtime/Game.cpp,code:src-client/core/Client.cpp | A:BottlePose,valid,itemId | S:固定176字节，动作号和广播序号非零，扣空准备必须已温雷且有剩余引信
 FireArea.h[FN8T]: F:传输火区操作、寿命、底面时长和光照开关以及定长火格集合 | R:code:src-common/state/Fire.h,code:src-runtime/Effects.cpp | A:FireArea | S:头三十六字节，移除必须零格，其他操作要求未过期且有合法格，每次更新自含完整快照
 Hello.h[CN8T]: F:定义12字节双端问候、应答和确认握手，校验魔数、协议代际与操作 | R:code:src-client/core/Client.cpp | A:Hello,Generation,WireSize,valid | S:代际3与发行版本号分离，单测可在无引擎包头的条件下验证
 Input.h[FN8T]: F:编码带动作号和槽位的请求以及回传蓄力分段与引信刻数的可选提示包 | R:code:src-common/state/Action.h,code:src-runtime/Game.cpp | A:Input,Op,Request,ChargeHud,millis | S:双向载荷各十二字节，开始请求复用时长字段选择原版、隐藏或透明提示，后续请求仍传毫秒
@@ -265,12 +265,12 @@ Audio.h[DU7T]: F:维护音色到事件和声道的映射、默认混音与碰撞
 Bottle.h[KU7T]: F:根据按住时间调整点火姿势，用速度和视角变化驱动液体摆动 | R:code:src-common/protocol/BottlePose.h | A:bottleReady,bottlePose,Slosh | S:短按提前就绪时压缩剩余点火段
 Fire.h[KB8M]: F:计算命中面、地面、墙面、连通底面与下落火格的扩散和生效时序 | R:code:src-common/config/Rules.h,code:src-common/protocol/FireArea.h | A:Cell,Pos,spread | S:底面只沿有上方支撑的相邻格传播，不跳空隙，延迟后单格计时。每格六字节，容量二百五十六
 FirePrefs.h[FC5T]: F:将本机火区特效开关、亮度和质量打包成偏好位域 | R:code:src-client/core/FireView.cpp | A:defaults,brightness,quality | S:亮度和质量分别从第十七与二十一位开始读取
-Presentation.h[KU8T]: F:计算输入准入、手部惯性、收回姿势、点火亮度和按房间计时的出手保护 | R:code:src-client/core/Client.cpp,code:src-runtime/Game.cpp | A:ReleaseGuard,recoveryDelay,returnDuration,bottleLight,poseTime | S:收势按单调时钟计520毫秒，切换房间不沿用
+Presentation.h[KU8T]: F:计算手部姿态、点火亮度、输入保护、扣空展示时限与广播先后关系 | R:code:src-client/core/Client.cpp,code:src-runtime/Game.cpp | A:ReleaseGuard,poseTime,newerPose,liveHand,showArmedHand | S:收势520毫秒，空槽预测最多450毫秒，已确认模型受余下引信与续期超时双重约束
 RingSwing.h[KU6T]: F:把横向速度变化、转身和步伐转换成拉环阻尼摆动 | R:code:src-common/state/Presentation.h | A:RingSwing | S:每刻四个子步，进入拔销阶段或收到非有限输入时清空
 FlightPhysics.h[KB8M]: F:提供向量步进、材质响应、法切向碰撞分解、连续水格探测与停稳判定 | R:code:src-runtime/Game.cpp | A:surface,collide,firstWater,dampenWater,integrate,settled | S:只有有效反弹才消耗衰减倍率，法向回弹每刻限六格，水下使用独立系数，下沉限零点零八五格
 Flash.h[DB8M]: F:实现三通道闪光距离朝向玻璃烟雾公式、时序包络、连续上限合并和客户端修订接收状态 | R:code:src-common/state/FlashRules.h,code:src-common/protocol/Flash.h,code:src-runtime/Flash.cpp | A:evaluate,apply,sample,accept,envelopeValue | S:视觉听觉震荡互不清零，默认连续上限4.5与6.5秒且新脉冲只能延长峰值或时限，接受新修订会重建状态并过滤旧包，视觉受朝向烟雾影响而听觉震荡默认独立
 FlashRules.h[DC7M]: F:把0.4.0规则、旧总时长和Throw Pack effects映射成闪光配置、通道开关及耳鸣参数 | R:code:src-common/config/Rules.h,code:src-common/state/Flash.h,code:src-common/state/Migration.h | A:optionsFromRules,normalizeJson,setVisualTotal,setHearingTotal | S:百分比字段统一除以100，只有Flash类默认启用三通道且effects可按部件关闭，玻璃倍率逐通道生效，主动新曲线优先于旧blind与ringing，震荡无连续cap
-Migration.h[DC8M]: F:解析和迁移schema1至7规则，补齐默认值、推导旧闪光曲线并安全备份写回 | R:code:src-common/config/Rules.h,code:src-runtime/Panel.cpp,code:tests/unit/migration.cpp | A:readStateText,migrateState,persistMigration,saveStateFile | S:单文件上限512 KiB且物品最多128，旧全局物品字段迁入各物品并剔除未知或同默认覆盖，写入前备份bak并通过临时文件原子替换，回写固定schema7
+Migration.h[DC8M]: F:读取旧版规则并迁移至第七版，补齐字段、兼容旧闪光曲线和备份写回 | R:code:src-common/config/Rules.h,code:src-runtime/Panel.cpp | A:readStateText,migrateState | S:读旧存档及迁移状态均清除两个实体隐藏值，不影响其他显式配置
 Perception.h[DB9L]: F:实现生物感知纯状态机，综合烟雾厚度、视觉失明、听觉、接触、记忆、恢复延迟和Boss规则 | R:code:src-common/config/Rules.h,code:src-runtime/Perception.cpp,code:src-runtime/PerceptionApi.cpp | A:Policy,visibility,evaluate,Memory,Result | S:视觉与听觉独立，Boss被动玩家排除近战接触，烟散后默认0.35秒恢复延迟，Warden过载按阈值边沿触发且有冷却，隐身目标只撤销实时绑定而未过期记忆保留
 Smoke.h[KB9L]: F:实现烟团体素填充、源移动、衰减与扰动回填、线段厚度积分及世界变更历史 | R:code:src-common/state/SmokeReplica.h,code:src-runtime/Smoke.cpp | A:Volume,World,moveSource,traceSegment,MaxActiveVolumes | S:房间分别持有世界，变更历史同时按条目和格数裁剪，历史断档须重新取快照
 SmokeReplica.h[DD8L]: F:管理客户端体素烟雾副本，拼接分块快照，判别增量缺口和过期修订 | R:code:src-common/protocol/SmokeWire.h,code:src-client/core/SmokeView.cpp | A:Replica,ApplyResult,applySnapshot | S:分块暂存与已生效烟团分离，缺块超时触发重同步，附属粒子仍需权威密度
@@ -280,9 +280,9 @@ Effects.cpp[DB9L]: F:按投掷载荷推进爆炸、火区、烟团与闪光，�
 Effects.h[CB7T]: F:声明投掷载荷、效果触发、飞行表现、烟源移动、区域统计和伤害查询接口 | R:code:src-runtime/Effects.cpp,code:src-runtime/Game.cpp | A:Payload,trigger,moveSmoke,scopeSize,damageItem | S:调用方保存释放时作用域，伤害查询只向足够大的调用方缓冲区复制物品标识
 Foley.cpp[IN7S]: F:按事件别名选择包内音效，向同维度已握手玩家发送空间声音 | R:code:src-common/protocol/SoundEvent.h,code:src-runtime/Panel.h | A:event,send,emit | S:远处爆炸转换音色，事件名可省略以复用客户端默认声音
 Foley.h[IN5T]: F:公开物品音效查询、单人播放与范围广播重载 | R:code:src-runtime/Foley.cpp | A:event,send,emit | S:传入物品定义的重载才自动解析事件别名
-Game.cpp[AB9L]: F:推进权威投掷动作、碰撞与飞行表现，控制托管授权、消耗、收势和房间清理 | R:code:src-runtime/Scope.h,code:src-runtime/visibility/Packets.h,code:src-common/state/Presentation.h | A:status,configureActor,resetActor,drop,step | S:已温雷不退款，存活撤权或改槽解除准备，死亡仍绑定可掉雷。出手后520毫秒仍忙，按观察者会话跟踪跨房飞行隐藏
+Game.cpp[AB9L]: F:推进权威投掷、消耗、引信与飞行，广播持有和离手阶段并向对局提供状态 | R:code:src-runtime/Scope.h,code:src-common/protocol/BottlePose.h,code:src-runtime/visibility/Packets.h | A:input,step,matchStatus,configureActor,consume,present | S:温雷时扣除一次且不可退，最后一枚每五刻向同房附近观察者和本人续发。受管收势保持忙520毫秒，撤权和死亡分开处理，跨房只过滤飞行物
 Game.h[AB7T]: F:约定按会话提交带时间输入及按世界推进和清理游戏状态 | R:code:src-runtime/Game.cpp | A:TimedInput,input,leave,step,clear | S:-
-Panel.cpp[PC9L]: F:迁移并保存schema1至7的全局与逐物品规则，校验会话权限修订，发布权威目录并执行资源兼容热重载 | R:code:src-common/config/Rules.h,code:src-common/state/Migration.h,code:src-common/protocol/Settings.h,code:src-runtime/pack/Host.cpp | A:enter,update,reload,sync,rulesFor,protectedTester | S:写入schema7前备份旧文件，简单覆盖只存与默认不同的值，旧blind/Ringing推导曲线且显式新字段优先，先落盘再广播，测试保护仅本连接不进包也不写盘
+Panel.cpp[PC9L]: F:校验世界规则的权限、会话及修订，维护全局与物品覆盖并发布目录 | R:code:src-common/state/Migration.h,code:src-common/config/Rules.h,code:src-runtime/pack/Host.cpp | A:enter,update,reload,rulesFor,protectedTester | S:全局编辑强制清除废弃实体开关，测试保护只属于当前连接。规则落盘后广播，热重载须资源兼容
 Panel.h[AC7T]: F:声明规则生命周期、逐物品查询、会话权限和同步调用 | R:code:src-runtime/Panel.cpp,code:src-server/core/Server.cpp | A:current,rulesFor,reload,sessionOf,sync,editor | S:会话查询由服务端连接管理实现
 Blast.cpp[IN7T]: F:判定爆心环境并向同房间同维度的附近观察者发送一次性表现事件 | R:code:src-runtime/Blast.h,code:src-runtime/Scope.h | A:emit | S:只发送给六十四格内已握手玩家，环境先判水再查支撑
 Blast.h[IN6T]: F:声明按世界、维度、爆心与作用域触发视觉事件的入口 | R:code:src-runtime/Blast.cpp | A:emit | S:调用不改变实体、方块或击退状态
@@ -349,10 +349,10 @@ m84_flash.json[FB6T]: F:定义官方M84的1.5秒引信、0.18反弹、三通道�
 molotov.json[FB6T]: F:声明撞击破瓶、地面与底面火区、余燃以及三阶段光照参数 | R:code:packs/default/assets/bedrock_throw/display/molotov.json | A:bedrock_throw:molotov | S:底面默认两格四秒，打火机十级、持火和飞行十五级，默认不引燃方块或击退
 
 ===E:/code/LL3/Plugins/Game/BedrockThrow/schemas/===
-item.schema.json[FE8L]: F:约束附属包物品定义、继承配置、效果、规则与菜单字段的合法形状 | R:code:schemas/rules.json,code:tools/btpack/fields.py | A:smokeActive,smokeHidePlayers | S:枚举含全局字段不表示单件物品有权覆盖，须通过编译器上下文校验
+item.schema.json[FE8L]: F:约束附属投掷物的继承、效果、规则配置与菜单声明 | R:code:schemas/rules.json,code:tools/btpack/fields.py | A:smokeActive,smokeHidePlayers | S:两个实体遮挡字段只为兼容，不能通过单件定义恢复
 pack.schema.json[FE6T]: F:描述包清单格式、内容类型、作者和依赖范围 | R:code:tools/btpack/compiler.py | A:pack.schema.json | S:版本范围与依赖次序仍需编译器判定
 registry.schema.json[FC7T]: F:约束已编译包集合、物品条目和警告数组的格式及容量 | R:code:schemas/item.schema.json,code:src-common/pack/Registry.cpp | A:registry.schema.json | S:磁盘文件和网络目录分别受两兆及二百五十六千字节限制
-rules.json[FC8L]: F:发布141项规则的键、分组、显示标签、默认值与取值边界 | R:code:src-common/config/Rules.h,code:tools/btpack/fields.py | A:smokeActive,smokeHidePlayers,smokeHideMobs,smokeHideOutlines | S:三项可见性开关均属General，烟团额度归M18
+rules.json[FC8L]: F:公布141个规则字段的稳定顺序、页面、名称与数值范围 | R:code:src-common/config/Rules.h,code:tools/btpack/fields.py | A:smokeHidePlayers,smokeHideMobs,smokeHideOutlines | S:两个旧实体字段标停用并默认零，轮廓字段默认开启
 
 ===E:/code/LL3/Plugins/Game/BedrockThrow/src-common/pack/===
 Registry.cpp[DD9L]: F:加载校验编译目录，编码BTR1规则与资源快照，合并权威全局字段并维护权威和展示双视图 | R:code:src-common/pack/Registry.h,code:src-common/config/Rules.h,code:src-common/protocol/Settings.h | A:activate,loadFile,encode,decode,receive,publish | S:目录限64物品64包256菜单字段128声音映射和256 KiB，拒绝越界尾随与重复ID，receive仅在有效且有物品时按会话发布，旧修订不得覆盖新视图
@@ -367,15 +367,15 @@ Host.h[IE7T]: F:提供启动部署、独立预览、资源比较和本机包开�
 ===E:/code/LL3/Plugins/Game/BedrockThrow/tools/btpack/===
 __main__.py[EE4T]: F:支持以 Python 模块启动投掷物包工具并传递退出码 | R:code:tools/btpack/cli.py | A:main | S:-
 cli.py[XE7M]: F:提供内容包创建、校验、检查、编译和归档的命令行入口 | R:code:tools/btpack/compiler.py,code:packs/default/pack.json | A:build_parser,_command_create,main | S:脚手架依赖default的1系版本并声明核心范围，复用官方贴图，已有目录须显式强制才覆盖
-compiler.py[XE9L]: F:编排附属包依赖、继承与补丁，校验并原子发布目录、双包和单包归档 | R:code:tools/btpack/fields.py,code:tools/btpack/resources.py,code:src-common/pack/Registry.cpp | A:DEFAULT_CONTENT_VERSION,_changed_content_version,compile_project,build_pack_zip | S:基础双包版本1.0.1，纯规则改变保持资源版本，失败保留上次完整输出
-fields.py[DC8L]: F:提供141项内嵌规则及物理、效果、菜单字段检查和配置规范化 | R:code:src-common/config/Rules.h,code:schemas/rules.json,code:tools/btpack/compiler.py | A:normalize,introduced_040_paths,introduced_040_patch_paths | S:单件不能覆盖三项全局烟雾隐藏开关，总时长兼容映射不得替代显式时序
+compiler.py[XE9L]: F:解析附属包依赖与覆盖关系，生成权威目录、双端内容和独立归档 | R:code:tools/btpack/fields.py,code:tools/btpack/resources.py | A:DEFAULT_CONTENT_VERSION | S:核心内容基线1.0.2与附属包版本分开，发布前验证并保留失败回滚能力
+fields.py[DC8L]: F:规范化141项内嵌配置及投掷物物理、效果、触发与菜单字段 | R:code:schemas/rules.json,code:src-common/config/Rules.h | A:normalize,DISABLED_SMOKE_ENTITY_VISIBILITY_KEYS | S:全局显示项不能由单件覆盖，旧实体隐藏项强制为零，显式时序优先于旧总时长
 resources.py[XE9L]: F:展开基础与附属资源为物品、飞行实体、配方、双手条件、语言、声音及自定义烟粒子与注册表 | R:code:tools/btpack/compiler.py,code:resource_pack/animations/hold.animation.json,code:resource_pack/render_controllers/molotov.json,code:scripts/smoke_art.py | A:generate,_resolve_smoke,_write_colored_smoke | S:自定义颜色会生成bt_smoke_volume多峰贴图、8粒子半径0.9和0.46秒短寿命，显式smoke_particle优先且不再覆盖生成，未填烟色留空供预设切换，烟雾载体兜底100秒其他12秒，瓶类透明与发光材质分开
 
 ===E:/code/LL3/Plugins/Game/BedrockThrow/website/===
 .gitignore[FV4T]: F:隔离站点依赖、静态输出、缓存和生成属性数据 | R:code:website/scripts/generate-data.mjs | A:- | S:首次构建前需生成属性文件
 index.md[SU5T]: F:展示方形品牌主图和功能入口，引导玩家安装及作者制作第一个包 | R:code:website/.vitepress/theme/components/HomeShowcase.vue,code:website/guide/install.md | A:HomeShowcase | S:-
-package-lock.json[FV5L]: F:锁定1.0.1文档站根包与构建依赖的解析版本和完整性 | R:code:website/package.json | A:npm ci | S:顶层版本与根包保持同步，传递依赖独立
-package.json[OV6T]: F:声明站点版本、固定依赖、属性生成与构建校验脚本 | R:code:website/scripts/check-site.mjs,code:website/scripts/generate-data.mjs | A:gen:data,build,check | S:站点版本是生成数据的比对基准
+package-lock.json[FV5L]: F:记录1.0.2文档站根版本与构建依赖解析及完整性信息 | R:code:website/package.json | A:lockfileVersion | S:根包版本与站点清单同步
+package.json[OV6T]: F:声明1.0.2站点构建依赖和属性生成、预览与检查任务 | R:code:website/package-lock.json,code:website/scripts/check-site.mjs | A:gen:data,build,check | S:构建校验前先生成规则数据
 
 ===E:/code/LL3/Plugins/Game/BedrockThrow/website/.vitepress/===
 config.mts[FU6S]: F:配置中文文档导航、品牌图、搜索与分享元数据，按站点地址计算部署子路径 | R:code:website/.vitepress/theme/components/HomeShowcase.vue,code:.github/workflows/pages.yml | A:defineConfig,BT_SITE_URL | S:仅接受无凭据HTTPS地址，默认路径为区分大小写的BedrockThrow目录
@@ -389,32 +389,32 @@ custom.css[FU6L]: F:定义军绿金色浅深主题、品牌导航、首页主视
 index.ts[EU5T]: F:扩展文档默认主题并注册首页展示和属性表组件 | R:code:website/.vitepress/theme/custom.css | A:enhanceApp | S:-
 
 ===E:/code/LL3/Plugins/Game/BedrockThrow/website/development/===
-architecture.md[SG7S]: F:说明运行时注册表、权威同步和换房清理，介绍内容编译与资源版本指纹 | R:code:docs/ARCHITECTURE.md,code:tools/btpack/compiler.py | A:streamEpoch,sameResources | S:内容变更的次版本非零，重进存档不会重新加载本地包
-index.md[SE6T]: F:引导开发者理解双端数据流、共享规则与附属扩展验证 | R:code:website/development/testing.md,code:website/development/architecture.md | A:Rules.h | S:本机偏好不进入世界快照
-models.md[SU7S]: F:说明模型身份、双视角预览、透明材质与烟雾火焰的资源验证 | R:code:docs/MODELING.md,code:scripts/smoke_art.py | A:Blockbench,smoke_particle | S:持握与玩家轨道按视角配对，自定义粒子单独验收
-properties.md[SC7T]: F:说明规则宏、物品类别与自动控件的映射和扩展步骤 | R:code:src-common/config/Rules.h,code:website/reference/properties.md | A:menu.fields,smokeActive | S:共享感知页可按物品配置，三项全局可见性开关不能被物品覆盖
-protocol.md[SN8S]: F:解释双端握手、目录发布、规则编辑和烟雾补丁的排查与同步过程 | R:code:docs/PROTOCOL.md,code:website/reference/protocol.md | A:Settings,Change,SmokeDelta | S:代际3独立于通道后缀1.0.1，设置前缀588字节，超过64格的补丁回到完整快照
+architecture.md[SG7S]: F:解释编译与目录发布、运行时注册表、权威视图及房间生命周期 | R:code:docs/ARCHITECTURE.md,code:src-runtime/visibility/Visibility.cpp | A:Catalog,streamEpoch | S:烟雾不移除角色，轮廓按同房同维度判断，跨房隔离独立维护
+index.md[SE6T]: F:介绍双端代码组织、共享数据流与附属开发的验证顺序 | R:code:website/development/architecture.md,code:website/development/testing.md | A:Throw Pack | S:运行时两端必须使用同一版本
+models.md[SU7S]: F:指导双视角握持、贴图、模型命名及烟火资源验证 | R:code:docs/MODELING.md,code:scripts/build_poses.py | A:Blockbench,smokeHideOutlines | S:同房烟雾不改变角色同步，名牌独立于轮廓
+properties.md[SC7T]: F:说明规则宏、类别和自动化菜单控件的关系及字段扩展步骤 | R:code:src-common/config/Rules.h,code:website/reference/properties.md | A:General,Perception | S:实体遮挡字段保留位置但不显示，轮廓项仍可编辑
+protocol.md[SN8S]: F:说明握手、目录、手持姿态和烟雾修订的收发与故障排查 | R:code:docs/PROTOCOL.md,code:src-common/protocol/BottlePose.h | A:Settings,Change,BottlePose | S:代际3与完整版本同时匹配，扣空展示不授予背包权限
 resources.md[SE7M]: F:以蓝烟完整示例逐步替换图标、实体贴图、双视角动画、飞行片段与四类声音并验证编译输出 | R:code:examples/packs/test/pack.json,code:tools/btpack/resources.py,code:scripts/smoke_art.py | A:test:blue_smoke,bt_smoke_volume | S:手持握点绑定原生手槽且飞行模型独立，颜色生成粒子使用bt_smoke_volume并带渐隐短寿命，显式smoke_particle原样保留且不额外生成覆盖文件，源包须包含音频贴图资源
-sdk.md[SE8S]: F:指导原生宿主发现四张函数表并建立、配置、结算和销毁受管对局 | R:code:sdk/examples/match.c,code:website/reference/api.md | A:GetBedrockThrowMatchApi,configure_actor,reset_actor,destroy_scope | S:每局新建后先托管再绑定，失败销毁，出手后等忙状态清零再换栈，解绑前读取累计消耗
-testing.md[SQ7T]: F:列出双端分发、原生和Python回归、附属示例与实机验证步骤 | R:code:scripts/build.ps1,code:docs/TESTING.md | A:check_distribution.py | S:分发检查需同版双端归档，实机联调另行记录
-tutorial-first-pack.md[SE7S]: F:通过开发者包或脚手架制作钴蓝烟雾弹，演示继承、配方、补丁与安装 | R:code:examples/packs/test/pack.json,code:tools/btpack/cli.py | A:test:blue_smoke,btpack | S:独立工具无需Python，同ID的脚手架与示例不能重复加载
+sdk.md[SE8S]: F:指导加载客户端与服务端函数表、查询可见性及托管小游戏对局 | R:code:sdk/include/bedrock_throw_match_api.h,code:sdk/examples/match.c | A:query_hidden,query_outline,configure_actor | S:同房实体与轮廓结果分开处理，按绑定消耗记账并等忙状态结束
+testing.md[SQ7T]: F:提供双端构建与分发校验步骤以及烟雾、温雷和对局测试矩阵 | R:code:docs/TESTING.md,code:tests/check_distribution.py | A:busy,streamEpoch | S:须区分模拟、真人观察者与多房实测
+tutorial-first-pack.md[SE7S]: F:以蓝烟为例讲解开发工具、继承、配方、规则补丁与安装 | R:code:examples/packs/test/pack.json,code:website/reference/properties.md | A:smokeActive | S:示例显式使用8团，默认每作用域32团，不能覆盖全局遮挡
 
 ===E:/code/LL3/Plugins/Game/BedrockThrow/website/guide/===
 commands.md[SE6S]: F:介绍包工具命令、游戏管理指令、编辑权限与配置保存位置 | R:code:src-runtime/pack/Commands.cpp,code:tools/btpack/cli.py | A:/bt,btpack | S:默认包不能停用，资源变化要求重启
-debug.md[SO6T]: F:按双端版本、握手确认、目录发布和资源加载分层排查问题 | R:code:website/guide/install.md,code:website/reference/protocol.md | A:BT_SMOKE_DEBUG,/bt debug | S:握手通过后还须确认目录已发布且物品数非零
-faq.md[SU6S]: F:解答安装、烟雾额度、规则覆盖、模型与Photon光照问题 | R:code:website/guide/debug.md,code:website/development/sdk.md | A:smokeActive,Alt+B | S:官方烟团上限32，教学包显式指定8，服务端分房需宿主接入
-index.md[SU5T]: F:介绍当前支持的平台和加载器范围，按使用场景指向安装、玩法与开发指南 | R:code:website/guide/install.md,code:website/guide/play.md | A:Alt+B | S:独立服结算与本机表现偏好分离
-install.md[SV7S]: F:介绍启动器客户端导入与独立服Lip安装，列明附属包目录和编辑权限 | R:code:lip.toml,code:website/guide/packs.md | A:LeviLauncher,lip install,config/disable-remote-edit | S:双端核心同版，加载器限26.60.14起的26.60正式版，联机附属包由独立服下发
-packs.md[SE6S]: F:从清单与最小物品讲解继承、规则、编译和加载投掷物包 | R:code:website/development/tutorial-first-pack.md,code:examples/packs/test/pack.json | A:pack.json,btpack | S:附属包不能修改全局和调试字段，不得复用父物品飞行ID
-play.md[SU6S]: F:说明四件道具的操作、透明蓄力提示、温雷和面板权限及烟雾画质 | R:code:website/reference/properties.md,code:website/guide/commands.md | A:Alt+B,smokeFollow | S:跟随放烟与启烟时机独立，基础遮挡烟不受细节预算限制
+debug.md[SO6T]: F:分层排查双端版本、会话、目录、烟雾流和资源加载问题 | R:code:website/development/protocol.md | A:streamEpoch,occlusionMilli | S:轮廓未隐藏应检查同房、同维度及有效烟雾，不能依赖实体删除
+faq.md[SU6S]: F:解答安装、规则控制、烟雾遮挡、模型和光影常见问题 | R:code:website/guide/debug.md,code:website/reference/properties.md | A:Alt+B,smokeHideOutlines | S:同房玩家和生物持续同步，旧实体设置不再生效
+index.md[SU5T]: F:介绍1.0.2的使用场景、双端要求与玩家开发者文档入口 | R:code:website/guide/install.md,code:website/guide/play.md | A:LeviLamina | S:-
+install.md[SV7S]: F:说明客户端导入、独立服安装、附属内容目录和权限检查 | R:code:lip.toml,code:website/guide/debug.md | A:LeviLauncher,Lip | S:双端选同一完整版本及相应平台产物
+packs.md[SE6S]: F:通过最小物品示范投掷物包清单、继承、编译与加载 | R:code:website/development/tutorial-first-pack.md,code:website/reference/packs.md | A:pack.json,btpack | S:单件不能覆盖全局设置，两个旧隐藏项保留但不可启用
+play.md[SU6S]: F:说明四件道具操作、温雷扣空后的表现及设置和烟雾轮廓规则 | R:code:website/guide/faq.md,code:website/reference/properties.md | A:Alt+B,smokeHideOutlines | S:温雷库存先结算，最后一枚展示到离手或终止。燃烧瓶只在投出时结算
 
 ===E:/code/LL3/Plugins/Game/BedrockThrow/website/reference/===
-api.md[SE8S]: F:汇总对局与菜单等C函数表、结构布局、权限标志、返回码和调用要求 | R:code:sdk/include/bedrock_throw_match_api.h,code:website/development/sdk.md | A:BtScopeApi,BtMatchApi,BtMatchStatus,configure_actor,damage_item | S:ready不授予槽位权限，busy含520毫秒收势，consumed仅在本次绑定内累计
+api.md[SE8S]: F:列出各C函数表的结构、权限、返回值及对局调用语义 | R:code:sdk/include/bedrock_throw_scope_api.h,code:sdk/include/bedrock_throw_match_api.h | A:query_hidden,query_outline,BtMatchStatus | S:同房烟雾实体结果为零，轮廓独立判定，跨房固定隐藏且无轮廓
 license.md[SV6T]: F:列出核心、SDK、资源、文档许可证与第三方来源及署名要求 | R:code:THIRD_PARTY_NOTICES.md,code:LICENSES/HologramLib-MIT.txt | A:GPL-3.0-only,MIT,CC-BY-4.0 | S:SDK许可与核心分开，逐观察者功能仅参考MIT许可部分
 overrides.md[SE6T]: F:讲解子定义继承、补丁、显示替换、包顺序与世界保存的优先关系 | R:code:examples/packs/README.md | A:extends,replace | S:资源覆盖只能修改显示分支，活动世界不能热换双包
-packs.md[SE8M]: F:定义附属包字段、编译输出、物理参数、效果覆盖和清单版本规则 | R:code:schemas/item.schema.json,code:tools/btpack/compiler.py | A:releaseMode,smokeActive,requires | S:基础内容为1.0.0，资源改变才生成16位分段指纹，规则热重载不能替换模型与贴图
-properties.md[SC7T]: F:提供141项八模块规则检索和单位、范围、跨字段约束说明 | R:code:website/scripts/generate-data.mjs,code:src-common/config/Rules.h | A:smokeActive,flashFullRadius | S:表中为框架初值，官方物品可另设默认值
-protocol.md[SN8S]: F:列出双端消息尺寸、握手代际、蓄力提示、烟雾与设置同步及排错流程 | R:code:docs/PROTOCOL.md,code:src-common/protocol/Hello.h | A:Hello,streamEpoch,ChargeHud | S:通道带完整版本，Hello代际为3，设置前缀按线格式计算
+packs.md[SE8M]: F:说明清单版本、物品字段、物理和表现覆盖与编译产物约定 | R:code:schemas/item.schema.json,code:tools/btpack/fields.py | A:pack.json,General | S:全局轮廓开关不可覆盖，两个废弃的实体开关保持关闭
+properties.md[SC7T]: F:提供八组141项规则的数值、单位、控件与联动条件查询 | R:code:schemas/rules.json,code:website/development/properties.md | A:General,Perception | S:字段表含不显示的兼容项，名牌与轮廓控制独立
+protocol.md[SN8S]: F:汇总握手、姿态、规则同步、烟雾流与蓄力提示的传输约束 | R:code:docs/PROTOCOL.md,code:src-common/protocol/BottlePose.h | A:BottlePose,Settings,Change | S:手持消息176字节，规则仍为141个浮点数，设置定长前缀588字节
 
 ===E:/code/LL3/Plugins/Game/BedrockThrow/website/scripts/===
 check-site.mjs[XQ7M]: F:校验站点链接、部署路径、品牌图、安装说明、对局接口文档和属性数据 | R:code:website/package.json,code:website/scripts/generate-data.mjs | A:expectedSocialImage,routeToFile | S:生成数据与站点版本一致且包含141项属性，教程与参考页分别检查对局调用契约
@@ -426,11 +426,11 @@ TaczProbe.h[IB8S]: F:定义TaCZ根表身份解析、仓库名与版本分类及�
 
 ===E:/code/LL3/Plugins/Game/BedrockThrow/src-runtime/visibility/===
 Occlusion.h[KB7T]: F:提供包围盒采样、遮挡阈值换算和重叠烟团负载归一算法 | R:code:src-runtime/visibility/Visibility.cpp | A:fullyOccluded,samplePoints,occlusionThreshold,smokeCoverLoad | S:无效坐标不判全遮挡，九条采样线任一通透即可看到目标
-Packets.cpp[IN9L]: F:逐观察者过滤原生单播与多播，维护烟雾与跨房飞行物隐藏及追踪恢复 | R:code:src-runtime/visibility/Packets.h,code:src-runtime/Game.cpp | A:setHidden,setFlightHidden,restoreHidden,clearSmoke,forget | S:烟雾清理保留飞行隐藏和运行时映射，完整卸载才一并恢复，已移除目标不重发
-Packets.h[IN7T]: F:声明逐观察者发包过滤、追踪、烟雾和飞行物隐藏及恢复接口 | R:code:src-runtime/visibility/Packets.cpp | A:clear,clearSmoke,tracked,setFlightHidden,setHidden,forget | S:接收者区分子客户端，烟雾重置不得恢复其他对局的弹体
-Visibility.cpp[DB9L]: F:依据跨房身份和同房烟雾视线更新定向实体与轮廓可见性 | R:code:src-runtime/visibility/Packets.h,code:src-runtime/visibility/VisibilityState.h,code:src-runtime/Scope.h | A:tick,hidden,outlineHidden,forget | S:清空遮挡只恢复非飞行目标，换维、传送和死亡需清除反向缓存
-Visibility.h[IB7T]: F:提供可见性模块启停、逐刻更新、角色遗忘和有向隐藏查询 | R:code:src-runtime/visibility/Visibility.cpp,code:src-server/core/Server.cpp | A:enable,disable,tick,hidden,outlineHidden,forget | S:查询参数顺序为观察者再目标，轮廓判定独立于实体
-VisibilityState.h[DD8S]: F:按观察者和目标维护可见性状态，处理连续遮挡、位置失效和状态转移 | R:code:src-runtime/visibility/Visibility.cpp,code:src-runtime/visibility/Occlusion.h | A:StateModel,PairKey,PairState,Update,observe | S:同房全遮挡连续两刻才隐藏，可见立即恢复；房间或维度切换不能沿用旧计数
+Packets.cpp[IN9L]: F:仅为跨房飞行物逐接收者过滤出站包、维护追踪映射并恢复仍有效的目标 | R:code:src-runtime/visibility/Packets.h,code:src-runtime/Game.cpp | A:setFlightHidden,tracked,clear,forget | S:同房烟雾不操作玩家或生物的生成和移除，飞行物按网络标识及子客户端区分，遗忘已移除目标时不重发
+Packets.h[IN7T]: F:声明跨房飞行物定向过滤、原生追踪查询和缓存生命周期 | R:code:src-runtime/visibility/Packets.cpp | A:setFlightHidden,tracked,forget,clear | S:追踪查询用于发现轮廓目标，不能据此移除烟中的角色
+Visibility.cpp[DB9M]: F:按观察者的作用域、维度和有效烟雾计算轮廓抑制，管理失效清理 | R:code:src-runtime/visibility/VisibilityState.h,code:src-runtime/visibility/Occlusion.h,code:src-runtime/Scope.cpp | A:tick,hidden,outlineHidden,forget | S:同房实体隐藏恒假，跨房由作用域接口裁决。无烟时清除轮廓状态，不改飞行物隔离
+Visibility.h[IB7T]: F:定义按刻轮廓更新、兼容隐藏查询及实体离开清理接口 | R:code:src-runtime/visibility/Visibility.cpp,code:src-server/core/Server.cpp | A:enable,disable,tick,hidden,outlineHidden | S:传参为观察者在前目标在后，烟雾不隐藏实体
+VisibilityState.h[DD8S]: F:按观察者和目标维护轮廓的连续遮挡、位置与作用域状态 | R:code:src-runtime/visibility/Visibility.cpp | A:PairState,StateModel,observe | S:全遮挡两刻才隐藏轮廓，可见立即清除。换维、换房或大幅位移不能沿用原计数
 
 ===E:/code/LL3/Plugins/Game/BedrockThrow/.github/ISSUE_TEMPLATE/===
 bug.md[SQ4T]: F:引导反馈者提供运行环境、复现步骤与实际表现 | R:- | A:- | S:截图与日志应遮挡凭据、地址和个人路径
