@@ -772,9 +772,6 @@ static void updateHidden(::Player& viewer, ::Actor& target, bool hidden, bool fl
     if (sendRemove) detail::sendRemoveActor(viewer, targetUniqueId);
 }
 
-void setHidden(::Player& viewer, ::Actor& target, bool hidden) {
-    updateHidden(viewer, target, hidden, false);
-}
 void setFlightHidden(::Player& viewer, ::Actor& target, bool hidden) {
     updateHidden(viewer, target, hidden, true);
 }
@@ -815,28 +812,12 @@ void forget(std::int64_t actorId) {
     refreshEmptyLocked();
 }
 
-static void restoreHidden(bool keepFlights) {
+static void restoreHidden() {
     std::unordered_map<RecipientKey, ViewerState, RecipientKeyHash> snapshot;
     {
         std::unique_lock lock(cacheMutex);
-        if (!keepFlights) {
-            snapshot.swap(viewers);
-            hiddenPairs = 0;
-        } else {
-            for (auto& [key, state] : viewers) {
-                std::erase_if(state.targets, [&](auto const& entry) {
-                    auto const& [id, target] = entry;
-                    if (target.flight) return false;
-                    auto& restore = snapshot[key];
-                    restore.uniqueId = state.uniqueId;
-                    restore.targets.emplace(id, target);
-                    state.byRuntime.erase(target.runtimeId);
-                    --hiddenPairs;
-                    return true;
-                });
-            }
-            std::erase_if(viewers, [](auto const& entry) { return entry.second.targets.empty(); });
-        }
+        snapshot.swap(viewers);
+        hiddenPairs = 0;
         refreshEmptyLocked();
     }
     if (snapshot.empty()) return;
@@ -863,8 +844,7 @@ static void restoreHidden(bool keepFlights) {
     }
 }
 
-void clear() { restoreHidden(false); }
-void clearSmoke() { restoreHidden(true); }
+void clear() { restoreHidden(); }
 
 std::vector<std::int64_t> tracked(::Player& viewer) {
     std::vector<std::int64_t> result;

@@ -99,14 +99,19 @@ class RuleValidationTests(unittest.TestCase):
         self.assertEqual(item["rules"]["smokeHeight"], 5.0)
         self.assertEqual(item["rules"]["smokeVoxels"], 4096)
         self.assertEqual(item["rules"]["smokeActive"], 32)
-        self.assertEqual(item["rules"]["smokeHidePlayers"], 1)
-        self.assertEqual(item["rules"]["smokeHideMobs"], 1)
+        self.assertEqual(item["rules"]["smokeHidePlayers"], 0)
+        self.assertEqual(item["rules"]["smokeHideMobs"], 0)
         self.assertEqual(item["rules"]["smokeHideOutlines"], 1)
         explicit_active = base_item()
         explicit_active["rules"] = {"smokeActive": 8}
         fields.normalize(explicit_active)
         self.assertEqual(explicit_active["rules"]["smokeActive"], 8)
-        self.assertEqual(explicit_active["rules"]["smokeHidePlayers"], 1)
+        self.assertEqual(explicit_active["rules"]["smokeHidePlayers"], 0)
+        legacy_visibility = base_item()
+        legacy_visibility["rules"] = {"smokeHidePlayers": 1, "smokeHideMobs": 1}
+        fields.normalize(legacy_visibility)
+        self.assertEqual(legacy_visibility["rules"]["smokeHidePlayers"], 0)
+        self.assertEqual(legacy_visibility["rules"]["smokeHideMobs"], 0)
         self.assertEqual(item["physics"], {
             "gravity": .045, "drag": 0, "bounce": .12, "friction": .48, "speed": 1,
             "waterDrag": .35, "waterBounce": 0, "materialResponse": 1, "bounceDecay": .65,
@@ -173,8 +178,7 @@ class RuleValidationTests(unittest.TestCase):
         self.assertEqual(frag["rules"]["killRadius"], 10)
 
     def test_packs_cannot_change_global_or_debug_rules(self) -> None:
-        for key in ("enabled", "testShield", "unlimited",
-                    "smokeHidePlayers", "smokeHideMobs", "smokeHideOutlines"):
+        for key in ("enabled", "testShield", "unlimited", "smokeHideOutlines"):
             with self.subTest(key=key):
                 item = base_item("frag", "test:frag")
                 original = fields.RULES_BY_KEY[key][3]
@@ -621,6 +625,8 @@ class ItemAndSchemaTests(unittest.TestCase):
         self.assertEqual(set(item_schema["properties"]["physics"]["properties"]), set(fields.PHYSICS_LIMITS))
         self.assertEqual(item_schema["properties"]["rules"]["properties"]["enabled"], {"const": 1})
         self.assertEqual(item_schema["properties"]["rules"]["properties"]["testShield"], {"const": 0})
+        self.assertEqual(item_schema["properties"]["rules"]["properties"]["smokeHidePlayers"]["const"], 0)
+        self.assertEqual(item_schema["properties"]["rules"]["properties"]["smokeHideMobs"]["const"], 0)
         self.assertEqual(loaded["pack.schema.json"]["properties"]["type"]["enum"], ["content", "patch", "resource"])
         self.assertEqual(
             loaded["registry.schema.json"]["properties"]["items"]["items"]["$ref"],

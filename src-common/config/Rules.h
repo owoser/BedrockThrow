@@ -156,8 +156,8 @@ enum Page { General, M67, M18, M84, Molotov, Debug, Physics, Perception };
  X(bossStunScale,Perception,"Boss 控制缩放（%）",0,0,100,5) \
  X(passiveSense,Perception,"被动生物烟雾视觉（%）",0,0,100,5) \
  X(pvpHideName,Perception,"遮挡烟外 PvP 名牌",1,0,1,1) \
- X(smokeHidePlayers,General,"烟雾中隐藏玩家",1,0,1,1) \
- X(smokeHideMobs,General,"烟雾中隐藏生物",1,0,1,1) \
+ X(smokeHidePlayers,General,"烟雾中隐藏玩家（已停用）",0,0,1,1) \
+ X(smokeHideMobs,General,"烟雾中隐藏生物（已停用）",0,0,1,1) \
  X(smokeHideOutlines,General,"烟雾中隐藏轮廓",1,0,1,1)
 
 // clang-format on
@@ -176,6 +176,9 @@ struct Field {
 inline constexpr std::array fields{BT_FIELDS(BT_DESC)};
 #undef BT_DESC
 #undef BT_FIELDS
+inline constexpr bool visibleInGeneralMenu(Key key) {
+    return key != smokeHidePlayers && key != smokeHideMobs;
+}
 inline constexpr bool introducedInV2(Key k) {
     return k == affectCreative || k == selfFrag || k == creativeFrag || k == selfSmoke || k == creativeSmoke ||
            k == creativeFlash || k == selfBottle || k == creativeBottle || k == testShield;
@@ -227,6 +230,10 @@ struct Rules {
         value[flashFullRadius] = std::min(value[flashFullRadius], radius);
         value[flashConcussRadius] = std::min(value[flashConcussRadius], radius);
     }
+    void disableLegacySmokeEntityVisibility() {
+        value[smokeHidePlayers] = 0.f;
+        value[smokeHideMobs] = 0.f;
+    }
     unsigned fuseFor(Kind k) const {
         return k == Bottle ? 100 : ticks(k == Smoke ? smokeFuse : k == Flash ? flashFuse : fuse);
     }
@@ -274,6 +281,7 @@ struct Rules {
 };
 inline bool validateLoadedRules(Rules& rules, int schema) {
     if (schema < 7) rules.clampLegacyFlashRadii();
+    rules.disableLegacySmokeEntityVisibility();
     return rules.error() == nullptr;
 }
 inline Rules preset(int i) {

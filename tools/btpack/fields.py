@@ -159,8 +159,8 @@ RULES: tuple[tuple[str, str, str, float, float, float, float], ...] = (
     ('bossStunScale', 'Perception', 'Boss 控制缩放（%）', 0.0, 0.0, 100.0, 5.0),
     ('passiveSense', 'Perception', '被动生物烟雾视觉（%）', 0.0, 0.0, 100.0, 5.0),
     ('pvpHideName', 'Perception', '遮挡烟外 PvP 名牌', 1.0, 0.0, 1.0, 1.0),
-    ('smokeHidePlayers', 'General', '烟雾中隐藏玩家', 1.0, 0.0, 1.0, 1.0),
-    ('smokeHideMobs', 'General', '烟雾中隐藏生物', 1.0, 0.0, 1.0, 1.0),
+    ('smokeHidePlayers', 'General', '烟雾中隐藏玩家（已停用）', 0.0, 0.0, 1.0, 1.0),
+    ('smokeHideMobs', 'General', '烟雾中隐藏生物（已停用）', 0.0, 0.0, 1.0, 1.0),
     ('smokeHideOutlines', 'General', '烟雾中隐藏轮廓', 1.0, 0.0, 1.0, 1.0),
 )
 
@@ -464,6 +464,7 @@ _LOWER_KEYS = {key.lower(): key for key in RULE_KEYS}
 CURVE_RULE_KEYS = frozenset({"blindHold", "blindFade", "deafHold", "deafRecover"})
 LEGACY_RULE_COUNT = RULE_KEYS.index("smokeVoxelSize")
 INTRODUCED_040_KEYS = frozenset(RULE_KEYS[LEGACY_RULE_COUNT:RULE_KEYS.index("pvpHideName") + 1])
+DISABLED_SMOKE_ENTITY_VISIBILITY_KEYS = frozenset({"smokeHidePlayers", "smokeHideMobs"})
 FLASH_NEW_CURVE_KEYS = frozenset({"hold", "blindhold", "blind_hold", "fade", "blindfade", "blind_fade"})
 TINNITUS_NEW_CURVE_KEYS = frozenset({"hold", "deafhold", "deaf_hold", "recover", "deafrecover", "deaf_recover"})
 
@@ -555,6 +556,9 @@ def normalize_rules(raw: Any, kind: str) -> dict[str, int | float]:
         normalized = _snap_rule(f"rules.{name}", value, spec)
         page = spec[1]
         initial = _clean_number(spec[3])
+        if name in DISABLED_SMOKE_ENTITY_VISIBILITY_KEYS:
+            result[name] = 0.0
+            continue
         if page in GLOBAL_OR_DEBUG_PAGES:
             if abs(float(normalized) - float(initial)) > .001:
                 _fail(f"rules.{name}", "global and debug rules cannot be modified by packs")
@@ -1450,6 +1454,7 @@ __all__ = [
     "DEFAULT_EFFECTS", "DEFAULT_PHYSICS", "DEFAULT_RULES", "EFFECT_ORDER", "EFFECT_NUMBER_PARAMS",
     "EFFECT_BOOL_PARAMS", "EFFECT_STRING_PARAMS", "FORMAT_VERSION", "KINDS", "MODULE_PARAM_RULES",
     "PAGE_BY_KIND", "RULES", "RULES_BY_KEY", "RULES_SOURCE", "RULE_KEYS", "STATUS_EFFECTS",
+    "DISABLED_SMOKE_ENTITY_VISIBILITY_KEYS",
     "default_rules", "introduced_040_paths", "introduced_040_patch_paths", "legacy_migration_warnings",
     "normalize", "normalize_display", "normalize_effects", "normalize_item_config",
     "normalize_menu", "normalize_physics", "normalize_rules", "normalize_trigger",

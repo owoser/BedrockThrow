@@ -218,8 +218,8 @@ void testSchemaSevenPruneRoundTrip(fs::path const& dir, FakeCatalog const& catal
               "explicit smokeHeight survives migration");
     checkNear(migrated.items.at("bedrock_throw:m18_smoke").rules[rule::smokeActive], 8.f, "schema7",
               "explicit legacy smokeActive survives migration");
-    checkNear(loaded.global[rule::smokeHidePlayers], 1.f, "schema7", "new global player visibility default");
-    checkNear(loaded.global[rule::smokeHideMobs], 1.f, "schema7", "new global mob visibility default");
+    checkNear(loaded.global[rule::smokeHidePlayers], 0.f, "schema7", "legacy player entity hiding is disabled");
+    checkNear(loaded.global[rule::smokeHideMobs], 0.f, "schema7", "legacy mob entity hiding is disabled");
     checkNear(loaded.global[rule::smokeHideOutlines], 1.f, "schema7", "new global outline default");
 
     auto legacyGlobalsPath = dir / "schema-7-missing-visibility.json";
@@ -228,10 +228,10 @@ void testSchemaSevenPruneRoundTrip(fs::path const& dir, FakeCatalog const& catal
     State legacyGlobals;
     check(readStateFile(legacyGlobalsPath, legacyGlobals, &error), "schema7",
           "read schema7 file predating visibility switches");
-    checkNear(legacyGlobals.global[rule::smokeHidePlayers], 1.f, "schema7",
-              "missing visibility switch keeps default 1");
-    checkNear(legacyGlobals.global[rule::smokeHideMobs], 1.f, "schema7",
-              "missing mob visibility switch keeps default 1");
+    checkNear(legacyGlobals.global[rule::smokeHidePlayers], 0.f, "schema7",
+              "missing legacy player visibility switch keeps disabled default");
+    checkNear(legacyGlobals.global[rule::smokeHideMobs], 0.f, "schema7",
+              "missing legacy mob visibility switch keeps disabled default");
     checkNear(legacyGlobals.global[rule::smokeHideOutlines], 1.f, "schema7",
               "missing outline switch keeps default 1");
     checkNear(Rules{}[rule::smokeActive], 32.f, "schema7", "new per-scope smoke default is 32");

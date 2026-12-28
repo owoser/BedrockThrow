@@ -1062,10 +1062,12 @@
           ]
         },
         "smokeHidePlayers": {
-          "const": 1
+          "const": 0,
+          "description": "Deprecated compatibility slot. Player entities are never hidden by smoke."
         },
         "smokeHideMobs": {
-          "const": 1
+          "const": 0,
+          "description": "Deprecated compatibility slot. Mob entities are never hidden by smoke."
         },
         "smokeHideOutlines": {
           "const": 1

@@ -18,7 +18,7 @@ int main() {
     assert(!Rules{}.error());
     assert(std::abs(Rules{}[smokeVoxelSize] - .5f) < .001f);
     assert(Rules{}[smokeRadius] == 6.f && Rules{}[smokeHeight] == 5.f && Rules{}[smokeVoxels] == 4096.f && Rules{}[smokeActive] == 32.f);
-    assert(Rules{}[smokeHidePlayers] == 1.f && Rules{}[smokeHideMobs] == 1.f && Rules{}[smokeHideOutlines] == 1.f);
+    assert(Rules{}[smokeHidePlayers] == 0.f && Rules{}[smokeHideMobs] == 0.f && Rules{}[smokeHideOutlines] == 1.f);
     assert(std::string_view(rule::fields[size_t(smokeActive)].title) == "每作用域活跃烟团上限");
     assert(rule::fields[size_t(smokeHidePlayers)].page == General && rule::fields[size_t(smokeHidePlayers)].toggle());
     Rules explicitHeight;

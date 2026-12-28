@@ -24,7 +24,6 @@ namespace bt::panel {
 Rules const& current();
 }
 #endif
-#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdint>
@@ -41,16 +40,6 @@ constexpr float ViewerTeleportDistance = 8.f;
 struct ViewerTrack {
     int dimension = 0;
     Point position{};
-    bool valid = false;
-};
-
-struct PacketAction {
-    enum class Kind : std::uint8_t { SetHidden, Forget };
-    Kind kind = Kind::SetHidden;
-    Player* viewer = nullptr;
-    Actor* target = nullptr;
-    bool hidden = false;
-    std::int64_t actorId = 0;
 };
 
 std::mutex stateMutex;
@@ -67,14 +56,11 @@ Box fallbackBox(Point position) noexcept {
 
 bool validActorId(std::int64_t id) noexcept { return id != 0 && id != -1; }
 
-bool isHideableTarget(Actor& actor) {
+bool isOutlineTarget(Actor& actor) {
     if (actor.isSpectator()) return false;
-    if (actor.isPlayer()) return true;
-    return actor.hasCategory(ActorCategory::Mob);
+    return actor.isPlayer() || actor.hasCategory(ActorCategory::Mob);
 }
 
-// One authoritative sample ray. Cover volumes share the union ratio already used
-// by perception and each volume owns its own thickness threshold.
 bool rayOccluded(int dimension, Vec3 const& eye, Point sample, std::uint64_t scopeId) {
     Vec3 const target{sample.x, sample.y, sample.z};
     bt::smoke::SegmentInfluence influence = bt::smoke::segmentInfluence(dimension, eye, target, scopeId);
@@ -90,8 +76,6 @@ bool rayOccluded(int dimension, Vec3 const& eye, Point sample, std::uint64_t sco
     return smokeCoverLoad(influence.coverThickness, coverSum, normalized) >= 1.f;
 }
 
-// Every one of the nine target AABB samples must be occluded. The voxel bounds
-// are a coarse filter: a sample ray that misses every smoke AABB is visible.
 bool targetsFullyOccluded(int dimension, Vec3 const& eye, Box const& target, Boxes const& boxes,
                           std::uint64_t scopeId) {
     Point const eyePoint{eye.x, eye.y, eye.z};
@@ -103,72 +87,19 @@ bool targetsFullyOccluded(int dimension, Vec3 const& eye, Box const& target, Box
                 break;
             }
         }
-        if (!nearSmoke) return false;
-        return rayOccluded(dimension, eye, sample, scopeId);
+        return nearSmoke && rayOccluded(dimension, eye, sample, scopeId);
     });
 }
 
-bool stateFlag(std::int64_t viewerId, std::int64_t targetId, bool outline) {
-    if (viewerId == targetId || !validActorId(viewerId) || !validActorId(targetId)) return false;
+void clearSmokeOutlineState() {
     std::lock_guard lock(stateMutex);
-    PairState const* state = model.state(viewerId, targetId);
-    if (!state || !(outline ? state->outlineHidden : state->hidden)) return false;
-    if (!bt::scope::alive(state->scope)) return false;
-    return bt::scope::of(viewerId) == state->scope && bt::scope::of(targetId) == state->scope;
-}
-
-// Restores a hidden pair whose target may still exist. Must be called without
-// holding stateMutex. Model changes happen under the lock; packets are queued.
-void queueRestore(std::vector<PacketAction>& actions, std::unordered_set<std::int64_t>& forgottenActors,
-                  Level& level, Player& viewer, std::int64_t targetId) {
-    Actor* target = level.fetchEntity(ActorUniqueID{targetId}, false);
-    if (target && target->mInitialized && !target->mRemoved && target->isAlive()) {
-        PacketAction action;
-        action.kind = PacketAction::Kind::SetHidden;
-        action.viewer = &viewer;
-        action.target = target;
-        action.hidden = false;
-        actions.push_back(action);
-        return;
-    }
-    // Gone or dead: drop every viewer's bookkeeping for the target so the next
-    // hide decision cannot diverge from the packet layer's forget().
-    {
-        std::lock_guard lock(stateMutex);
-        model.drainTarget(targetId, [](PairKey const&, bool) {});
-    }
-    if (forgottenActors.insert(targetId).second) {
-        PacketAction action;
-        action.kind = PacketAction::Kind::Forget;
-        action.actorId = targetId;
-        actions.push_back(action);
-    }
-}
-
-void restoreAllHiddenForNoSmoke() {
-    bool hadHidden = false;
-    {
-        std::lock_guard lock(stateMutex);
-        hadHidden = model.hiddenCount() != 0;
-        model.clear();
-        viewers.clear();
-    }
-    if (hadHidden) packets::clearSmoke();
-}
-
-bool executeAction(PacketAction const& action) {
-    if (action.kind == PacketAction::Kind::Forget) {
-        packets::forget(action.actorId);
-        return true;
-    }
-    if (!action.viewer || !action.target) return false;
-    packets::setHidden(*action.viewer, *action.target, action.hidden);
-    return true;
+    model.clear();
+    viewers.clear();
 }
 } // namespace
 
 bool enable() {
-    bool ok = packets::enable();
+    bool const ok = packets::enable();
     {
         std::lock_guard lock(stateMutex);
         model.clear();
@@ -181,20 +112,12 @@ bool enable() {
 
 void disable() {
     activeFlag.store(false, std::memory_order_release);
-    {
-        std::lock_guard lock(stateMutex);
-        model.clear();
-        viewers.clear();
-    }
+    clearSmokeOutlineState();
     packets::disable();
 }
 
 void clear() {
-    {
-        std::lock_guard lock(stateMutex);
-        model.clear();
-        viewers.clear();
-    }
+    clearSmokeOutlineState();
     packets::clear();
 }
 
@@ -209,26 +132,32 @@ void forget(std::int64_t actorId) {
     packets::forget(actorId);
 }
 
-bool hidden(std::int64_t viewerId, std::int64_t targetId) { return stateFlag(viewerId, targetId, false); }
+bool hidden(std::int64_t viewerId, std::int64_t targetId) {
+    (void)viewerId;
+    (void)targetId;
+    return false;
+}
 
-bool outlineHidden(std::int64_t viewerId, std::int64_t targetId) { return stateFlag(viewerId, targetId, true); }
+bool outlineHidden(std::int64_t viewerId, std::int64_t targetId) {
+    if (viewerId == targetId || !validActorId(viewerId) || !validActorId(targetId)) return false;
+    std::lock_guard lock(stateMutex);
+    PairState const* state = model.state(viewerId, targetId);
+    if (!state || !state->outlineHidden || !bt::scope::alive(state->scope)) return false;
+    return bt::scope::of(viewerId) == state->scope && bt::scope::of(targetId) == state->scope;
+}
 
 void tick(Level& level) {
     if (!activeFlag.load(std::memory_order_acquire)) return;
     if (!bt::smoke::anyActive()) {
-        restoreAllHiddenForNoSmoke();
+        clearSmokeOutlineState();
         return;
     }
     auto const allBounds = bt::smoke::wakeBounds();
     if (allBounds.empty()) {
-        restoreAllHiddenForNoSmoke();
+        clearSmokeOutlineState();
         return;
     }
-    Rules const rules = bt::panel::current();
-    bool const hidePlayers = rules[rule::smokeHidePlayers] >= .5f;
-    bool const hideMobs = rules[rule::smokeHideMobs] >= .5f;
-    bool const hideOutlines = rules[rule::smokeHideOutlines] >= .5f;
-    bool const anyHideEnabled = hidePlayers || hideMobs || hideOutlines;
+    bool const hideOutlines = bt::panel::current()[rule::smokeHideOutlines] >= .5f;
 
     std::vector<Player*> players;
     level.forEachPlayer([&](Player& player) {
@@ -236,10 +165,7 @@ void tick(Level& level) {
         return true;
     });
 
-    std::vector<PacketAction> actions;
-    std::unordered_set<std::int64_t> forgottenActors;
     std::unordered_set<std::int64_t> activeViewers;
-
     for (Player* viewerPtr : players) {
         if (!viewerPtr) continue;
         Player& viewer = *viewerPtr;
@@ -254,41 +180,31 @@ void tick(Level& level) {
         Point const viewerPos = toPoint(viewerActor.getPosition().x, viewerActor.getPosition().y,
                                         viewerActor.getPosition().z);
 
-        struct Drained {
-            bool reset = false;
-            std::vector<std::int64_t> hiddenTargets;
-            std::vector<PairKey> previous;
-        } drained;
+        std::vector<PairKey> previous;
+        bool reset = false;
         {
             std::lock_guard lock(stateMutex);
             bool const scopeValid = !scopeId || bt::scope::alive(scopeId);
             bool const alive = viewerActor.isAlive();
             bool teleported = false;
-            if (auto it = viewers.find(viewerId); it != viewers.end() && it->second.valid) {
+            if (auto it = viewers.find(viewerId); it != viewers.end()) {
                 auto const& track = it->second;
                 float const dx = viewerPos.x - track.position.x;
                 float const dy = viewerPos.y - track.position.y;
                 float const dz = viewerPos.z - track.position.z;
                 float const moved = dx * dx + dy * dy + dz * dz;
-                teleported =
-                    track.dimension != dimension || !std::isfinite(moved) ||
-                    moved > ViewerTeleportDistance * ViewerTeleportDistance;
+                teleported = track.dimension != dimension || !std::isfinite(moved) ||
+                             moved > ViewerTeleportDistance * ViewerTeleportDistance;
             }
             if (!scopeValid || !alive || teleported) {
-                drained.reset = true;
-                model.drainViewer(viewerId, [&](PairKey const& key, bool wasHidden) {
-                    if (wasHidden) drained.hiddenTargets.push_back(key.target);
-                });
-                // Keep reverse pairs owned by other viewers. Their own tick
-                // normalizes or restores them using the observer's current
-                // target state instead of silently dropping their packet cache.
+                reset = true;
+                model.drainViewer(viewerId, [](PairKey const&, bool) {});
                 viewers.erase(viewerId);
             }
-            if (scopeValid && alive) viewers[viewerId] = ViewerTrack{dimension, viewerPos, true};
-            if (!drained.reset) drained.previous = model.keysForViewer(viewerId);
+            if (scopeValid && alive) viewers[viewerId] = ViewerTrack{dimension, viewerPos};
+            if (!reset) previous = model.keysForViewer(viewerId);
         }
-        for (auto targetId : drained.hiddenTargets) queueRestore(actions, forgottenActors, level, viewer, targetId);
-        if (drained.reset) continue;
+        if (reset) continue;
 
         Boxes boxes;
         boxes.reserve(allBounds.size());
@@ -297,15 +213,9 @@ void tick(Level& level) {
             Box box{{bound.min.x, bound.min.y, bound.min.z}, {bound.max.x, bound.max.y, bound.max.z}};
             if (valid(box)) boxes.push_back(box);
         }
-        if (boxes.empty() || !anyHideEnabled) {
-            for (auto const& key : drained.previous) {
-                bool wasHidden = false;
-                {
-                    std::lock_guard lock(stateMutex);
-                    model.erasePair(key.viewer, key.target, &wasHidden);
-                }
-                if (wasHidden) queueRestore(actions, forgottenActors, level, viewer, key.target);
-            }
+        if (boxes.empty() || !hideOutlines) {
+            std::lock_guard lock(stateMutex);
+            for (auto const& key : previous) model.erasePair(key.viewer, key.target);
             continue;
         }
         bool const eyeDense = bt::smoke::occludes(dimension, eye, eye, 1.f, scopeId);
@@ -314,108 +224,53 @@ void tick(Level& level) {
         candidateIds.reserve(players.size() + 16);
         for (Player* other : players) {
             if (!other || other == &viewer) continue;
-            Actor& otherActor = *other;
-            if (!otherActor.mInitialized || otherActor.mRemoved) continue;
-            if (static_cast<int>(otherActor.getDimensionId()) != dimension) continue;
-            auto const otherId = otherActor.getOrCreateUniqueID().rawID;
-            if (!validActorId(otherId)) continue;
-            if (bt::scope::of(otherId) != scopeId) continue;
-            candidateIds.insert(otherId);
+            Actor& actor = *other;
+            if (!actor.mInitialized || actor.mRemoved || !actor.isAlive()) continue;
+            if (static_cast<int>(actor.getDimensionId()) != dimension) continue;
+            auto const id = actor.getOrCreateUniqueID().rawID;
+            if (validActorId(id) && bt::scope::of(id) == scopeId) candidateIds.insert(id);
         }
-        auto tracked = bt::visibility::packets::tracked(viewer);
-        for (auto id : tracked)
+        for (auto id : packets::tracked(viewer))
             if (validActorId(id)) candidateIds.insert(id);
 
         std::unordered_set<PairKey, PairKeyHash> visited;
         visited.reserve(candidateIds.size() * 2 + 4);
         for (auto targetId : candidateIds) {
             if (!validActorId(targetId) || targetId == viewerId) continue;
-            Actor* actor = level.fetchEntity(ActorUniqueID{targetId}, false);
-            if (!actor || !actor->mInitialized || actor->mRemoved) continue;
-            Actor& target = *actor;
-            if (target.getOrCreateUniqueID().rawID != targetId) continue;
-            if (!target.isAlive() || !isHideableTarget(target)) continue;
-            if (bt::scope::spectator(targetId)) continue;
-            if (static_cast<int>(target.getDimensionId()) != dimension) continue;
-            if (bt::scope::of(targetId) != scopeId) continue;
-            if (!bt::scope::alive(scopeId)) continue;
-            visited.insert(PairKey{viewerId, targetId});
-            bool const allowEntity = target.isPlayer() ? hidePlayers : hideMobs;
-            bool const allowOutline = hideOutlines;
-            if (!allowEntity && !allowOutline) {
-                Update update;
-                {
-                    std::lock_guard lock(stateMutex);
-                    update = model.observe(viewerId, targetId, dimension, scopeId, viewerPos, true, false, false, false);
-                }
-                if (update.entityChanged) {
-                    PacketAction action;
-                    action.kind = PacketAction::Kind::SetHidden;
-                    action.viewer = &viewer;
-                    action.target = actor;
-                    action.hidden = update.entityHidden;
-                    actions.push_back(action);
-                }
+            Actor* target = level.fetchEntity(ActorUniqueID{targetId}, false);
+            if (!target || !target->mInitialized || target->mRemoved || !target->isAlive() ||
+                !isOutlineTarget(*target))
                 continue;
-            }
-            Point const targetPos = toPoint(target.getPosition().x, target.getPosition().y, target.getPosition().z);
-            Box targetBox;
-            auto aabb = target.getAABB();
-            targetBox = Box{{aabb.min.x, aabb.min.y, aabb.min.z}, {aabb.max.x, aabb.max.y, aabb.max.z}};
+            if (target->getOrCreateUniqueID().rawID != targetId || bt::scope::spectator(targetId)) continue;
+            if (static_cast<int>(target->getDimensionId()) != dimension || bt::scope::of(targetId) != scopeId) continue;
+            if (!bt::scope::alive(scopeId)) continue;
+            PairKey const pair{viewerId, targetId};
+            visited.insert(pair);
+            Point const targetPos = toPoint(target->getPosition().x, target->getPosition().y, target->getPosition().z);
+            auto const aabb = target->getAABB();
+            Box targetBox{{aabb.min.x, aabb.min.y, aabb.min.z}, {aabb.max.x, aabb.max.y, aabb.max.z}};
             if (!valid(targetBox)) targetBox = fallbackBox(targetPos);
             bool const fullyOccluded = eyeDense || targetsFullyOccluded(dimension, eye, targetBox, boxes, scopeId);
-            Update update;
-            {
-                std::lock_guard lock(stateMutex);
-                update = model.observe(viewerId, targetId, dimension, scopeId, targetPos, true, fullyOccluded,
-                                       allowEntity, allowOutline);
-            }
-            if (update.entityChanged) {
-                PacketAction action;
-                action.kind = PacketAction::Kind::SetHidden;
-                action.viewer = &viewer;
-                action.target = actor;
-                action.hidden = update.entityHidden;
-                actions.push_back(action);
-            }
+            std::lock_guard lock(stateMutex);
+            model.observe(viewerId, targetId, dimension, scopeId, targetPos, true, fullyOccluded, true);
         }
-        // Previously tracked pairs that were not observed this tick are restored
-        // immediately; no distance or candidate cap can force a hidden target visible.
-        for (auto const& key : drained.previous) {
-            if (visited.contains(key)) continue;
-            bool wasHidden = false;
-            {
-                std::lock_guard lock(stateMutex);
-                if (!model.erasePair(key.viewer, key.target, &wasHidden)) continue;
-            }
-            if (wasHidden) queueRestore(actions, forgottenActors, level, viewer, key.target);
-        }
+
+        std::lock_guard lock(stateMutex);
+        for (auto const& key : previous)
+            if (!visited.contains(key)) model.erasePair(key.viewer, key.target);
     }
 
+    std::lock_guard lock(stateMutex);
     std::vector<std::int64_t> goneViewers;
-    {
-        std::lock_guard lock(stateMutex);
-        for (auto const& [viewerId, track] : viewers) {
-            (void)track;
-            if (!activeViewers.contains(viewerId)) goneViewers.push_back(viewerId);
-        }
-        for (auto viewerId : goneViewers) {
-            model.drainWhere([viewerId](PairKey const& key) {
-                return key.viewer == viewerId || key.target == viewerId;
-            }, [](PairKey const&, bool) {});
-            viewers.erase(viewerId);
-        }
+    for (auto const& [viewerId, track] : viewers) {
+        (void)track;
+        if (!activeViewers.contains(viewerId)) goneViewers.push_back(viewerId);
     }
     for (auto viewerId : goneViewers) {
-        if (forgottenActors.insert(viewerId).second) {
-            PacketAction action;
-            action.kind = PacketAction::Kind::Forget;
-            action.actorId = viewerId;
-            actions.push_back(action);
-        }
+        model.drainWhere([viewerId](PairKey const& key) {
+            return key.viewer == viewerId || key.target == viewerId;
+        }, [](PairKey const&, bool) {});
+        viewers.erase(viewerId);
     }
-
-    // No packet is sent while stateMutex is held.
-    for (auto const& action : actions) executeAction(action);
 }
 } // namespace bt::visibility

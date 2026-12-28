@@ -1539,8 +1539,8 @@
     {
       "key": "smokeHidePlayers",
       "page": "General",
-      "title": "烟雾中隐藏玩家",
-      "initial": 1.0,
+      "title": "烟雾中隐藏玩家（已停用）",
+      "initial": 0.0,
       "min": 0.0,
       "max": 1.0,
       "step": 1.0,
@@ -1550,8 +1550,8 @@
     {
       "key": "smokeHideMobs",
       "page": "General",
-      "title": "烟雾中隐藏生物",
-      "initial": 1.0,
+      "title": "烟雾中隐藏生物（已停用）",
+      "initial": 0.0,
       "min": 0.0,
       "max": 1.0,
       "step": 1.0,

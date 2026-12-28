@@ -178,6 +178,7 @@ inline bool readStateText(std::string_view text, State& output, std::string* err
             }
         }
     }
+    result.global.disableLegacySmokeEntityVisibility();
     output = std::move(result);
     return true;
 }
@@ -334,6 +335,8 @@ inline bool migrateState(State& state, Catalog const& catalog, bool& changed, st
         }
         ++it;
     }
+    if (next.global[rule::smokeHidePlayers] != 0.f || next.global[rule::smokeHideMobs] != 0.f) dirty = true;
+    next.global.disableLegacySmokeEntityVisibility();
     next.schema = 7;
     state = std::move(next);
     changed = dirty;

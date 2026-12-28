@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Pure unit tests for the visibility occlusion geometry and confirmation state
-// machine. Engine, packets and smoke runtime are covered by visibility_runtime.
+// Pure tests for smoke outline occlusion geometry and confirmation state.
 #include "../../src-runtime/visibility/Occlusion.h"
 #include "../../src-runtime/visibility/VisibilityState.h"
 #include <cassert>
@@ -34,8 +33,7 @@ int main() {
     }
     {
         Box small{{0.f, 0.f, 0.f}, {1.f, 1.f, 1.f}};
-        auto f = fullyOccluded(small, {5.f, .5f, .5f}, [](Point, Point) { return true; });
-        assert(f);
+        assert(fullyOccluded(small, {5.f, .5f, .5f}, [](Point, Point) { return true; }));
         int calls = 0;
         auto exposed = fullyOccluded(small, {5.f, .5f, .5f}, [&](Point, Point to) {
             ++calls;
@@ -56,74 +54,40 @@ int main() {
     }
     {
         StateModel model;
-        Point const p0{0.f, 0.f, 0.f};
-        auto u = model.observe(1, 2, 0, 0, p0, true, false, true, true);
-        assert(!u.entityChanged && !u.outlineChanged);
-        assert(model.size() == 0);
-        u = model.observe(1, 2, 0, 0, p0, true, true, true, true);
-        assert(!u.entityChanged && !u.entityHidden && !u.outlineChanged && !u.outlineHidden);
-        assert(model.size() == 1 && !model.hidden(1, 2) && !model.outlineHidden(1, 2));
-        u = model.observe(1, 2, 0, 0, p0, true, true, true, true);
-        assert(u.entityChanged && u.entityHidden && u.outlineChanged && u.outlineHidden);
-        assert(model.hidden(1, 2) && model.outlineHidden(1, 2) && model.hiddenCount() == 1);
-        u = model.observe(1, 2, 0, 0, p0, true, true, true, true);
-        assert(!u.entityChanged && !u.outlineChanged);
-        u = model.observe(1, 2, 0, 0, p0, true, false, true, true);
-        assert(u.entityChanged && !u.entityHidden && u.outlineChanged && !u.outlineHidden);
-        assert(!model.hidden(1, 2) && model.size() == 0);
-    }
-    {
-        // Entity and outline switches are independent.
-        StateModel model;
-        Point const p0{0.f, 0.f, 0.f};
-        model.observe(1, 2, 0, 0, p0, true, true, false, true);
-        auto u = model.observe(1, 2, 0, 0, p0, true, true, false, true);
-        assert(!u.entityChanged && !u.entityHidden);
-        assert(u.outlineChanged && u.outlineHidden);
-        assert(!model.hidden(1, 2) && model.outlineHidden(1, 2));
-        u = model.observe(1, 2, 0, 0, p0, true, true, true, false);
-        assert(u.entityChanged && u.entityHidden);
-        assert(u.outlineChanged && !u.outlineHidden);
-        assert(model.hidden(1, 2) && !model.outlineHidden(1, 2));
-        u = model.observe(1, 2, 0, 0, p0, true, true, false, false);
-        assert(u.entityChanged && !u.entityHidden && !u.outlineHidden);
-        assert(model.size() == 0);
+        Point const p{0.f, 64.f, 0.f};
+        auto update = model.observe(1, 2, 0, 7, p, true, true, true);
+        assert(!update.outlineChanged && !model.outlineHidden(1, 2));
+        update = model.observe(1, 2, 0, 7, p, true, true, true);
+        assert(update.outlineChanged && update.outlineHidden && model.outlineHidden(1, 2));
+        update = model.observe(1, 2, 0, 7, {1.f, 64.f, 0.f}, true, true, true);
+        assert(!update.outlineChanged && model.outlineHidden(1, 2));
+        update = model.observe(1, 2, 0, 7, p, true, false, true);
+        assert(update.outlineChanged && !update.outlineHidden && model.size() == 0);
+
+        model.observe(1, 2, 0, 7, p, true, true, true);
+        model.observe(1, 2, 0, 7, p, true, true, true);
+        update = model.observe(1, 2, 1, 7, p, true, true, true);
+        assert(update.outlineChanged && !update.outlineHidden && model.size() == 0);
+
+        model.observe(1, 2, 0, 7, p, true, true, true);
+        model.observe(1, 2, 0, 7, p, true, true, true);
+        update = model.observe(1, 2, 0, 8, p, true, true, true);
+        assert(update.outlineChanged && !update.outlineHidden && model.size() == 0);
+
+        model.observe(1, 2, 0, 7, p, true, true, true);
+        model.observe(1, 2, 0, 7, p, true, true, true);
+        update = model.observe(1, 2, 0, 7, p, false, true, true);
+        assert(update.outlineChanged && !update.outlineHidden && model.size() == 0);
+        assert(!model.observe(1, 1, 0, 7, p, true, true, true).outlineChanged && model.size() == 0);
     }
     {
         StateModel model;
-        Point const p0{0.f, 64.f, 0.f};
-        model.observe(1, 2, 0, 7, p0, true, true, true, true);
-        auto u = model.observe(1, 2, 0, 7, p0, true, true, true, true);
-        assert(u.entityChanged && u.entityHidden);
-        u = model.observe(1, 2, 0, 7, {1.f, 64.f, 0.f}, true, true, true, true);
-        assert(!u.entityChanged && model.hidden(1, 2));
-        u = model.observe(1, 2, 0, 7, {20.f, 64.f, 0.f}, true, true, true, true);
-        assert(u.entityChanged && !u.entityHidden && model.size() == 0);
-
-        model.observe(1, 2, 0, 7, p0, true, true, true, true);
-        model.observe(1, 2, 0, 7, p0, true, true, true, true);
-        u = model.observe(1, 2, 1, 7, p0, true, true, true, true);
-        assert(u.entityChanged && !u.entityHidden && model.size() == 0);
-
-        model.observe(1, 2, 0, 7, p0, true, true, true, true);
-        model.observe(1, 2, 0, 7, p0, true, true, true, true);
-        u = model.observe(1, 2, 0, 8, p0, true, true, true, true);
-        assert(u.entityChanged && !u.entityHidden && model.size() == 0);
-
-        model.observe(1, 2, 0, 7, p0, true, true, true, true);
-        model.observe(1, 2, 0, 7, p0, true, true, true, true);
-        u = model.observe(1, 2, 0, 7, p0, false, true, true, true);
-        assert(u.entityChanged && !u.entityHidden && model.size() == 0);
-        assert(model.observe(1, 1, 0, 7, p0, true, true, true, true).entityChanged == false && model.size() == 0);
-    }
-    {
-        StateModel model;
-        Point const p0{0.f, 0.f, 0.f};
-        model.observe(1, 2, 0, 0, p0, true, true, true, true);
-        model.observe(1, 2, 0, 0, p0, true, true, true, true);
-        model.observe(1, 3, 0, 0, p0, true, true, true, true);
-        model.observe(4, 2, 0, 0, p0, true, true, true, true);
-        assert(model.hiddenCount() == 1);
+        Point const p{0.f, 0.f, 0.f};
+        model.observe(1, 2, 0, 0, p, true, true, true);
+        model.observe(1, 2, 0, 0, p, true, true, true);
+        model.observe(1, 3, 0, 0, p, true, true, true);
+        model.observe(4, 2, 0, 0, p, true, true, true);
+        assert(model.outlineHidden(1, 2) && model.size() == 3);
         auto keys = model.keysForViewer(1);
         assert(keys.size() == 2);
         int drained = 0, hiddenRows = 0;
@@ -132,19 +96,18 @@ int main() {
             if (wasHidden) ++hiddenRows;
         });
         assert(drained == 2 && hiddenRows == 1);
-        assert(model.keysForViewer(1).empty());
-        assert(model.size() == 1);
+        assert(model.keysForViewer(1).empty() && model.size() == 1);
         int targets = 0;
         model.drainTarget(2, [&](PairKey const&, bool) { ++targets; });
         assert(targets == 1 && model.size() == 0);
-        model.observe(5, 6, 0, 0, p0, true, true, true, true);
-        model.observe(5, 6, 0, 0, p0, true, true, true, true);
-        bool erasedWasHidden = false, erasedOutline = false;
-        assert(model.erasePair(5, 6, &erasedWasHidden, &erasedOutline) && erasedWasHidden && erasedOutline);
+        model.observe(5, 6, 0, 0, p, true, true, true);
+        model.observe(5, 6, 0, 0, p, true, true, true);
+        bool erasedOutline = false;
+        assert(model.erasePair(5, 6, &erasedOutline) && erasedOutline);
         assert(!model.erasePair(5, 6));
         model.clear();
-        assert(model.size() == 0 && model.hiddenCount() == 0);
+        assert(model.size() == 0);
     }
-    std::puts("visibility core ok");
+    std::puts("visibility outline core ok");
     return 0;
 }

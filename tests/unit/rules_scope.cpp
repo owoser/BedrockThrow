@@ -26,8 +26,8 @@ void testRuleFields() {
 
     Rules defaults;
     assert(nearEqual(defaults[rule::smokeActive], 32.f));
-    assert(nearEqual(defaults[rule::smokeHidePlayers], 1.f));
-    assert(nearEqual(defaults[rule::smokeHideMobs], 1.f));
+    assert(nearEqual(defaults[rule::smokeHidePlayers], 0.f));
+    assert(nearEqual(defaults[rule::smokeHideMobs], 0.f));
     assert(nearEqual(defaults[rule::smokeHideOutlines], 1.f));
     assert(nearEqual(defaults[rule::pvpHideName], 1.f));
     assert(std::string_view(rule::fields[size_t(rule::smokeActive)].title) == "每作用域活跃烟团上限");
@@ -59,14 +59,14 @@ void testMigrationPreservesLegacyValues() {
     std::string error;
     assert(migration::readStateText(oldState.dump(), parsed, &error));
     assert(parsed.schema == 7);
-    assert(nearEqual(parsed.global[rule::smokeHidePlayers], 1.f));
-    assert(nearEqual(parsed.global[rule::smokeHideMobs], 1.f));
+    assert(nearEqual(parsed.global[rule::smokeHidePlayers], 0.f));
+    assert(nearEqual(parsed.global[rule::smokeHideMobs], 0.f));
     assert(nearEqual(parsed.global[rule::smokeHideOutlines], 1.f));
     assert(nearEqual(parsed.global[rule::smokeActive], 32.f));
 
     nlohmann::json legacyExplicit = {
         {"schema", 7},
-        {"rules", {{"smokeHidePlayers", 0}, {"smokeHideMobs", 0}, {"smokeHideOutlines", 0}}},
+        {"rules", {{"smokeHidePlayers", 1}, {"smokeHideMobs", 1}, {"smokeHideOutlines", 0}}},
         {"items", {
             {"test:legacy_smoke", {
                 {"kind", "smoke"},

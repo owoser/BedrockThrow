@@ -39,15 +39,11 @@ inline NameplateRule nameplateRule(std::shared_ptr<pack::Catalog const> const& c
 // General-page rules, so every catalog item carries the current global value;
 // the existing M18 nameplate fields above remain independent.
 struct VisibilityRule {
-    bool hidePlayers = true;
-    bool hideMobs = true;
     bool hideOutlines = true;
 };
 
 inline VisibilityRule visibilityRule(rule::Rules const& rules) {
     VisibilityRule result;
-    result.hidePlayers = rules[rule::smokeHidePlayers] >= .5f;
-    result.hideMobs = rules[rule::smokeHideMobs] >= .5f;
     result.hideOutlines = rules[rule::smokeHideOutlines] >= .5f;
     return result;
 }

@@ -185,8 +185,6 @@ struct PacketEvent {
 inline std::vector<PacketEvent> packetEvents;
 inline std::vector<std::int64_t> trackedIds;
 inline bool packetsEnabled = false;
-inline bool packetReenterVisible = true;
-inline std::unordered_map<std::int64_t, std::unordered_set<std::int64_t>> packetHiddenTargets;
 
 namespace bt::visibility::packets {
 inline bool enable() {
@@ -195,46 +193,20 @@ inline bool enable() {
     return true;
 }
 inline void disable() {
-    packetHiddenTargets.clear();
     packetsEnabled = false;
     packetEvents.push_back(PacketEvent{PacketEvent::Disable});
 }
 inline void clear() {
-    packetHiddenTargets.clear();
     packetEvents.push_back(PacketEvent{PacketEvent::Clear});
 }
 inline std::vector<std::int64_t> tracked(Player&) { return trackedIds; }
-inline void clearSmoke() { clear(); }
-inline void setHidden(Player& viewer, Actor& target, bool hidden) {
-    // Must be able to query visibility without blocking: no state lock is held.
-    auto v = viewer.id.rawID;
-    auto t = target.id.rawID;
-    packetReenterVisible = bt::visibility::hidden(v, t) || bt::visibility::outlineHidden(v, t) || !hidden;
-    if (hidden) {
-        packetHiddenTargets[v].insert(t);
-    } else if (auto it = packetHiddenTargets.find(v); it != packetHiddenTargets.end()) {
-        it->second.erase(t);
-        if (it->second.empty()) packetHiddenTargets.erase(it);
-    }
-    packetEvents.push_back(PacketEvent{PacketEvent::Hidden, v, t, hidden, 0});
-}
 inline void forget(std::int64_t actorId) {
-    for (auto it = packetHiddenTargets.begin(); it != packetHiddenTargets.end();) {
-        if (it->first == actorId) {
-            it = packetHiddenTargets.erase(it);
-            continue;
-        }
-        it->second.erase(actorId);
-        if (it->second.empty()) it = packetHiddenTargets.erase(it);
-        else ++it;
-    }
     packetEvents.push_back(PacketEvent{PacketEvent::Forget, 0, 0, false, actorId});
 }
 } // namespace bt::visibility::packets
 
 #define BT_VISIBILITY_UNIT_TEST
 #include "../../src-runtime/visibility/Visibility.cpp"
-
 namespace {
 std::vector<std::unique_ptr<Actor>> pool;
 
@@ -284,327 +256,99 @@ Actor* addMob(std::int64_t id, float x, float y = 0.f, float z = 0.f, int dimens
     return raw;
 }
 
-void fullSmoke(float x0 = 5.f, float x1 = 5.2f) { smokeBounds = {{0, 0, {x0, -2.f, -3.f}, {x1, 5.f, 3.f}}}; }
+void fullSmoke(int dimension = 0, std::uint64_t scopeId = 0, float x0 = 5.f, float x1 = 5.2f) {
+    smokeBounds = {{dimension, scopeId, {x0, -2.f, -3.f}, {x1, 5.f, 3.f}}};
+}
 
-int countEvents(PacketEvent::Kind kind, std::int64_t viewer = 0, std::int64_t target = 0, bool hidden = false,
-                bool matchHidden = false) {
+int countEvents(PacketEvent::Kind kind) {
     int count = 0;
-    for (auto const& e : packetEvents) {
-        if (e.kind != kind) continue;
-        if (viewer && e.viewer != viewer) continue;
-        if (target && e.target != target) continue;
-        if (matchHidden && e.hidden != hidden) continue;
-        ++count;
-    }
+    for (auto const& event : packetEvents)
+        if (event.kind == kind) ++count;
     return count;
-}
-
-bool packetLayerHidden(std::int64_t viewer, std::int64_t target) {
-    auto it = packetHiddenTargets.find(viewer);
-    return it != packetHiddenTargets.end() && it->second.contains(target);
-}
-
-std::size_t packetLayerHiddenPairs() {
-    std::size_t count = 0;
-    for (auto const& [viewer, targets] : packetHiddenTargets) {
-        (void)viewer;
-        count += targets.size();
-    }
-    return count;
-}
-
-bool lastHiddenEvent(std::int64_t viewer, std::int64_t target, bool* value = nullptr) {
-    for (auto it = packetEvents.rbegin(); it != packetEvents.rend(); ++it) {
-        if (it->kind == PacketEvent::Hidden && it->viewer == viewer && it->target == target) {
-            if (value) *value = it->hidden;
-            return true;
-        }
-    }
-    return false;
 }
 } // namespace
 
 int main() {
     {
-        // Full occlusion needs two confirmations, does not duplicate packets, and recovers immediately.
-        resetWorld();
-        auto* viewer = addPlayer(1, 0.f);
-        auto* target = addPlayer(2, 10.f);
-        (void)viewer;
-        (void)target;
-        fullSmoke();
-        bt::visibility::tick(currentLevel);
-        assert(countEvents(PacketEvent::Hidden) == 0 && !bt::visibility::hidden(1, 2));
-        bt::visibility::tick(currentLevel);
-        bool value = false;
-        assert(lastHiddenEvent(1, 2, &value) && value);
-        assert(bt::visibility::hidden(1, 2) && bt::visibility::outlineHidden(1, 2));
-        assert(packetReenterVisible);
-        int before = countEvents(PacketEvent::Hidden);
-        bt::visibility::tick(currentLevel);
-        assert(countEvents(PacketEvent::Hidden) == before);
-        assert(bt::visibility::hidden(1, 2));
-        // Ray thickness below the volume threshold restores immediately.
-        rayThickness = .5f;
-        bt::visibility::tick(currentLevel);
-        assert(lastHiddenEvent(1, 2, &value) && !value);
-        assert(!bt::visibility::hidden(1, 2) && !bt::visibility::outlineHidden(1, 2));
-        // No-smoke fast path clears without touching targets.
-        rayThickness = 2.f;
-        bt::visibility::tick(currentLevel);
-        bt::visibility::tick(currentLevel);
-        assert(bt::visibility::hidden(1, 2));
-        packetEvents.clear();
-        smokeOn = false;
-        bt::visibility::tick(currentLevel);
-        assert(!bt::visibility::hidden(1, 2) && !bt::visibility::outlineHidden(1, 2));
-        assert(countEvents(PacketEvent::Clear) == 1);
-    }
-    {
-        // Partial AABB coverage (only the center sample hit) must not hide.
-        resetWorld();
-        addPlayer(1, 0.f);
-        addPlayer(2, 10.f);
-        smokeBounds = {{0, 0, {5.f, 0.f, -.05f}, {5.2f, 3.f, .05f}}};
-        bt::visibility::tick(currentLevel);
-        bt::visibility::tick(currentLevel);
-        assert(!bt::visibility::hidden(1, 2) && !bt::visibility::outlineHidden(1, 2));
-        assert(countEvents(PacketEvent::Hidden, 0, 0, false, true) == 0);
-    }
-    {
-        // Entity and outline rules are independent, including live toggles.
+        // Legacy entity-hide switches have no effect; outline occlusion still works for players and mobs.
         resetWorld();
         addPlayer(1, 0.f);
         addPlayer(2, 10.f);
         addMob(3, 10.f);
+        trackedIds = {3};
         fullSmoke();
+        currentRules[bt::rule::smokeHidePlayers] = 1.f;
+        currentRules[bt::rule::smokeHideMobs] = 1.f;
+        currentRules[bt::rule::smokeHideOutlines] = 1.f;
+        bt::visibility::tick(currentLevel);
+        bt::visibility::tick(currentLevel);
+        assert(!bt::visibility::hidden(1, 2) && !bt::visibility::hidden(1, 3));
+        assert(bt::visibility::outlineHidden(1, 2) && bt::visibility::outlineHidden(1, 3));
+        assert(countEvents(PacketEvent::Hidden) == 0);
+
+        // Toggling only the old settings cannot create a hidden pair or restoration packet.
         currentRules[bt::rule::smokeHidePlayers] = 0.f;
         currentRules[bt::rule::smokeHideMobs] = 0.f;
-        currentRules[bt::rule::smokeHideOutlines] = 1.f;
-        trackedIds = {3};
         bt::visibility::tick(currentLevel);
-        bt::visibility::tick(currentLevel);
-        assert(!bt::visibility::hidden(1, 2) && bt::visibility::outlineHidden(1, 2));
-        assert(!bt::visibility::hidden(1, 3) && bt::visibility::outlineHidden(1, 3));
-        assert(countEvents(PacketEvent::Hidden, 0, 0, true, true) == 0);
-        currentRules[bt::rule::smokeHidePlayers] = 1.f;
+        assert(!bt::visibility::hidden(1, 2) && !bt::visibility::hidden(1, 3));
+        assert(bt::visibility::outlineHidden(1, 2) && bt::visibility::outlineHidden(1, 3));
+        assert(countEvents(PacketEvent::Hidden) == 0);
+
         currentRules[bt::rule::smokeHideOutlines] = 0.f;
         bt::visibility::tick(currentLevel);
-        assert(bt::visibility::hidden(1, 2) && !bt::visibility::outlineHidden(1, 2));
-        assert(!bt::visibility::hidden(1, 3) && !bt::visibility::outlineHidden(1, 3));
-        currentRules[bt::rule::smokeHideMobs] = 0.f;
-        currentRules[bt::rule::smokeHideOutlines] = 1.f;
-        bt::visibility::tick(currentLevel);
-        bt::visibility::tick(currentLevel);
-        assert(bt::visibility::hidden(1, 2) && bt::visibility::outlineHidden(1, 2));
-        assert(!bt::visibility::hidden(1, 3) && bt::visibility::outlineHidden(1, 3));
-        currentRules[bt::rule::smokeHideMobs] = 1.f;
-        bt::visibility::tick(currentLevel);
-        assert(bt::visibility::hidden(1, 3) && bt::visibility::outlineHidden(1, 3));
+        assert(!bt::visibility::outlineHidden(1, 2) && !bt::visibility::outlineHidden(1, 3));
+        assert(countEvents(PacketEvent::Hidden) == 0);
     }
     {
-        // Mobs are selected through packets::tracked; removal restores immediately.
-        resetWorld();
-        addPlayer(1, 0.f);
-        addPlayer(2, 10.f);
-        addMob(4, 10.f);
-        fullSmoke();
-        bt::visibility::tick(currentLevel);
-        bt::visibility::tick(currentLevel);
-        assert(bt::visibility::hidden(1, 2));
-        assert(!bt::visibility::hidden(1, 4));
-        trackedIds = {4};
-        bt::visibility::tick(currentLevel);
-        assert(!bt::visibility::hidden(1, 4));
-        bt::visibility::tick(currentLevel);
-        assert(bt::visibility::hidden(1, 4));
-        packetEvents.clear();
-        trackedIds.clear();
-        bt::visibility::tick(currentLevel);
-        bool value = true;
-        assert(!bt::visibility::hidden(1, 4));
-        assert(lastHiddenEvent(1, 4, &value) && !value);
-        // A same-match player is always included even without tracked() or a distance cap.
-        resetWorld();
-        addPlayer(1, 0.f);
-        addPlayer(2, 200.f);
-        smokeBounds = {{0, 0, {100.f, -2.f, -3.f}, {100.2f, 5.f, 3.f}}};
-        bt::visibility::tick(currentLevel);
-        bt::visibility::tick(currentLevel);
-        assert(bt::visibility::hidden(1, 2));
-    }
-    {
-        // More than 512 tracked targets must all hide, not force-show past a cap.
-        resetWorld();
-        addPlayer(1, 0.f);
-        fullSmoke();
-        for (int i = 0; i < 530; ++i) {
-            auto* mob = addMob(1000 + i, 10.f);
-            (void)mob;
-            trackedIds.push_back(1000 + i);
-        }
-        bt::visibility::tick(currentLevel);
-        bt::visibility::tick(currentLevel);
-        int hiddenCount = 0;
-        for (int i = 0; i < 530; ++i)
-            if (bt::visibility::hidden(1, 1000 + i)) ++hiddenCount;
-        assert(hiddenCount == 530);
-        assert(countEvents(PacketEvent::Hidden, 0, 0, true, true) == 530);
-    }
-    {
-        // Two players hide each other. Both model pairs and packet caches must exist.
+        // Smoke cleanup only clears outline query state and does not clear packet flight isolation.
         resetWorld();
         addPlayer(1, 0.f);
         addPlayer(2, 10.f);
         fullSmoke();
         bt::visibility::tick(currentLevel);
         bt::visibility::tick(currentLevel);
-        assert(bt::visibility::hidden(1, 2) && bt::visibility::hidden(2, 1));
-        assert(packetLayerHidden(1, 2) && packetLayerHidden(2, 1));
-        assert(packetLayerHiddenPairs() == 2);
+        assert(bt::visibility::outlineHidden(1, 2));
+        packetEvents.clear();
+        smokeOn = false;
+        bt::visibility::tick(currentLevel);
+        assert(!bt::visibility::outlineHidden(1, 2));
+        assert(countEvents(PacketEvent::Clear) == 0);
+        assert(countEvents(PacketEvent::Hidden) == 0);
     }
     {
-        // First-traversed viewer teleports while also being the other viewer's hidden target.
-        resetWorld();
-        auto* first = addPlayer(1, 0.f);
-        addPlayer(2, 10.f);
-        fullSmoke();
-        bt::visibility::tick(currentLevel);
-        bt::visibility::tick(currentLevel);
-        assert(packetLayerHidden(1, 2) && packetLayerHidden(2, 1));
-        first->pos = {30.f, 0.f, 0.f};
-        first->eye = {30.f, 1.62f, 0.f};
-        first->box = {{29.4f, 0.f, -.6f}, {30.6f, 1.8f, .6f}};
-        packetEvents.clear();
-        bt::visibility::tick(currentLevel);
-        bool value = true;
-        assert(!bt::visibility::hidden(1, 2) && !bt::visibility::hidden(2, 1));
-        assert(lastHiddenEvent(1, 2, &value) && !value);
-        value = true;
-        assert(lastHiddenEvent(2, 1, &value) && !value);
-        assert(!packetLayerHidden(1, 2) && !packetLayerHidden(2, 1));
-        assert(packetLayerHiddenPairs() == 0);
-    }
-    {
-        // First-traversed viewer changes dimension while the reverse viewer still tracks them.
-        resetWorld();
-        auto* first = addPlayer(1, 0.f);
-        addPlayer(2, 10.f);
-        fullSmoke();
-        bt::visibility::tick(currentLevel);
-        bt::visibility::tick(currentLevel);
-        assert(packetLayerHidden(1, 2) && packetLayerHidden(2, 1));
-        first->dimension = 1;
-        packetEvents.clear();
-        bt::visibility::tick(currentLevel);
-        bool value = true;
-        assert(!bt::visibility::hidden(1, 2) && !bt::visibility::hidden(2, 1));
-        assert(lastHiddenEvent(2, 1, &value) && !value);
-        assert(!packetLayerHidden(1, 2) && !packetLayerHidden(2, 1));
-        assert(packetLayerHiddenPairs() == 0);
-    }
-    {
-        // First-traversed viewer dies while hidden from the second viewer.
-        resetWorld();
-        auto* first = addPlayer(1, 0.f);
-        addPlayer(2, 10.f);
-        fullSmoke();
-        bt::visibility::tick(currentLevel);
-        bt::visibility::tick(currentLevel);
-        assert(packetLayerHidden(1, 2) && packetLayerHidden(2, 1));
-        first->alive = false;
-        packetEvents.clear();
-        bt::visibility::tick(currentLevel);
-        assert(!bt::visibility::hidden(1, 2) && !bt::visibility::hidden(2, 1));
-        assert(!packetLayerHidden(1, 2) && !packetLayerHidden(2, 1));
-        assert(packetLayerHiddenPairs() == 0);
-        assert(countEvents(PacketEvent::Forget, 0, 0, false, false) >= 1);
-    }
-    {
-        // Teleport, dimension change, scope mismatch/destroy and death cleanup.
-        resetWorld();
-        auto* viewer = addPlayer(1, 0.f);
-        auto* target = addPlayer(2, 10.f);
-        fullSmoke();
-        bt::visibility::tick(currentLevel);
-        bt::visibility::tick(currentLevel);
-        assert(bt::visibility::hidden(1, 2));
-        // Target teleports more than 4 blocks in one tick.
-        target->pos = {20.f, 0.f, 0.f};
-        target->eye = {20.f, 1.62f, 0.f};
-        target->box = {{19.4f, 0.f, -.6f}, {20.6f, 1.8f, .6f}};
-        smokeBounds = {{0, 0, {5.f, -2.f, -3.f}, {30.f, 5.f, 3.f}}};
-        packetEvents.clear();
-        bt::visibility::tick(currentLevel);
-        bool value = true;
-        assert(!bt::visibility::hidden(1, 2) && lastHiddenEvent(1, 2, &value) && !value);
-        // Re-confirm, then viewer teleports more than 8 blocks.
-        bt::visibility::tick(currentLevel);
-        bt::visibility::tick(currentLevel);
-        assert(bt::visibility::hidden(1, 2));
-        viewer->pos = {0.f, 0.f, 30.f};
-        viewer->eye = {0.f, 1.62f, 30.f};
-        viewer->box = {{-.6f, 0.f, 29.4f}, {.6f, 1.8f, 30.6f}};
-        packetEvents.clear();
-        bt::visibility::tick(currentLevel);
-        value = true;
-        assert(!bt::visibility::hidden(1, 2) && lastHiddenEvent(1, 2, &value) && !value);
-        // Same scope hides; different scope and destroyed scope never hide.
+        // Outline state stays scoped and never crosses a dimension or match boundary.
         resetWorld();
         addPlayer(1, 0.f);
         addPlayer(2, 10.f);
         liveScopes = {5, 6};
         scopeBindings[1] = 5;
         scopeBindings[2] = 5;
-        smokeBounds = {{0, 5, {5.f, -2.f, -3.f}, {5.2f, 5.f, 3.f}}};
+        fullSmoke(0, 5);
         bt::visibility::tick(currentLevel);
         bt::visibility::tick(currentLevel);
-        assert(bt::visibility::hidden(1, 2));
-        liveScopes.erase(5);
-        scopeBindings.erase(1);
-        scopeBindings.erase(2);
-        packetEvents.clear();
-        bt::visibility::tick(currentLevel);
-        assert(!bt::visibility::hidden(1, 2));
-        assert(lastHiddenEvent(1, 2, &value) && !value);
-        // Cross-scope target is not a candidate.
-        scopeBindings[1] = 0;
+        assert(bt::visibility::outlineHidden(1, 2));
         scopeBindings[2] = 6;
-        smokeBounds = {{0, 0, {5.f, -2.f, -3.f}, {5.2f, 5.f, 3.f}}};
-        bt::visibility::tick(currentLevel);
-        bt::visibility::tick(currentLevel);
-        assert(!bt::visibility::hidden(1, 2));
         assert(!bt::visibility::outlineHidden(1, 2));
-        // Death forgets target state without sending a stale hide.
-        resetWorld();
-        addPlayer(1, 0.f);
-        target = addPlayer(2, 10.f);
-        fullSmoke();
-        bt::visibility::tick(currentLevel);
-        bt::visibility::tick(currentLevel);
-        assert(bt::visibility::hidden(1, 2));
-        packetEvents.clear();
-        target->alive = false;
-        bt::visibility::tick(currentLevel);
         assert(!bt::visibility::hidden(1, 2));
-        assert(countEvents(PacketEvent::Forget, 0, 0, false, false) >= 1);
-        // Dimension change restores via setHidden(false).
-        resetWorld();
-        addPlayer(1, 0.f);
-        target = addPlayer(2, 10.f);
-        fullSmoke();
+        scopeBindings[2] = 5;
+        liveScopes.erase(5);
         bt::visibility::tick(currentLevel);
-        bt::visibility::tick(currentLevel);
-        assert(bt::visibility::hidden(1, 2));
-        packetEvents.clear();
-        target->dimension = 1;
-        bt::visibility::tick(currentLevel);
-        assert(!bt::visibility::hidden(1, 2));
-        value = true;
-        assert(lastHiddenEvent(1, 2, &value) && !value);
+        assert(!bt::visibility::outlineHidden(1, 2));
+        assert(countEvents(PacketEvent::Hidden) == 0);
     }
     {
-        // forget()/clear()/disable() lifecycle calls packets outside the state lock.
+        // Partial AABB coverage never hides the outline.
+        resetWorld();
+        addPlayer(1, 0.f);
+        addPlayer(2, 10.f);
+        smokeBounds = {{0, 0, {5.f, 0.f, -.05f}, {5.2f, 3.f, .05f}}};
+        bt::visibility::tick(currentLevel);
+        bt::visibility::tick(currentLevel);
+        assert(!bt::visibility::outlineHidden(1, 2));
+        assert(countEvents(PacketEvent::Hidden) == 0);
+    }
+    {
+        // Smoke visibility lifecycle leaves the independent packet hooks usable for flight actors.
         resetWorld();
         bt::visibility::forget(77);
         assert(countEvents(PacketEvent::Forget) == 1);
@@ -613,6 +357,6 @@ int main() {
         bt::visibility::disable();
         assert(countEvents(PacketEvent::Disable) == 1 && !packetsEnabled);
     }
-    std::puts("visibility runtime ok");
+    std::puts("visibility runtime outline-only ok");
     return 0;
 }

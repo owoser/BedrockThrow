@@ -28,7 +28,6 @@ struct PairKeyHash {
 };
 
 struct PairState {
-    bool hidden = false;
     bool outlineHidden = false;
     std::uint8_t confirm = 0;
     int dimension = 0;
@@ -38,45 +37,19 @@ struct PairState {
 };
 
 struct Update {
-    bool entityChanged = false;
-    bool entityHidden = false;
     bool outlineChanged = false;
     bool outlineHidden = false;
 };
 
-// Two consecutive authoritative ticks confirm a full occlusion before any hide
-// packet is sent. Recovery is immediate on the first unoccluded sample.
 inline constexpr std::uint8_t ConfirmTicks = 2;
-// A larger per-tick jump invalidates state and forces fresh confirmation.
 inline constexpr float TeleportDistance = 4.f;
 
 class StateModel {
     std::unordered_map<PairKey, PairState, PairKeyHash> pairs_;
 
-    static Update transition(bool oldEntity, bool newEntity, bool oldOutline, bool newOutline) noexcept {
-        Update out;
-        out.entityChanged = oldEntity != newEntity;
-        out.entityHidden = newEntity;
-        out.outlineChanged = oldOutline != newOutline;
-        out.outlineHidden = newOutline;
-        return out;
-    }
-
   public:
     void clear() noexcept { pairs_.clear(); }
     std::size_t size() const noexcept { return pairs_.size(); }
-
-    std::size_t hiddenCount() const noexcept {
-        std::size_t count = 0;
-        for (auto const& entry : pairs_)
-            if (entry.second.hidden) ++count;
-        return count;
-    }
-
-    bool hidden(std::int64_t viewer, std::int64_t target) const noexcept {
-        auto it = pairs_.find(PairKey{viewer, target});
-        return it != pairs_.end() && it->second.hidden;
-    }
 
     bool outlineHidden(std::int64_t viewer, std::int64_t target) const noexcept {
         auto it = pairs_.find(PairKey{viewer, target});
@@ -88,27 +61,20 @@ class StateModel {
         return it == pairs_.end() ? nullptr : &it->second;
     }
 
-    bool erasePair(std::int64_t viewer, std::int64_t target, bool* wasHidden = nullptr,
-                   bool* wasOutlineHidden = nullptr) noexcept {
+    bool erasePair(std::int64_t viewer, std::int64_t target, bool* wasOutlineHidden = nullptr) noexcept {
         auto it = pairs_.find(PairKey{viewer, target});
         if (it == pairs_.end()) return false;
-        if (wasHidden) *wasHidden = it->second.hidden;
         if (wasOutlineHidden) *wasOutlineHidden = it->second.outlineHidden;
         pairs_.erase(it);
         return true;
     }
 
-    // Records one observed pair. Entity hiding and outline hiding stay
-    // independent: each follows fullyOccluded plus its own rule toggle.
     Update observe(std::int64_t viewer, std::int64_t target, int dimension, std::uint64_t scope, Point position,
-                   bool eligible, bool fullyOccluded, bool allowEntity, bool allowOutline) {
-        if (viewer == target || !eligible || (!allowEntity && !allowOutline)) {
-            auto it = pairs_.find(PairKey{viewer, target});
-            if (it == pairs_.end()) return {};
-            bool const oldEntity = it->second.hidden;
-            bool const oldOutline = it->second.outlineHidden;
-            pairs_.erase(it);
-            return transition(oldEntity, false, oldOutline, false);
+                   bool eligible, bool fullyOccluded, bool allowOutline) {
+        if (viewer == target || !eligible || !allowOutline) {
+            bool wasHidden = false;
+            erasePair(viewer, target, &wasHidden);
+            return Update{wasHidden, false};
         }
         PairKey const key{viewer, target};
         auto it = pairs_.find(key);
@@ -123,22 +89,16 @@ class StateModel {
                 invalid = !std::isfinite(distance) || distance > TeleportDistance * TeleportDistance;
             }
             if (invalid || !fullyOccluded) {
-                bool const oldEntity = state.hidden;
-                bool const oldOutline = state.outlineHidden;
+                bool const wasHidden = state.outlineHidden;
                 pairs_.erase(it);
-                return transition(oldEntity, false, oldOutline, false);
+                return Update{wasHidden, false};
             }
             state.lastPosition = position;
             state.hasPosition = true;
-            bool const oldEntity = state.hidden;
-            bool const oldOutline = state.outlineHidden;
+            bool const wasHidden = state.outlineHidden;
             if (state.confirm < (std::numeric_limits<std::uint8_t>::max)()) ++state.confirm;
-            bool const confirmed = state.confirm >= ConfirmTicks;
-            bool const newEntity = allowEntity && (oldEntity || confirmed);
-            bool const newOutline = allowOutline && (oldOutline || confirmed);
-            state.hidden = newEntity;
-            state.outlineHidden = newOutline;
-            return transition(oldEntity, newEntity, oldOutline, newOutline);
+            state.outlineHidden = wasHidden || state.confirm >= ConfirmTicks;
+            return Update{wasHidden != state.outlineHidden, state.outlineHidden};
         }
         if (!fullyOccluded) return {};
         PairState state;
@@ -147,13 +107,8 @@ class StateModel {
         state.lastPosition = position;
         state.hasPosition = true;
         state.confirm = 1;
-        bool const confirmed = state.confirm >= ConfirmTicks;
-        state.hidden = allowEntity && confirmed;
-        state.outlineHidden = allowOutline && confirmed;
-        bool const newEntity = state.hidden;
-        bool const newOutline = state.outlineHidden;
         pairs_.emplace(key, state);
-        return transition(false, newEntity, false, newOutline);
+        return {};
     }
 
     std::vector<PairKey> keysForViewer(std::int64_t viewer) const {
@@ -163,7 +118,6 @@ class StateModel {
         return out;
     }
 
-    // fn(PairKey const&, bool wasEntityHidden)
     template <class Pred, class Fn>
     void drainWhere(Pred&& predicate, Fn&& fn) {
         for (auto it = pairs_.begin(); it != pairs_.end();) {
@@ -172,7 +126,7 @@ class StateModel {
                 continue;
             }
             PairKey key = it->first;
-            bool const wasHidden = it->second.hidden;
+            bool const wasHidden = it->second.outlineHidden;
             it = pairs_.erase(it);
             fn(key, wasHidden);
         }

@@ -305,7 +305,8 @@ struct Window {
         else if (page == Page::Debug) rulePage = Debug;
         if (rulePage >= 0) {
             for (auto const& f : fields)
-                if (int(f.page) == rulePage) list.push_back(globalField(f));
+                if (int(f.page) == rulePage && rule::visibleInGeneralMenu(f.key))
+                    list.push_back(globalField(f));
             return list;
         }
         if (page == Page::Item)

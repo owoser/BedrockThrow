@@ -393,6 +393,7 @@ void update(Player& p, Change::Data const& req) {
             if (debugChanged(p, req.rules, live.global)) return answer(Reply::Denied);
             for (auto const& field : fields)
                 if (isGlobal(field) && field.key != testShield) next.global[field.key] = req.rules[field.key];
+            next.global.disableLegacySmokeEntityVisibility();
             next.global[testShield] = 0;
             shield = bool(req.rules[testShield]);
         } else {

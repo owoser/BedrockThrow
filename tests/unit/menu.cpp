@@ -52,6 +52,9 @@ int main() {
     assert(keyFromName("smokeHidePlayers", key) && key == rule::smokeHidePlayers);
     assert(keyFromName("smokeHideMobs", key) && key == rule::smokeHideMobs);
     assert(keyFromName("smokeHideOutlines", key) && key == rule::smokeHideOutlines);
+    assert(!rule::visibleInGeneralMenu(rule::smokeHidePlayers));
+    assert(!rule::visibleInGeneralMenu(rule::smokeHideMobs));
+    assert(rule::visibleInGeneralMenu(rule::smokeHideOutlines));
     assert(keyFromName("tab title", key) == false);
     assert(!keyFromName("not_a_field", key));
 
@@ -132,7 +135,8 @@ int main() {
     assert(std::string_view(rule::fields[size_t(rule::smokeActive)].title) == "每作用域活跃烟团上限");
     for (auto key : {rule::smokeHidePlayers, rule::smokeHideMobs, rule::smokeHideOutlines}) {
         auto const& spec = rule::fields[size_t(key)];
-        assert(spec.page == rule::General && spec.initial == 1.f && spec.toggle() && spec.title[0]);
+        float expected = key == rule::smokeHideOutlines ? 1.f : 0.f;
+        assert(spec.page == rule::General && spec.initial == expected && spec.toggle() && spec.title[0]);
     }
     assert(rule::fields[size_t(rule::smokeHeight)].initial == 5.f);
     assert(defaultValue(smoke, smokeFields[0]) == 6);
