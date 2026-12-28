@@ -27,7 +27,7 @@ packs/<id>/ ──tools/btpack──► behavior_pack + resource_pack + registry
 
 | 路径 | 职责 |
 | --- | --- |
-| `src-common/config/Rules.h` | 141 个扁平规则字段、8 个页面、范围/步长与跨字段约束。包含 M18/M67/M84、共享 `Perception` 字段以及 `General` 全局开关 `smokeHidePlayers`、`smokeHideMobs`、`smokeHideOutlines` |
+| `src-common/config/Rules.h` | 141 个扁平规则字段、8 个页面、范围/步长与跨字段约束。包含 M18/M67/M84、共享 `Perception` 字段及轮廓开关和两个保留字段 |
 | `src-common/pack/Registry.h/.cpp` | `Catalog`、`Item`、`Info`、权威/视图快照、`BTR1` 二进制目录编解码、`Settings` 回写与 256 KiB 上限 |
 | `src-common/protocol/` | `Hello`（gen=3）、`Input`、`Settings/Change`、`BottlePose`、`SoundEvent`、`FireArea`、`SmokeSnapshot/Delta/Event/Remove/Request`（四个下行头尾部带 `streamEpoch`）、`FlashSnapshot/Query` |
 | `src-common/state/Smoke.h`、`SmokeReplica.h` | 体素烟雾算法、实际厚度 DDA、挖洞回填、权威容器与客户端修订副本 |
@@ -38,7 +38,7 @@ packs/<id>/ ──tools/btpack──► behavior_pack + resource_pack + registry
 | `src-runtime/Effects.cpp` | 逐物品规则结算、组合效果、伤害、火区与事件；粒子/声音/火区/驱散按作用域隔离，并驱动 `smoke::tick`、`flash::tick`、`perception::tick/clear` |
 | `src-runtime/Smoke.cpp`、`Flash.cpp`、`Perception.cpp` | 按 `scopeId` 分房的权威烟雾世界采样与同步、M84 状态/同步/查询、AI 感知 Hook 与过滤 |
 | `src-runtime/Scope.h/.cpp`、`sdk/include/bedrock_throw_scope_api.h` | 对局作用域生命周期、角色绑定、分范围统计与版本化 C ABI：`create`/`destroy`、`bindPlayer`/`bindMob`/`spectate`、`unbind`、`query_smoke_line`、`query_hidden`/`query_outline`、`query_scope_stats` |
-| `src-runtime/visibility/` | 逐观察者烟雾遮挡、实体隐藏/恢复与轮廓隐藏；`Visibility.h` 生命周期与 `Occlusion.h`/`VisibilityState.h` 判定，`Packets.cpp` 过滤出站包 |
+| `src-runtime/visibility/` | 逐观察者烟雾轮廓判定与跨房飞行物过滤；`Visibility.h` 生命周期与 `Occlusion.h`/`VisibilityState.h` 判定，`Packets.cpp` 过滤出站包 |
 | `src-runtime/Trajectory.cpp`、`compat/TaczProbe.*` | 内联在现有模组目标内，仅扫描活跃烟雾维度的真实实体轨迹段，精确探测 TaCZ `1.2.0-beta.3` 并按能力报告降级，不链接 TaCZ 库 |
 | `src-runtime/PerceptionApi.cpp`、`sdk/include/bedrock_throw_server_api.h` | 只读服务端查询函数表：烟雾线段、闪光状态、感知结果 |
 | `src-runtime/Foley.cpp` | 权威端空间音效路由、距离衰减、每物品声音事件覆盖 |
@@ -121,7 +121,7 @@ M18 烟雾由 `bt::smoke::World` 以默认 0.5 格边长、6 格半径、5 格�
 - 玩家与活体生物穿行按前后 AABB 中心和逐团 `smokeWalkRadius` 做扫掠盒判定，按 `smokeWalkStrength` 相对原始目标浓度降浓并在 `smokeWalkRefill` 内回填。扰动按烟团逐刻累计，单团每刻最多 24 格，所有烟团合计最多 64 格，多个实体同刻作用于同一烟团时共享 24 格额度，交错命中保留更深或更久的孔洞。
 - 服务端实际发送 `SmokeSnapshot`、`SmokeDelta` 和 `SmokeRemove`，客户端发送 `SmokeRequest`。`SmokeEvent` 目前只保留编解码和客户端应用路径，服务端不发独立事件包，挖洞、穿行扰动和 M67 驱散结果统一并入 `SmokeDelta op=Terrain` 或完整快照。
 - 四种下行烟雾头（`SnapshotHeader` 80 字节、`DeltaHeader` 56 字节、`EventHeader` 72 字节、`RemoveHeader` 28 字节）尾部都带 `uint32_t streamEpoch`。服务端按会话内玩家维度或 `scopeId` 变化递增代际（换会话从 1 重新开始，递增回绕 0 时取 1）；客户端 `StreamEpochGate` 丢弃旧代际包，遇到更高代际先清空副本与名牌目标再应用新流，防止同会话换房后的上一房间迟到包复活。
-- `aiCover` 是逐物品规则，决定该烟团是否进入 AI 有效烟雾并集与可见性实体隐藏判定。`aiCover=false` 的烟团仍保留视觉表现、M84 视觉衰减和弹道挖洞，但不进入 AI 遮挡判定和实体隐藏。
+- `aiCover` 是逐物品规则，决定该烟团是否进入 AI 有效烟雾并集与轮廓遮挡判定。`aiCover=false` 的烟团仍保留视觉表现、M84 视觉衰减和弹道挖洞，但不进入 AI 与轮廓遮挡判定。
 - 特效、飞行粒子/声音、火区、闪光、弹道、烟雾唤醒和投掷物数量都按作用域隔离；投掷物在开始时冻结 `effects::Payload.scopeId`，弹道在首次观察时冻结投掷者作用域，作用域销毁后不转移回默认世界。
 
 ### 触发与组合效果
@@ -154,7 +154,7 @@ M18 烟雾由 `bt::smoke::World` 以默认 0.5 格边长、6 格半径、5 格�
 - **远距基础烟**：每个可见的活跃烟团都会生成确定性的核心样本作为远距基础烟（每团 12–48 个，随占据体素规模缩放），不占用细节层预算、不随画质或视距降级而消失；核心样本避开眼前 `1.45` 格半径，眼内细节样本每刻最多 2 个，避免进入浓烟时叠成不透明灰幕。
 - `CustomParticle` 烟团由权威端每 6 Tick 在有效密度不低于 24 的权威体素上触发包声明粒子，至多 28 个位置，跟随时若启用喷口组件，喷口也改用该自定义粒子。客户端标准采样跳过该烟团，避免重复叠加。自定义粒子资源缺失时只缺少视觉层，不回退成内置白烟，服务端厚度与遮挡不受影响。
 - 名牌遮挡按每团 `PvpHideName` 与 `occlusionMilli` 判断。客户端默认隐藏开关与阈值从权威目录中 M18 的 `pvpHideName` 与 `perceptionThickness` 读取，不提供客户端透视开关。
-- 逐观察者实体/轮廓隐藏由权威端 `visibility::tick` 决定，客户端没有透视开关：同一作用域、维度与相同烟团 AABB 内，目标 AABB 的八角加中心共 9 个采样点全部被 `aiCover=true` 的有效烟团遮挡并连续确认 2 刻后才隐藏；任一点可见立即恢复。`smokeHidePlayers` 控制玩家目标、`smokeHideMobs` 控制生物目标、`smokeHideOutlines` 独立控制轮廓；跨作用域目标对观察者始终隐藏且轮廓不可见。实体隐藏通过过滤/恢复出站生成、移动、装备、粒子与声音包实现；隐藏只影响可见性，不阻断穿烟攻击、伤害或弹道判定。
+- 同房烟雾只遮挡视野、名牌和轮廓，玩家与生物保持原生同步。目标包围盒的八角和中心连续两刻被有效烟雾完全遮挡时，`smokeHideOutlines` 控制轮廓隐藏。任一点重新可见即解除遮挡。`pvpHideName` 独立控制名牌，跨房隔离和穿烟命中规则不变。
 
 `FlashView.cpp` 消费 `FlashSnapshot`，处理本机白屏或深色闪光、暗角、耳鸣与环境衰减。权威端在 `Server.cpp` 启用 `flash::installMessages`、`perception::enable` 和 `trajectory::enable`，并在世界步进后调用 `trajectory::tick`，退出与停服按逆序清理。
 
@@ -168,8 +168,8 @@ M18 烟雾由 `bt::smoke::World` 以默认 0.5 格边长、6 格半径、5 格�
 
 - `bt::scope::Id` 为 64 位整数。`0` 是默认世界且始终存活；`create()` 返回进程生命周期内唯一的非零代次，`destroy()` 清除该作用域及其全部绑定且编号永不复用，`clear()` 在世界停用/清场时清空全部作用域与绑定。`actorId` 是真实的有符号 `ActorUniqueID.rawID`，`0` 与 `-1` 视为无效；未绑定 actor 的 `of()` 返回 `0`。
 - `bindPlayer`、`bindMob`、`spectate` 要求目标作用域存活且该 actor 尚未绑定其它作用域；`spectate` 是只接收表现、不可投掷也不能作为隐藏目标的观察者角色。`unbind`/`forget(actorId)` 在断线、实体移除和作用域销毁路径清理绑定；服务器停用时同时清除 Scope 与 Visibility 状态。
-- `bt::visibility` 在每个服务端 Level Tick 运行 `tick(level)`：`enable()` 安装出站包 Hook，`disable()` 恢复并释放；`clear()` 与 `forget(actorId)` 清理配对并在可用时发送恢复包。`hidden(viewer, target)` 与 `outlineHidden(viewer, target)` 是只读查询，SDK 的 `query_hidden`/`query_outline` 在跨作用域时直接返回隐藏且轮廓不可见。
-- 实体隐藏与轮廓隐藏相互独立：观察者与目标必须在同一作用域、同一维度；目标须存活、非观众且为玩家或生物。目标 AABB 的 8 个角与中心点全部被 `aiCover=true` 的有效烟团遮挡才计为完全遮挡，阈值取每个烟团的 `occlusionMilli` 并按并集重叠比例封顶；连续 2 个权威刻确认后才隐藏，任一点重新可见立即恢复，观察者或目标大幅位移（>4 格）会使配对失效并重新确认。`smokeHidePlayers`、`smokeHideMobs`、`smokeHideOutlines` 分别控制玩家实体、生物实体与轮廓；现有 `pvpHideName` 继续控制 PvP 名牌。隐藏只影响表现与可见性，不阻断穿烟攻击、伤害或碰撞。
+- `bt::visibility` 在每个服务端 Level Tick 运行 `tick(level)`：`enable()` 安装出站包 Hook，`disable()` 恢复并释放；`clear()` 与 `forget(actorId)` 清理配对。只有飞行物隔离需要处理出站隐藏与恢复。`hidden(viewer, target)` 与 `outlineHidden(viewer, target)` 是只读查询，SDK 的 `query_hidden`/`query_outline` 在跨作用域时直接返回隐藏且轮廓不可见。
+- 保留 `smokeHidePlayers`、`smokeHideMobs` 两个兼容字段，旧值会归零，菜单不再显示。全局 `smokeHideOutlines` 默认开启。同房烟雾不再调用 `RemoveActor` 或重建玩家、生物的追踪关系。
 
 ### 内联 TaCZ 适配边界
 
@@ -213,4 +213,4 @@ M18 烟雾由 `bt::smoke::World` 以默认 0.5 格边长、6 格半径、5 格�
 
 受管对局按当前绑定检查队伍与保护状态。闪光、伤害和击退共用目标筛选，队友闪光倍率也按宿主队号计算。物品定义仍决定伤害、半径、遮挡和自伤。创造测试的免消耗、免冷却与免伤在受管对局失效。火区伤害继续按周期结算，禁用原版持续点燃与地形破坏。
 
-飞行物按投出时的作用域过滤显示，原生实体隐藏与烟雾遮挡分别清理。默认爆炸、火区和空间声音也按原作用域选择观察者。宿主负责在死亡或离场时重置闪光并结算消耗，回合结束销毁作用域。详见 [Match API](SDK.md#5-受管对局)。
+飞行物按投出时的作用域过滤显示，跨房飞行物隐藏与烟雾轮廓遮挡分别清理。默认爆炸、火区和空间声音也按原作用域选择观察者。宿主负责在死亡或离场时重置闪光并结算消耗，回合结束销毁作用域。详见 [Match API](SDK.md#5-受管对局)。

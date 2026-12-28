@@ -1,1 +1,1 @@
-BT_VERSION = "1.0.1"
+BT_VERSION = "1.0.2"

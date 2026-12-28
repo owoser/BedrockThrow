@@ -116,7 +116,7 @@ python -B -m tools.btpack compile --root . --output build/btpack-test
 | `stats` | 返回全局 scope 数、玩家数、生物数、观战数与活跃烟雾总数 `active_smoke`。C++ `bt::scope::Stats` 还提供按 scope 排列的 `byScope` 明细。 |
 | `query_scope_stats` | 返回指定 scope 的玩家、生物、观战和活跃烟雾数量，`scope_id = 0` 可查询默认世界。活跃烟雾按有效烟雾团计数，不按体素格计数。 |
 | `query_smoke_line` | 按指定 scope 查询线段烟雾厚度和遮挡，`min_thickness = 0` 使用 1 格等效阈值。 |
-| `query_hidden` / `query_outline` | 分别读取实体隐藏判定与独立轮廓隐藏判定，结果结构同时返回 `hidden` 与 `outline_visible`。 |
+| `query_hidden` / `query_outline` | 同房烟雾保持 `hidden=0`，独立读取 `outline_visible`。跨房返回隐藏且轮廓不可见。 |
 
 函数表和结构体均以 `struct_size`、`api_version` 开头。调用方先检查 `api_version == BT_SCOPE_API_VERSION` 且 `struct_size >= sizeof(BtScopeApi)`，再访问表项。新能力只追加在表尾，已有函数顺序不变。
 

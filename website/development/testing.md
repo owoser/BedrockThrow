@@ -8,7 +8,7 @@
 python -m pip install pyinstaller
 pwsh -NoProfile -File scripts/build.ps1
 python -B -m unittest discover -s tests -p "test_*.py"
-python -B tests/check_distribution.py ../Artifacts/BedrockThrow/client/BedrockThrow-client-v1.0.1.mcmod ../Artifacts/BedrockThrow/server/BedrockThrow-server-v1.0.1.zip
+python -B tests/check_distribution.py ../Artifacts/BedrockThrow/client/BedrockThrow-client-v1.0.2.mcmod ../Artifacts/BedrockThrow/server/BedrockThrow-server-v1.0.2.zip
 ```
 
 安装包已附带独立编译器。制作内容包时无需安装上述开发环境。
@@ -81,6 +81,7 @@ clang++ -std=c++20 -Wall -Wextra -Wpedantic -Werror -DBT_UNIT_TEST -Isrc-common 
 | 包管理 | `default` 不可停用；客户端本地包切换/新增/删除/扫描均完全重启客户端；独立服只更新服务端包并重启，客户端重连；validate 不改 compiled，reload 仅规则热重载 |
 | 资源 | 自定义烟色粒子、声音映射、模型与透明排序 |
 | 玩法 | 本地与独立服动作、库存消耗、伤害/免伤、清场与重连；穿烟攻击保持允许 |
-| 作用域与可见性 | 默认世界 0 与非零作用域隔离、玩家/生物/观众绑定与销毁不复用；同作用域 9 点烟雾全遮挡连续 2 刻后按 `smokeHidePlayers`/`smokeHideMobs`/`smokeHideOutlines` 隐藏实体/轮廓、`pvpHideName` 控制烟外 PvP 名牌、跨作用域不可见；换房/切维度 `streamEpoch` 递增并丢弃旧流 |
+| 作用域与可见性 | 旧存档两个实体隐藏字段为 1 时仍归零，同房进出烟雾不发送实体移除包。轮廓全遮挡 2 刻后隐藏，任一点可见即恢复。验证名牌、AI、玩家与生物扰动、弹道穿烟、跨房目标和飞行物隔离、换房换维后旧流丢弃 |
+| 最后一枚 | 生存与受管模式分别验证 M67、M18、M84 温雷扣空、本人一三人称与旁观、松手、到期、死亡和撤权。消耗只计一次，出手后 520 毫秒仍忙。燃烧瓶按 R 不温雷 |
 | 远距烟雾 | 所有画质共享 56 格细节采样距离，远距基础核心样本不占细节预算且不因画质消失，进入浓烟不叠整屏灰幕 |
 | 性能 | 64 项目录加载、菜单滚动、粒子上限、实例清理 |

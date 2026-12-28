@@ -1,6 +1,6 @@
 # 第一个 Throw Pack：蓝色烟雾弹
 
-下载并解压 [BedrockThrow 开发者包](https://github.com/owoser/BedrockThrow/releases/download/v1.0.1/BedrockThrow-developer-v1.0.1.zip)，制作一个继承 M18 烟雾弹、带自定义烟色和半径属性的测试包。命令示例假设当前目录是含 `btpack.exe` 的工作根（开发者包解压目录或其他同结构目录）；独立工具不需要 Python。
+下载并解压 [BedrockThrow 开发者包](https://github.com/owoser/BedrockThrow/releases/download/v1.0.2/BedrockThrow-developer-v1.0.2.zip)，制作一个继承 M18 烟雾弹、带自定义烟色和半径属性的测试包。命令示例假设当前目录是含 `btpack.exe` 的工作根（开发者包解压目录或其他同结构目录）；独立工具不需要 Python。
 
 解压开发者包后，根目录包含 `btpack.exe`、`快速开始.txt`、`schemas/` 和 `examples/packs/`。`快速开始.txt` 给出从创建到打包的短流程，字段定义在 `schemas/`，三份完整示例位于 `examples/packs/`，其中 `examples` 是它们的工作根。可直接在解压目录运行：
 
@@ -114,7 +114,7 @@ packs/test/
 
 `smokeHeight` 默认 5 格，烟体从落点向上扩散。省略该字段可继承默认高度，也可以显式写入 `3.5`。
 
-`smokeActive` 的默认值当前为每作用域 **32**（标签“每作用域活跃烟团上限”）。本例保留 `"smokeActive": 8` 以展示按物品指定上限；新包省略该字段会使用 32。全局开关 `smokeHidePlayers`、`smokeHideMobs`、`smokeHideOutlines`（默认 1）属于 `General` 页，包不能覆盖；现有 `pvpHideName` 控制烟外 PvP 名牌，隐藏不阻断穿烟攻击。
+`smokeActive` 的默认值当前为每作用域 **32**（标签“每作用域活跃烟团上限”）。本例保留 `"smokeActive": 8` 以展示按物品指定上限；新包省略该字段会使用 32。附属包不能覆盖全局轮廓遮挡或两个废弃的实体隐藏字段。
 
 ### 为什么不要写 `flight`？
 

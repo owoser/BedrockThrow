@@ -132,7 +132,7 @@ typedef struct BtScopeVisibilityResult {
 } BtScopeVisibilityResult;
 ```
 
-`query_hidden` 把结果字段填入 `hidden` 对应判定。`query_outline` 使用独立的 `bt::visibility::outlineHidden` 开关，`outline_visible = 0` 表示轮廓必须隐藏。跨 scope 查询固定返回 `hidden = 1`、`outline_visible = 0`，并且不读取目标的可见性状态，避免暴露目标是否存在。
+同一作用域的烟雾不移除玩家与生物，`query_hidden` 返回 `hidden = 0`。`query_outline` 使用独立的 `bt::visibility::outlineHidden` 开关，`outline_visible = 0` 表示轮廓必须隐藏。跨 scope 查询固定返回 `hidden = 1`、`outline_visible = 0`，并且不读取目标的可见性状态，避免暴露目标是否存在。
 
 ### 最小调用示例
 
@@ -157,7 +157,7 @@ if (api && api->create_scope(&request, &created) == BT_OK) {
 
 ## 受管对局接口
 
-[头文件](https://github.com/owoser/BedrockThrow/blob/v1.0.1/sdk/include/bedrock_throw_match_api.h) · [接入步骤](../development/sdk.md#受管对局)
+[头文件](https://github.com/owoser/BedrockThrow/blob/v1.0.2/sdk/include/bedrock_throw_match_api.h) · [接入步骤](../development/sdk.md#受管对局)
 
 `GetBedrockThrowMatchApi` 自核心 1.0.1 提供。Windows x64 下 `BT_MATCH_API_VERSION = 1`，`BtMatchApi` 为 56 字节，`BtMatchStatus` 为 24 字节。使用头文件中的 `sizeof` 和版本常量校验。实体标识使用有符号 64 位 `ActorUniqueID.rawID`，所有接口限权威游戏线程。
 

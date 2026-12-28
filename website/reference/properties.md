@@ -8,7 +8,7 @@
 
 `smokeActive` 默认 32。运行时按 `scopeId + dimension` 预留额度，取消或清场后归还。
 
-`General` 页新增三个全局烟雾可见性开关：`smokeHidePlayers`（烟雾中隐藏玩家）、`smokeHideMobs`（烟雾中隐藏生物）、`smokeHideOutlines`（烟雾中隐藏轮廓），默认均为 `1`，只能由全局规则编辑，包不能覆盖。现有 `pvpHideName`（`Perception` 共享页、默认 `1`）继续控制烟外 PvP 名牌。隐藏只影响可见性与轮廓，不阻断穿烟攻击、伤害或弹道。
+保留 `smokeHidePlayers`、`smokeHideMobs` 两个兼容字段，旧值会归零，菜单不再显示。全局 `smokeHideOutlines` 默认开启。名牌仍由 `pvpHideName` 单独控制。
 
 <PropertyTable />
 
@@ -16,7 +16,7 @@
 
 | 模块 | 用途 | 是否允许包覆盖 |
 | --- | --- | --- |
-| `General` | 全局启用、消耗、作用对象、世界保护、实例上限与烟雾可见性开关（`smokeHidePlayers`、`smokeHideMobs`、`smokeHideOutlines`） | 禁止 |
+| `General` | 全局启用、消耗、作用对象、世界保护、实例上限与烟雾轮廓遮挡 | 禁止 |
 | `M67` | `kind=frag` 的破片手榴弹属性 | 允许 |
 | `M18` | `kind=smoke` 的烟雾弹属性 | 允许 |
 | `M84` | `kind=flash` 的闪光震撼弹属性 | 允许 |

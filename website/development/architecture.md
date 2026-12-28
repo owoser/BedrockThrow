@@ -70,7 +70,7 @@ struct Catalog {
 
 1. UI 在权威状态上建立草稿。
 2. 点击“应用并保存”发送 `Change::Data`：`session`、`revision`、`op`、`rules` 与新增的 `itemId[128]`。
-3. 单个物品页填写 `itemId`；全局页为空串，可编辑 `General` 全局项（含 `smokeHidePlayers`/`smokeHideMobs`/`smokeHideOutlines`）。包不能改写全局或 Debug 规则。
+3. 单个物品页填写 `itemId`；全局页为空串，可编辑 `General` 全局项（含 `smokeHideOutlines`）。包不能改写全局或 Debug 规则。
 4. 服务端复核编辑权限、修订、字段范围与规则关系；物品编辑只能改该物品规则与允许模块字段。
 5. 成功递增修订并向相关玩家同步；冲突、权限不足、非法参数、写入失败分别返回不同 `Reply`。
 
@@ -91,7 +91,7 @@ struct Catalog {
 - `bt::scope::Id` 是 64 位作用域编号：`0` 为默认世界且始终存活；`create()` 返回进程内唯一非零代次，`destroy()` 清空绑定且编号不复用，`clear()` 在服务器停用时清空。actor 使用真实有符号 `ActorUniqueID.rawID`，未绑定者为 `0`。
 - `bindPlayer`、`bindMob`、`spectate` 将角色绑定到存活作用域；`spectate` 为只接收表现、不可投掷且不作为隐藏目标的观众。`unbind`/`forget` 在断线和移除时清理，SDK 通过 `GetBedrockThrowScopeApi` v1 读取 `stats`/`query_scope_stats`、`query_smoke_line`、`query_hidden` 与 `query_outline`。
 - 烟雾按 `scopeId` 分房（再按维度）并在投掷开始前预留额度；`smokeActive` 默认每作用域 32，`limit` 按作用域计数，服务端保留全局安全上限 192。投掷物冻结 `effects::Payload.scopeId`，弹道首次观测冻结投掷者作用域，粒子、声音、火区、闪光、感知、驱散与唤醒都按作用域隔离；跨作用域目标始终不可见且轮廓不可见。
-- `bt::visibility` 的游戏线程生命周期为 `enable`/`disable`/`clear`/`forget`/`tick`。同作用域同维度的玩家/生物目标只有在其 AABB 八角加中心共 9 点全部被 `aiCover=true` 烟团遮挡并连续 2 刻确认后才隐藏；任一点恢复可见立即恢复。全局 `smokeHidePlayers` 控制玩家实体、`smokeHideMobs` 控制生物实体、`smokeHideOutlines` 独立控制轮廓；`pvpHideName` 继续控制烟外 PvP 名牌。实体隐藏通过过滤/恢复出站生成、移动、装备、粒子与声音等包实现，不修改伤害或弹道，穿烟攻击保持允许。
+- 同房烟雾只遮挡视野、名牌和轮廓，玩家与生物保持原生同步。目标包围盒的八角和中心连续两刻被有效烟雾完全遮挡时，`smokeHideOutlines` 控制轮廓隐藏。任一点重新可见即解除遮挡。`pvpHideName` 独立控制名牌，跨房隔离和穿烟命中规则不变。
 
 ## 动作与效果生命周期
 

@@ -33,7 +33,7 @@ X(smokeRadius, M18, "烟雾半径（格）", 6, 1, 12, .5)
 | `bottle` | `Molotov` |
 | 全部 `kind` | 共享 `Perception` 页，可同时出现在物品菜单中 |
 
-通用规则、创造测试与 Debug 不显示在单个投掷物页，包也不能覆盖。当前 `General` 页包含 12 项既有全局项与 3 项烟雾可见性全局开关：`smokeHidePlayers`、`smokeHideMobs`、`smokeHideOutlines`（默认 1），可在 Alt+B 通用设置调整，分别控制烟中玩家/生物实体与轮廓隐藏；现有 `pvpHideName` 留在共享 `Perception` 页控制烟外 PvP 名牌。`smokeActive` 默认 32、标签为“每作用域活跃烟团上限”。纯本机画质、无障碍与展示参数由本机 UI 管理，不进入权威 `Rules`。
+通用规则、创造测试与 Debug 不显示在单个投掷物页，包也不能覆盖。保留 `smokeHidePlayers`、`smokeHideMobs` 两个兼容字段，旧值会归零，菜单不再显示。全局 `smokeHideOutlines` 默认开启。`smokeActive` 默认 32、标签为“每作用域活跃烟团上限”。纯本机画质、无障碍与展示参数由本机 UI 管理，不进入权威 `Rules`。
 
 ## menu.fields 与自动合并
 

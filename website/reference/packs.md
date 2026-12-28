@@ -46,7 +46,7 @@
 | M67 | `dispelRadius`、`dispelStrength`、`dispelHold`、`dispelRefill` |
 | M84 | `flashFullRadius`、`flashConcussRadius`、`blind*`、`deaf*`、`concuss*`、玻璃透射、烟雾视觉衰减、玩家与友军控制缩放 |
 | Perception | 18 项共享感知规则（含 `pvpHideName` 烟外 PvP 名牌开关），供所有 `kind` 的物品菜单与包配置使用 |
-| General（全局新增） | `smokeHidePlayers`、`smokeHideMobs`、`smokeHideOutlines`（默认 1）；全局权威开关，包不可覆盖，Alt+B 通用设置页可调 |
+| General | `smokeHideOutlines` 默认开启。两个旧实体隐藏字段固定关闭，包不可覆盖 |
 
 M84 可分别设置 `blindHold`、`blindFade`、`deafHold` 和 `deafRecover`。背向强度 `back` 默认 12%，步长为 1。
 

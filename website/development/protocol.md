@@ -11,7 +11,7 @@ BedrockThrow 使用 LeviLamina 自定义包通道。通道名带完整版本号�
 | `change/<version>` | C → S | 会话、修订、操作、目标 `itemId`、规则草稿 |
 | `action/<version>` | C → S | 会话、动作号、持有时长、槽位、Begin/Arm/Release/Cancel |
 | `charge/<version>` | S → C | 蓄力分段与引信倒计时提示 |
-| `bottle/<version>` | S → C | 手持动作/瓶口姿态与光源/动作同步 |
+| `bottle/<version>` | S → C | 176 字节，持有者、物品、动作号、槽位、阶段、序号、维度与剩余引信，扣空时续播手持模型 |
 | `sound/<version>` | S → C | 序列化声音事件、听者会话过滤 |
 | `fire/<version>` | S → C | 静态火区单元的增删改快照 |
 | `blast/<version>` | S → C | 单次爆炸表现事件 |
@@ -57,7 +57,7 @@ struct Data {
 - 新会话激活时会先清空旧视图与目录同步状态，因此新会话即使 `registryRevision` 较低也可重新建立，不沿用上一会话目录。
 - 若首份 Settings 早于会话激活或缺失目录，客户端在激活后通过 `Change(op=Refresh)` 自动补拉：约 500ms 后首次尝试，之后约每 2s 一次，最多 8 次，成功 `Published` 后停止。
 - 初始/重置时双方使用相同字段顺序的 `Rules`（当前 141 项、564 字节）；`Settings` 线上固定前缀为 588 字节，`Change::Data` 为 704 字节。不同前端版本或协议构建不能混装。
-- `Rules` 末尾包含 `smokeHidePlayers`、`smokeHideMobs`、`smokeHideOutlines` 三个 `General` 全局开关，默认均为 1；`smokeActive` 默认 32，显式旧值保留。每次 `Settings`/`Change` 都携带完整规则数组，因此新增字段属于不兼容协议变更，由 gen=3 隔离旧构建。
+- 保留 `smokeHidePlayers`、`smokeHideMobs` 两个兼容字段，旧值会归零，菜单不再显示。全局 `smokeHideOutlines` 默认开启。`smokeActive` 默认每作用域 32 团。
 
 ## Change::Data 与编辑
 
@@ -110,7 +110,7 @@ char itemId[128]{};
 
 ## 动作与冲突规则
 
-- 输入包必须包含会话、动作号和序号；重复/过期包按冷却和状态丢弃。
+- 输入包必须包含会话、动作号和槽位；重复/过期包按冷却和状态丢弃。
 - 客户端预测不是授权。服务端确认前，库存不扣、伤害不结算、引信不生效。
 - 已进入提交或已启动引信的动作不能由普通 Cancel 撤回；只能按规则脱手或等待结束。
 - 发送/接收都在游戏线程串行读取，网络线程只做有界解码并提交队列，避免跨线程引用游戏对象。
@@ -120,7 +120,7 @@ char itemId[128]{};
 
 可在测试进程启动环境中设置 `BT_SMOKE_DEBUG=1`，并同时对照客户端 `BT input debug` 与服务端 `BT protocol` 日志。
 
-1. **构建与握手日志**：客户端进入当前服务器后应先看到 `lifecycle kind=begin ... request=<非零>` 和 `BT protocol gen=3 server greeting 1.0.1`，随后 `greeting offer result=acked serial=<challenge> request=<同 join 请求>`；服务端应看到 `BT protocol gen=3 client acknowledged 1.0.1`。没有这些 gen=3 日志时，先核对两端是否为同一 1.0.1 构建。
+1. **构建与握手日志**：客户端进入当前服务器后应先看到 `lifecycle kind=begin ... request=<非零>` 和 `BT protocol gen=3 server greeting 1.0.2`，随后 `greeting offer result=acked serial=<challenge> request=<同 join 请求>`；服务端应看到 `BT protocol gen=3 client acknowledged 1.0.2`。没有这些 gen=3 日志时，先核对两端是否为同一 1.0.2 构建。
 2. **Confirm 与激活**：客户端应出现 `greeting confirmation result=staged`（重复 Confirm 可为 `duplicate`；若当前来源更新了同一连接会话可能为 `renewed`），并随后出现非零 `promotion result=<session>`。`wrong_request`、`stale_request`、`wrong_source`、`retired`、`superseded` 不建立当前会话；不要复用旧会话或手动注入字段。
 3. **目录同步**：激活后应有 `BT input debug settings result=true reason=published ... viewItems>0`。若日志先出现 `reason=pending_session_not_active`，这是等待激活时被拒绝的早到 Settings；激活后自动 `Change(op=Refresh)` 重试，可通过 `BT input debug resync` 核对次数。持续失败时检查 `stale_revision`、`invalid_catalog`、`incomplete_catalog`、`invalid_rules` 与宿主端包编译/资源。
 4. **失败时的可见状态**：没有活跃会话或可用目录时，不显示自定义手持/飞行模型，左键保持原版，不触发模组投掷。日志显示 `session` 非零且 `viewItems>0` 而模型与左键仍相反时，才是需要记录 `BT input debug click result=... session=... viewItems=... holding=...` 继续排查的缺陷。
@@ -133,11 +133,11 @@ char itemId[128]{};
 
 ## 设置消息布局
 
-`Rules` 包含 141 个浮点数，`Change::Data` 固定为 704 字节。`Settings` 线上固定前缀为 588 字节，即 16 字节标量、564 字节规则、4 字节 `registryRevision` 和 4 字节目录长度，随后才追加目录，不能用 `sizeof(Settings::Data)` 作为线上头长。所有通道继续使用完整版本后缀，当前为 `/1.0.1` 且应用层代际为 gen=3。
+`Rules` 包含 141 个浮点数，`Change::Data` 固定为 704 字节。`Settings` 线上固定前缀为 588 字节，即 16 字节标量、564 字节规则、4 字节 `registryRevision` 和 4 字节目录长度，随后才追加目录，不能用 `sizeof(Settings::Data)` 作为线上头长。所有通道继续使用完整版本后缀，当前为 `/1.0.2` 且应用层代际为 gen=3。
 
 权威端校验 schema 7 的规则，拒绝显式半径冲突。
 
-`SmokeDelta` 的 `op=Source(0)` 表示跟随源坐标变化，`sourceChanged=1`，可带 0 至 64 格补丁。`op=Terrain(1)` 当前承载所有非源几何补丁，包括地形变化、弹道挖洞和 M67 驱散，`sourceChanged=0` 且至少带 1 格。`SmokeEvent` 类型与客户端解析保留，但 1.0.1 权威运行时尚未独立发流，补丁超过 64 格时改发完整快照。
+`SmokeDelta` 的 `op=Source(0)` 表示跟随源坐标变化，`sourceChanged=1`，可带 0 至 64 格补丁。`op=Terrain(1)` 当前承载所有非源几何补丁，包括地形变化、弹道挖洞和 M67 驱散，`sourceChanged=0` 且至少带 1 格。`SmokeEvent` 类型与客户端解析保留，但 1.0.2 权威运行时尚未独立发流，补丁超过 64 格时改发完整快照。
 
 `SnapshotHeader.flags` 当前使用 `FollowSource=0x01`、`TintMask=0x06`、`PvpHideName=0x08` 和 `CustomParticle=0x10`。`CustomParticle=1` 时客户端通用分层采样跳过该烟团，由包粒子接管表现，避免叠加白烟，权威体素仍参与遮挡和感知。
 

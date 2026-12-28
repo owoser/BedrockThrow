@@ -110,7 +110,7 @@ packs/test/
 | `flash` | M84 闪光震撼弹 | `timer` |
 | `bottle` | 燃烧瓶 | `impact` |
 
-[属性表](/reference/properties)列出全部 141 项规则。`General` 中的 `smokeHidePlayers`、`smokeHideMobs` 和 `smokeHideOutlines` 分别控制玩家、生物与轮廓遮挡，默认开启。
+[属性表](/reference/properties)列出全部 141 项规则。保留 `smokeHidePlayers`、`smokeHideMobs` 两个兼容字段，旧值会归零，菜单不再显示。全局 `smokeHideOutlines` 默认开启。
 
 `Perception` 是允许所有 `kind` 使用的共享物品页，其余模块仍按物品类别约束。编译器规范化后，`menu.fields[].key` 使用 `Rules.h` 中的规范 Key。包不能修改 `General` 全局规则（包含上述 3 项可见性开关）或 Debug 规则，也不能沿用父飞行实体 ID。实体/轮廓隐藏由权威端控制，现有 `pvpHideName` 继续控制烟外 PvP 名牌；隐藏不阻断穿烟攻击。
 

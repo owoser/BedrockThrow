@@ -101,7 +101,7 @@ typedef const BtScopeApi*(BT_CALL* GetBedrockThrowScopeApiFn)(void);
 - `spectate` 只登记接收者，不允许观战者发送投掷输入或参与伤害结算。
 - `destroy_scope` 清除该 scope 的全部成员并使旧编号失效。持有旧 scope 的烟雾不再跟人，重新使用旧编号的查询返回 `BT_NOT_FOUND`。
 - 服务器停服、世界替换和玩家断开/重连会清理绑定。切换维度仍使用同一个 `Level`，不会误清游戏内已绑玩家。
-- `query_hidden` 与 `query_outline` 分别调用独立的实体隐藏和轮廓隐藏判定。跨 scope 查询固定返回目标隐藏且轮廓不可见，也不会触发目标存在性查询。
+- 同房查询时烟雾不会让 `query_hidden` 返回隐藏，轮廓按 `outline_visible` 独立处理。跨作用域仍返回隐藏且轮廓不可见。
 
 ### 统计与范围查询
 
@@ -191,4 +191,4 @@ int32_t result = match->configure_actor(room, actor, 1, flags, 2);
 - 复活前调用 `reset_actor` 清除闪光、耳鸣、减速与收势保护，再根据出生保护配置权限。该调用不会解绑、撤权或清空消耗计数。
 - 回合结束时先结算计数、重置成员，再调用 `destroy_scope`。下一回合创建新房间，不能复用旧编号。
 
-参见 [C11 接入示例](https://github.com/owoser/BedrockThrow/blob/v1.0.1/sdk/examples/match.c) 和 [Match 函数表](../reference/api.md#受管对局接口)。
+参见 [C11 接入示例](https://github.com/owoser/BedrockThrow/blob/v1.0.2/sdk/examples/match.c) 和 [Match 函数表](../reference/api.md#受管对局接口)。
