@@ -11,7 +11,7 @@ namespace bt::visibility::packets {
 
 // Game-thread lifecycle. enable() installs the outbound packet hooks and
 // returns false when they cannot be installed. disable() uninstalls them and
-// restores every hidden pair before clearing the per-observer cache.
+// restores every isolated flight actor before clearing the per-observer cache.
 bool enable();
 void disable();
 
@@ -19,7 +19,7 @@ void disable();
 void clear();
 void setFlightHidden(::Player& viewer, ::Actor& target, bool hidden);
 
-// Removes every hidden mapping for actorId without sending restoration
+// Removes every flight mapping for actorId without sending restoration
 // packets. Call when the target is removed, despawned or otherwise forgotten.
 void forget(std::int64_t actorId);
 

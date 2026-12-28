@@ -21,7 +21,6 @@
 #include "mc/network/packet/AddActorPacketPayload.h"
 #include "mc/network/packet/AddItemActorPacketPayload.h"
 #include "mc/network/packet/AddPaintingPacketPayload.h"
-#include "mc/network/packet/AddPlayerPacketPayload.h"
 #include "mc/network/packet/AgentAnimationPacketPayload.h"
 #include "mc/network/packet/AnimatePacketPayload.h"
 #include "mc/network/packet/BossEventPacketPayload.h"
@@ -49,7 +48,6 @@
 #include "mc/network/packet/TakeItemActorPacketPayload.h"
 #include "mc/network/packet/UpdateAttributesPacketPayload.h"
 #include "mc/network/packet/UpdateEquipPacketPayload.h"
-#include "mc/platform/UUID.h"
 #include "mc/server/ServerPlayer.h"
 #include "mc/world/ContainerID.h"
 #include "mc/world/actor/Actor.h"
@@ -67,7 +65,6 @@
 #include <memory>
 #include <mutex>
 #include <shared_mutex>
-#include <string>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -125,11 +122,6 @@ struct RecipientKeyHash {
 struct HiddenTarget {
     std::int64_t uniqueId = 0;
     std::uint64_t runtimeId = 0;
-    bool flight = false;
-    bool player = false;
-    bool hasUuid = false;
-    ::mce::UUID uuid{};
-    std::string name;
 };
 
 struct ViewerState {
@@ -180,10 +172,6 @@ bool packetTargetsActor(::Packet const& packet, UniqueMatch&& uniqueMatch, Runti
     case ::MinecraftPacketIds::AddPainting: {
         auto const& p = payloadOf<::AddPaintingPacketPayload>(packet);
         return uniqueMatch(unwrap(p.mEntityId).rawID) || runtimeMatch(unwrap(p.mRuntimeId).rawID);
-    }
-    case ::MinecraftPacketIds::AddPlayer: {
-        auto const& p = payloadOf<::AddPlayerPacketPayload>(packet);
-        return runtimeMatch(unwrap(p.mRuntimeId).rawID);
     }
     case ::MinecraftPacketIds::MoveAbsoluteActor: {
         auto const& p = payloadOf<::MoveActorAbsolutePacketPayload>(packet);
@@ -291,27 +279,12 @@ bool packetTargetsActor(::Packet const& packet, UniqueMatch&& uniqueMatch, Runti
     }
 }
 
-bool hidePlayerIdentity(ViewerState const& viewer, ::mce::UUID const& uuid, std::string const& name) {
-    for (auto const& [id, target] : viewer.targets) {
-        (void)id;
-        if (!target.player) continue;
-        if (target.hasUuid && target.uuid == uuid) return true;
-        if (!target.name.empty() && target.name == name) return true;
-    }
-    return false;
-}
-
 bool shouldDropLocked(ViewerState const& viewer, ::Packet const& packet) {
     auto hiddenUnique = [&](std::int64_t id) { return viewer.targets.find(id) != viewer.targets.end(); };
     auto hiddenRuntime = [&](std::uint64_t id) {
         return id != 0 && viewer.byRuntime.find(id) != viewer.byRuntime.end();
     };
-    if (packetTargetsActor(packet, hiddenUnique, hiddenRuntime)) return true;
-    if (packet.getId() == ::MinecraftPacketIds::AddPlayer) {
-        auto const& p = payloadOf<::AddPlayerPacketPayload>(packet);
-        return hidePlayerIdentity(viewer, unwrap(p.mUuid), unwrap(p.mName));
-    }
-    return false;
+    return packetTargetsActor(packet, hiddenUnique, hiddenRuntime);
 }
 
 bool isScopedArmorRecoveryPacket(::Packet const& packet) {
@@ -415,10 +388,6 @@ void syncLevel(::Level& level) {
         std::int64_t uniqueId = 0;
         std::uint64_t runtimeId = 0;
         bool alive = false;
-        bool player = false;
-        bool hasUuid = false;
-        ::mce::UUID uuid{};
-        std::string name;
 
         Update(RecipientKey const& keyRef, std::int64_t id) : key(keyRef), uniqueId(id) {}
     };
@@ -429,13 +398,6 @@ void syncLevel(::Level& level) {
         if (auto* actor = level.fetchEntity(::ActorUniqueID{entry.uniqueId}, false)) {
             update.alive = true;
             update.runtimeId = unwrap(actor->getRuntimeID()).rawID;
-            if (actor->isPlayer()) {
-                auto& player = static_cast<::Player&>(*actor);
-                update.player = true;
-                update.uuid = player.getUuid();
-                update.hasUuid = update.uuid.a != 0 || update.uuid.b != 0;
-                update.name = player.getRealName();
-            }
         }
         updates.push_back(std::move(update));
     }
@@ -467,12 +429,6 @@ void syncLevel(::Level& level) {
             }
             target.runtimeId = update.runtimeId;
             if (update.runtimeId != 0) viewer.byRuntime[update.runtimeId] = target.uniqueId;
-        }
-        if (update.player) {
-            target.player = true;
-            target.uuid = update.uuid;
-            target.hasUuid = update.hasUuid;
-            target.name = std::move(update.name);
         }
     }
 }
@@ -674,7 +630,7 @@ void disable() {
 
 #endif
 
-static void updateHidden(::Player& viewer, ::Actor& target, bool hidden, bool flight) {
+void setFlightHidden(::Player& viewer, ::Actor& target, bool hidden) {
     if (&viewer == &target) return;
     auto const viewerUniqueId = unwrap(viewer.getOrCreateUniqueID()).rawID;
     auto const targetUniqueId = unwrap(target.getOrCreateUniqueID()).rawID;
@@ -692,7 +648,6 @@ static void updateHidden(::Player& viewer, ::Actor& target, bool hidden, bool fl
                 auto& state = viewerIt->second;
                 viewerMatches = state.uniqueId == 0 || state.uniqueId == viewerUniqueId;
                 if (auto targetIt = state.targets.find(targetUniqueId); targetIt != state.targets.end()) {
-                    if (targetIt->second.flight != flight) return;
                     if (targetIt->second.runtimeId != 0) {
                         auto runtimeIt = state.byRuntime.find(targetIt->second.runtimeId);
                         if (runtimeIt != state.byRuntime.end() && runtimeIt->second == targetUniqueId) {
@@ -723,16 +678,8 @@ static void updateHidden(::Player& viewer, ::Actor& target, bool hidden, bool fl
     }
 
     HiddenTarget info;
-    info.flight = flight;
     info.uniqueId = targetUniqueId;
     info.runtimeId = targetRuntimeId;
-    if (target.isPlayer()) {
-        auto& player = static_cast<::Player&>(target);
-        info.player = true;
-        info.uuid = player.getUuid();
-        info.hasUuid = info.uuid.a != 0 || info.uuid.b != 0;
-        info.name = player.getRealName();
-    }
 
     bool sendRemove = false;
     {
@@ -743,7 +690,6 @@ static void updateHidden(::Player& viewer, ::Actor& target, bool hidden, bool fl
             state.runtimeId = unwrap(viewer.getRuntimeID()).rawID;
         }
         if (auto targetIt = state.targets.find(targetUniqueId); targetIt != state.targets.end()) {
-            if (flight) targetIt->second.flight = true;
             if (targetIt->second.runtimeId != targetRuntimeId) {
                 if (targetIt->second.runtimeId != 0) {
                     auto runtimeIt = state.byRuntime.find(targetIt->second.runtimeId);
@@ -755,12 +701,6 @@ static void updateHidden(::Player& viewer, ::Actor& target, bool hidden, bool fl
                 if (targetRuntimeId != 0) state.byRuntime[targetRuntimeId] = targetUniqueId;
                 sendRemove = true;
             }
-            if (info.player) {
-                targetIt->second.player = true;
-                targetIt->second.uuid = info.uuid;
-                targetIt->second.hasUuid = info.hasUuid;
-                targetIt->second.name = std::move(info.name);
-            }
         } else {
             state.targets.emplace(targetUniqueId, std::move(info));
             if (targetRuntimeId != 0) state.byRuntime[targetRuntimeId] = targetUniqueId;
@@ -770,10 +710,6 @@ static void updateHidden(::Player& viewer, ::Actor& target, bool hidden, bool fl
         refreshEmptyLocked();
     }
     if (sendRemove) detail::sendRemoveActor(viewer, targetUniqueId);
-}
-
-void setFlightHidden(::Player& viewer, ::Actor& target, bool hidden) {
-    updateHidden(viewer, target, hidden, true);
 }
 
 void forget(std::int64_t actorId) {

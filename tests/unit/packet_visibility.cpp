@@ -436,13 +436,12 @@ int main() {
         assert(!needsRecipientFiltering(p));
     }
 
-    // Clearing smoke or an old smoke pair must not reveal a foreign flight.
+    // Flight hiding is per recipient. Smoke visibility has no packet-layer
+    // state, so an observer outside this isolation remains visible.
     {
         TestPacket<MinecraftPacketIds::SetActorData, SetActorDataPacketPayload> p;
         body(p).mId = {2000};
         setFlightHidden(alice, other, true);
-        setHidden(alice, other, false);
-        clearSmoke();
         assert(dropped(alice, p) && !dropped(bob, p));
         setFlightHidden(alice, other, false);
         assert(!dropped(alice, p));
@@ -450,15 +449,15 @@ int main() {
         detail::restored.clear();
     }
     // Self-hide is rejected by pointer and by shared unique ID.
-    setHidden(alice, alice, true);
+    setFlightHidden(alice, alice, true);
     assert(detail::removed.empty());
     assert(!recipientTracked(alice.network, alice.subId));
-    setHidden(alice, aliceAlias, true);
+    setFlightHidden(alice, aliceAlias, true);
     assert(detail::removed.empty());
     assert(!recipientTracked(alice.network, alice.subId));
 
     // Explicitly hidden pair is removed once; repeated calls are idempotent.
-    setHidden(alice, mob, true);
+    setFlightHidden(alice, mob, true);
     assert(detail::removed.size() == 1);
     assert((detail::removed.back() == std::pair<std::int64_t, std::int64_t>{1, 100}));
     assert(recipientTracked(alice.network, alice.subId));
@@ -466,7 +465,7 @@ int main() {
     assert(!recipientTracked(alice.network, SubClientId::Client2));
     assert(!recipientTracked(bob.network, bob.subId));
     detail::removed.clear();
-    setHidden(alice, mob, true);
+    setFlightHidden(alice, mob, true);
     assert(detail::removed.empty());
 
     // Multicast filtering builds one allowed recipient list and preserves
@@ -729,7 +728,7 @@ int main() {
     // Same-tick restore for two viewers plus third-party normal updates. The
     // synchronous restore scope may only restrict this target's armor packet;
     // unrelated packets for other viewers must keep flowing.
-    setHidden(bob, mob, true);
+    setFlightHidden(bob, mob, true);
     {
         RecipientKey const scopeKey{charlie.network, charlie.subId};
         ScopedRestoreScope scope{scopeKey, mob.rid.rawID};
@@ -774,8 +773,8 @@ int main() {
         assert(!dropped(victim, p)); // no persistent gate after the scope ends
     }
     detail::restored.clear();
-    setHidden(alice, mob, false);
-    setHidden(bob, mob, false);
+    setFlightHidden(alice, mob, false);
+    setFlightHidden(bob, mob, false);
     assert(detail::restored.size() == 2);
     assert((detail::restored[0] == std::pair<std::int64_t, std::int64_t>{1, 100}));
     assert((detail::restored[1] == std::pair<std::int64_t, std::int64_t>{2, 100}));
@@ -787,63 +786,37 @@ int main() {
         assert(!dropped(charlie, p)); // third-party normal update survives both restores
     }
 
-    // Player targets are matched by UUID/name even when AddPlayer carries an
-    // unknown new runtime ID (untracked respawn).
-    detail::removed.clear();
-    setHidden(alice, victim, true);
-    assert(detail::removed.size() == 1);
-    {
-        TestPacket<MinecraftPacketIds::AddPlayer, AddPlayerPacketPayload> p;
-        body(p).mUuid = {0xAA, 0xBB};
-        body(p).mName = "renamed";
-        body(p).mRuntimeId = {7777};
-        assert(dropped(alice, p));
-        body(p).mUuid = {0xCC, 0xDD};
-        body(p).mName = "victim";
-        assert(dropped(alice, p));
-        body(p).mUuid = {0x11, 0x22};
-        body(p).mName = "someone";
-        assert(!dropped(alice, p));
-    }
-    victim.rid = {7000};
-    syncLevel(level);
-    {
-        TestPacket<MinecraftPacketIds::MovePlayer, MovePlayerPacketPayload> p;
-        body(p).mPlayerID = {7000};
-        assert(dropped(alice, p));
-    }
-
     // Restoration preconditions: dead, cross-dimension and no longer natively
     // tracked targets must not receive a restore broadcast.
-    setHidden(alice, mob, true);
+    setFlightHidden(alice, mob, true);
     mob.alive = false;
     detail::restored.clear();
-    setHidden(alice, mob, false);
+    setFlightHidden(alice, mob, false);
     assert(detail::restored.empty());
     mob.alive = true;
 
-    setHidden(alice, mob, true);
+    setFlightHidden(alice, mob, true);
     detail::restored.clear();
     mob.dimension = 8;
-    setHidden(alice, mob, false);
+    setFlightHidden(alice, mob, false);
     assert(detail::restored.empty());
     mob.dimension = 7;
 
-    setHidden(alice, mob, true);
+    setFlightHidden(alice, mob, true);
     detail::restored.clear();
     alice.mNearbyActors.erase({100});
-    setHidden(alice, mob, false);
+    setFlightHidden(alice, mob, false);
     assert(detail::restored.empty());
     ServerPlayer::NearbyActor trackAgain;
     trackAgain.state = ServerPlayer::NearbyActor::State::Exist;
     alice.mNearbyActors[{100}] = trackAgain;
 
-    setHidden(alice, mob, true);
+    setFlightHidden(alice, mob, true);
     detail::removed.clear();
 
     // Unhiding restores the pair and lets subsequent packets through.
     detail::restored.clear();
-    setHidden(alice, mob, false);
+    setFlightHidden(alice, mob, false);
     assert(detail::restored.size() == 1);
     assert((detail::restored.back() == std::pair<std::int64_t, std::int64_t>{1, 100}));
     {
@@ -851,13 +824,8 @@ int main() {
         body(p).mMoveData.mRuntimeId = {1500};
         assert(!dropped(alice, p));
     }
-    detail::restored.clear();
-    setHidden(alice, victim, false);
-    assert(detail::restored.size() == 1);
-    assert((detail::restored.back() == std::pair<std::int64_t, std::int64_t>{1, 300}));
-
     // forget() drops mappings without restoration packets.
-    setHidden(alice, mob, true);
+    setFlightHidden(alice, mob, true);
     detail::removed.clear();
     detail::restored.clear();
     forget(100);
@@ -870,10 +838,10 @@ int main() {
     }
 
     // clear() restores every live pair and then clears the cache.
-    setHidden(alice, mob, true);
-    setHidden(alice, victim, true);
-    setHidden(alice, other, true);
-    setHidden(bob, mob, true);
+    setFlightHidden(alice, mob, true);
+    setFlightHidden(alice, victim, true);
+    setFlightHidden(alice, other, true);
+    setFlightHidden(bob, mob, true);
     detail::restored.clear();
     clear();
     assert(detail::restored.size() == 3);
@@ -887,7 +855,7 @@ int main() {
 
     // disable() restores hidden pairs, uninstalls hooks and clears state.
     detail::restored.clear();
-    setHidden(alice, mob, true);
+    setFlightHidden(alice, mob, true);
     detail::restored.clear();
     detail::enabledAtRestore = false;
     disable();

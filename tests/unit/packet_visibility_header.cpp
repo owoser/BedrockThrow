@@ -12,7 +12,7 @@ class Actor;
 static_assert(std::is_same_v<decltype(&bt::visibility::packets::enable), bool (*)()>);
 static_assert(std::is_same_v<decltype(&bt::visibility::packets::disable), void (*)()>);
 static_assert(std::is_same_v<decltype(&bt::visibility::packets::clear), void (*)()>);
-static_assert(std::is_same_v<decltype(&bt::visibility::packets::setHidden), void (*)(Player&, Actor&, bool)>);
+static_assert(std::is_same_v<decltype(&bt::visibility::packets::setFlightHidden), void (*)(Player&, Actor&, bool)>);
 static_assert(std::is_same_v<decltype(&bt::visibility::packets::forget), void (*)(std::int64_t)>);
 
 int main() {
