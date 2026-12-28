@@ -8,6 +8,16 @@
 #include <cstdio>
 int main() {
     using namespace bt;
+    assert(newerPose(1, 0) && newerPose(1, UINT32_MAX));
+    assert(!newerPose(0, 1) && !newerPose(3, 3) && !newerPose(2, 3));
+    assert(liveHand(249, 5) && !liveHand(250, 5) && !liveHand(0, 0));
+    assert(liveHand(1499, 70) && !liveHand(1500, 70));
+    assert(!showArmedHand(1000, 0, 0, true, false));
+    assert(showArmedHand(1449, 1000, 0, false, false));
+    assert(!showArmedHand(1450, 1000, 0, false, false));
+    assert(showArmedHand(1990, 1000, 0, true, false));
+    assert(!showArmedHand(1990, 1000, 1990, true, false));
+    assert(!showArmedHand(1990, 1000, 0, true, true));
     ReleaseGuard recovery;
     assert(!recovery.busy(7, 0));
     recovery.start(7, 1000);

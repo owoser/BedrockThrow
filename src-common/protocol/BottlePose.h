@@ -20,6 +20,10 @@ struct BottlePose final : ll::network::PacketBase<BottlePose> {
         uint32_t session = 0, age = 0, held = 0, armed = 0;
         Phase phase = Preparing;
         std::array<char, MaxItemId + 1> item{};
+        uint32_t action = 0, serial = 0;
+        int32_t dimension = 0;
+        uint16_t remainingTicks = 0;
+        uint8_t slot = 0, lastItem = 0;
 
         void setItem(std::string_view id) {
             item.fill(0);
@@ -33,14 +37,15 @@ struct BottlePose final : ll::network::PacketBase<BottlePose> {
         bool valid() const {
             auto id = itemId();
             auto clean = [](unsigned char c) { return c >= 0x21 && c <= 0x7e; };
-            return session && owner && !id.empty() && age <= 30000 && held <= 65535 && armed <= 30000 &&
+            return session && owner && action && serial && dimension >= 0 && slot < 9 && lastItem <= 1 &&
+                   (!lastItem || (armed && (phase != Preparing || remainingTicks))) && !id.empty() && age <= 30000 && held <= 65535 && armed <= 30000 &&
                    phase <= Cancel && std::find_if(item.begin(), item.begin() + std::min(id.size(), item.size()), [&](char c) {
                        return !clean(static_cast<unsigned char>(c));
                    }) == item.begin() + std::min(id.size(), item.size()) &&
                    std::find(item.begin(), item.end(), '\0') != item.end();
         }
     } data{};
-    static_assert(sizeof(Data) == 160);
+    static_assert(sizeof(Data) == 176);
     static_assert(std::is_trivially_copyable_v<Data>);
     void write(BinaryStream& out) const override { out.write(reinterpret_cast<char const*>(&data), sizeof(data)); }
     Bedrock::Result<void> read(ReadOnlyBinaryStream& in) override { return in.read(&data, sizeof(data)); }

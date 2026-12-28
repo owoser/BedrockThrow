@@ -35,6 +35,7 @@
 #include "ll/api/service/TargetedBedrock.h"
 #include "mc/client/game/ClientInstance.h"
 #include "mc/client/game/MinecraftGame.h"
+#include "mc/client/model/models/DataDrivenModel.h"
 #include "mc/client/network/LegacyClientNetworkHandler.h"
 #include "mc/client/player/LocalPlayer.h"
 #include "mc/deps/input/MouseAction.h"
@@ -43,6 +44,8 @@
 #include "mc/network/packet/AddActorPacket.h"
 #include "mc/util/MolangScriptArg.h"
 #include "mc/util/Timer.h"
+#include "mc/client/renderer/actor/v2/DataDrivenRendererV2.h"
+#include "mc/deps/minecraft_renderer/game/ShadowContext.h"
 #include "mc/world/actor/player/PlayerInventory.h"
 #include "mc/world/item/ItemStack.h"
 #include "mc/world/level/Level.h"
@@ -246,6 +249,68 @@ int lightLevel(pack::Item const& def, Rules const&, float pose, float cancel, bo
 }
 std::string soundOverride(pack::Item const* def, audio::Cue cue) { return def ? foley::event(*def, cue) : std::string{}; }
 
+// Render-only stacks never enter the inventory, hand queries, HUD or outgoing packets.
+// Keep a shared reference through both native passes, even if the world unloads.
+struct HandVisual {
+    uint32_t action;
+    std::string id;
+    std::shared_ptr<ItemStack> stack;
+};
+std::mutex handLock;
+std::unordered_map<ActorUniqueID, HandVisual> hands;
+std::atomic_bool anyHands = false;
+void clearHands() {
+    std::lock_guard guard(handLock);
+    hands.clear();
+    anyHands = false;
+}
+void showHand(ActorUniqueID owner, uint32_t action, std::string const& id, bool visible) {
+    if (!visible && !anyHands) return;
+    std::lock_guard guard(handLock);
+    if (visible) {
+        auto it = hands.find(owner);
+        if (it != hands.end() && it->second.action == action && it->second.id == id) return;
+        auto stack = std::make_shared<ItemStack>();
+        stack->reinit(id, 1, 0);
+        if (stack->isNull()) return;
+        hands.insert_or_assign(owner, HandVisual{action, id, std::move(stack)});
+    } else {
+        hands.erase(owner);
+    }
+    anyHands = !hands.empty();
+}
+std::shared_ptr<ItemStack const> handFor(Actor& actor, AttachableSlotIndex slot, ItemStack const& item) {
+    if (!anyHands || slot != AttachableSlotIndex::CarriedItem || !item.isNull() || !actor.isPlayer()) return {};
+    auto id = actor.getOrCreateUniqueID();
+    std::lock_guard guard(handLock);
+    auto it = hands.find(id);
+    return it == hands.end() ? nullptr : it->second.stack;
+}
+// V2 extracts equipment directly from inventory. Only affected actors need the
+// regular attachable pass, which accepts the presentation-only main hand.
+LL_TYPE_INSTANCE_HOOK(HandPass, ll::memory::HookPriority::Normal, DataDrivenRendererV2,
+                      &DataDrivenRendererV2::tryAddActor, bool, Actor& actor,
+                      std::shared_ptr<ActorRenderer> const& renderer, ShadowContext shadow) {
+    if (anyHands && actor.isPlayer()) {
+        auto owner = actor.getOrCreateUniqueID();
+        std::lock_guard guard(handLock);
+        if (hands.contains(owner)) return false;
+    }
+    return origin(actor, renderer, shadow);
+}
+LL_TYPE_INSTANCE_HOOK(SetupHand, ll::memory::HookPriority::Normal, DataDrivenModel,
+                      &DataDrivenModel::setupAttachable, void, ItemStack const& item,
+                      AttachableSlotIndex const& slot, RenderParams& params, Actor& actor) {
+    auto hand = handFor(actor, slot, item);
+    origin(hand ? *hand : item, slot, params, actor);
+}
+LL_TYPE_INSTANCE_HOOK(RenderHand, ll::memory::HookPriority::Normal, DataDrivenModel,
+                      &DataDrivenModel::renderAttachable, void, ItemStack const& item,
+                      AttachableSlotIndex const& slot, RenderParams& params, Actor& actor) {
+    auto hand = handFor(actor, slot, item);
+    origin(hand ? *hand : item, slot, params, actor);
+}
+
 LL_TYPE_INSTANCE_HOOK(Hotbar, ll::memory::HookPriority::Normal, PlayerInventory, &PlayerInventory::selectSlot,
                       bool, int slot, ContainerID container) {
     if (container == ContainerID::Inventory && slot >= 0 && slot < 9 && hotbarIntent && millis() <= hotbarIntent &&
@@ -342,6 +407,8 @@ class Client {
             rules = {};
             pending.clear();
             observers.clear();
+            poseSerials.clear();
+            clearHands();
             cancelAt = 0;
         }
         {
@@ -416,6 +483,7 @@ class Client {
         Rules rules;
     };
     std::unordered_map<ActorUniqueID, Remote> pending, observers;
+    std::unordered_map<ActorUniqueID, uint32_t> poseSerials;
     RingSwing ring;
     SwingSamples swingSamples;
     std::unordered_map<ActorUniqueID, FlightTrack> samples;
@@ -474,7 +542,7 @@ class Client {
     unsigned displayFrames = 0;
     std::string previousId;
     Kind previousKind = Unknown;
-    int previousSlot = -1;
+    int previousSlot = -1, pressDimension = -1;
 
     static void publish(MolangVariableMap& map, HashedString const& name, float value) {
         map.setMolangVariable(name, MolangScriptArg(value));
@@ -488,10 +556,12 @@ class Client {
             *var->mPublicValue = MolangScriptArg(value);
     }
 
-    static void clock(Player& player, float pose, float cancel, float force) {
+    static void clock(Player& player, float pose, float cancel, float force, float hand = 0) {
         auto& map = *player.mMolangVariables;
         static const HashedString state("variable.bt_clock"), shortName("bt_clock"), c("variable.bt_cancel"),
             cs("bt_cancel"), power("variable.bt_power"), ps("bt_power");
+        static const HashedString handName("variable.bt_hand");
+        publish(map, handName, hand);
         publish(map, state, pose);
         publish(map, shortName, pose);
         publish(map, c, cancel);
@@ -513,6 +583,12 @@ class Client {
             auto* p = level.getPlayer(it->first);
             auto age = now - arrival;
             auto phase = data.phase;
+            bool self = it->first == local.getOrCreateUniqueID();
+            bool empty = p && p->getSelectedItem().isNull();
+            bool sameWorld = data.dimension == int(local.getDimensionId());
+            bool armedPose = data.lastItem && phase == BottlePose::Preparing;
+            bool expired = armedPose && !liveHand(age, data.remainingTicks);
+            bool virtualHand = armedPose && empty && !expired;
             auto elapsed = data.age + (phase == BottlePose::Preparing ? unsigned(age) : 0u);
             bool bottle = remote.item.kind == Bottle;
             auto pose = bottle ? bottlePose(elapsed, data.held)
@@ -521,9 +597,24 @@ class Client {
             bool done = age > 1500 || data.session != lifecycle.session() ||
                         (phase == BottlePose::Throw && age >= recoveryMs) ||
                         (phase == BottlePose::Cancel && age >= duration);
-            if (p && (p->getDimensionId() != local.getDimensionId() || !p->isAlive() ||
-                      p->getSelectedItem().getTypeName() != remote.item.id))
+            bool recovering = empty && phase == BottlePose::Throw;
+            if (!sameWorld || (phase == BottlePose::Cancel && data.armed) ||
+                expired ||
+                (p && (p->getDimensionId() != local.getDimensionId() || !p->isAlive() ||
+                       (!virtualHand && !recovering && p->getSelectedItem().getTypeName() != remote.item.id))))
                 done = true;
+            if (self) {
+                if (data.action != current.action || data.slot != current.slot || remote.item.id != itemId ||
+                    local.getSelectedItemSlot() != current.slot)
+                    done = true;
+                else if (data.armed && phase == BottlePose::Cancel) {
+                    holding = rDown = false;
+                    press = armAt = releaseAt = 0;
+                    overlay::trackCharge(data.session, 0);
+                }
+            } else {
+                showHand(it->first, data.action, remote.item.id, virtualHand && !done);
+            }
             if (simulation && !done && p && phase != BottlePose::Throw) {
                 float cancel = phase == BottlePose::Cancel ? (pose < .365f ? -1.f : float(age) / duration) : 0.f;
                 auto brightness = lightLevel(remote.item, remote.rules, pose, cancel, false);
@@ -543,7 +634,8 @@ class Client {
                     if (unlit) cancel = -cancel;
                 }
                 clock(*p, done ? 0.f : pose, done ? 0.f : cancel,
-                      done ? 0.f : Action::progress(std::min(elapsed, data.held)));
+                      done ? 0.f : Action::progress(std::min(elapsed, data.held)),
+                      !done && (virtualHand || recovering) ? (bottle ? 2.f : 1.f) : 0.f);
             }
             if (done)
                 it = observers.erase(it);
@@ -558,6 +650,7 @@ class Client {
         auto* level = ci ? clientworld::clientLevel(*ci) : nullptr;
         if (!p || !level || !clientworld::usable(*p, *level)) {
             if (holding) interrupt();
+            clearHands();
             return;
         }
         others(*p, *level, simulation);
@@ -565,24 +658,36 @@ class Client {
         auto activeSession = lifecycle.session();
         if (simulation && activeSession) audio::tick(*p, activeSession, global[rule::numbers]);
         if (switchTo >= 0 && (millis() >= cancelAt + returnMs() || !playable(*ci))) completeSwitch(*p);
-        if (focusInterrupted.exchange(false) || (holding && !playable(*ci))) interrupt();
+        // A menu/focus change cannot cancel a committed fuse. Do not discard its pose.
+        if ((focusInterrupted.exchange(false) || (holding && !playable(*ci))) && !armAt) interrupt();
         auto chosen = choose(*p, global);
-        auto selectedId = chosen ? chosen.item->id : std::string{};
-        auto selectedKind = chosen ? chosen.item->kind : Unknown;
-        // The authority consumes the last item on Arm. Keep accepting Release
-        // on that empty slot until the fuse expires or the player changes slots.
-        bool lastArmed =
-            armAt && !releaseAt && p->getSelectedItem().isNull() && p->getSelectedItemSlot() == current.slot;
-        bool active = activeSession && (chosen || lastArmed);
-        if (!active && !equipped && !press) return;
         auto now = millis();
+        auto owner = p->getOrCreateUniqueID();
+        auto ack = observers.find(owner);
+        bool confirmed = ack != observers.end() && ack->second.data.action == current.action &&
+                         ack->second.data.lastItem && ack->second.data.phase == BottlePose::Preparing;
+        bool terminal = ack != observers.end() && ack->second.data.action == current.action &&
+                        ack->second.data.phase == BottlePose::Throw;
+        bool originalSlot = current.session == activeSession && p->isAlive() &&
+                            p->getSelectedItemSlot() == current.slot && int(p->getDimensionId()) == pressDimension;
+        bool empty = originalSlot && p->getSelectedItem().isNull();
         bool committed = armAt || releaseAt;
-        if (!active || (press && !lastArmed && (!chosen || selectedId != itemId)) ||
-            (armAt && now >= armAt + heldRules.fuseFor(kind) * 50 && !releaseAt) ||
-            (press && now > press + 30000 && !releaseAt)) {
-            interrupt();
-        }
         if (releaseAt && now >= releaseAt + recoveryMs) press = armAt = releaseAt = 0;
+        // Inventory sync can arrive one frame before the pose. Predict briefly for the owner only.
+        bool lastArmed = empty && showArmedHand(now, armAt, releaseAt, confirmed, terminal);
+        bool followThrough = empty && releaseAt && now >= releaseAt;
+        if (press && (!originalSlot || (!lastArmed && !followThrough && (!chosen || chosen.item->id != itemId)) ||
+                      (armAt && !releaseAt && !confirmed && now >= armAt + heldRules.fuseFor(kind) * 50) ||
+                      (!releaseAt && now > press + 30000))) {
+            interrupt();
+            lastArmed = followThrough = false;
+        }
+        showHand(owner, current.action, itemId, lastArmed);
+        bool virtualPose = lastArmed || followThrough;
+        auto selectedId = virtualPose ? itemId : (chosen ? chosen.item->id : std::string{});
+        auto selectedKind = virtualPose ? kind : (chosen ? chosen.item->kind : Unknown);
+        bool active = activeSession && (chosen || virtualPose);
+        if (!active && !equipped && !press) return;
         float frame = poseTime(now, press, armAt, releaseAt);
         Kind shownKind = chosen ? selectedKind : kind;
         if ((!chosen || selectedId != itemId) || now >= cancelAt + returnMs()) cancelAt = 0;
@@ -654,7 +759,8 @@ class Client {
         float angle = showRing ? swingSamples.render(alpha, frame) : 0;
         auto& map = *p->mMolangVariables;
         float power = press ? Action::progress(std::min(unsigned(now - press), releasedMs)) : 0;
-        clock(*p, frame, shownKind == Bottle && cancelFrom < .365f ? -cancel : cancel, power);
+        clock(*p, frame, shownKind == Bottle && cancelFrom < .365f ? -cancel : cancel, power,
+              virtualPose ? (shownKind == Bottle ? 2.f : 1.f) : 0.f);
         static const HashedString draw("variable.bt_draw"), sway("variable.bt_sway"), lift("variable.bt_lift");
         float t = std::clamp(alpha, 0.f, 1.f);
         float lower = cancelAt ? smooth((cancel - .68f) / .32f) : 1 - smooth(float(now - drawnAt) / 235);
@@ -684,6 +790,8 @@ class Client {
             creativeEditor = false;
             pending.clear();
             observers.clear();
+            poseSerials.clear();
+            clearHands();
         }
         applySmokeRules();
     }
@@ -807,7 +915,7 @@ class Client {
         auto now = millis();
         if (overlay::mouse(e)) {
             traceClick("overlay", now);
-            if (holding) interrupt();
+            if (holding && !armAt) interrupt();
             return;
         }
         if (e.actionButtonId() == MouseAction::ActionWheel && !e.isCancelled()) {
@@ -824,22 +932,22 @@ class Client {
         auto client = ll::service::getClientInstance();
         if (e.isCancelled()) {
             traceClick("cancelled", now);
-            if (holding) interrupt();
+            if (holding && !armAt) interrupt();
             return;
         }
         if (!client) {
             traceClick("no-client", now);
-            if (holding) interrupt();
+            if (holding && !armAt) interrupt();
             return;
         }
         if (!playable(*client)) {
             if (debugEnabled()) traceNotPlayable(*client, now);
-            if (holding) interrupt();
+            if (holding && !armAt) interrupt();
             return;
         }
         if (focusInterrupted.exchange(false)) {
             traceClick("focus-interrupt", now);
-            if (holding) interrupt();
+            if (holding && !armAt) interrupt();
             return;
         }
         if (!e.buttonData()) {
@@ -901,6 +1009,7 @@ class Client {
         }
         kind = chosen.item->kind;
         itemId = chosen.item->id;
+        pressDimension = int(p->getDimensionId());
         heldItem = *chosen.item;
         heldRules = chosen.rules;
         current = {id, ++nextAction, 0, static_cast<unsigned char>(p->getSelectedItemSlot()), Op::Begin};
@@ -1083,9 +1192,16 @@ class Client {
             auto catalog = pack::view();
             if (!catalog) return;
             auto* def = pack::find(*catalog, data.itemId());
-            if (!def) return;
+            if (!def || (data.lastItem && def->kind == Bottle)) return;
             std::lock_guard guard(lock);
-            if (pending.size() >= 256) return;
+            auto owner = ActorUniqueID{data.owner};
+            if (pending.size() >= 256 && !pending.contains(owner)) return;
+            if (poseSerials.size() >= 4096 && !poseSerials.contains(owner)) {
+                std::erase_if(poseSerials, [&](auto const& e) { return !pending.contains(e.first); });
+            }
+            auto& serial = poseSerials[owner];
+            if (!newerPose(data.serial, serial)) return;
+            serial = data.serial;
             pending.insert_or_assign(ActorUniqueID{data.owner},
                                      Remote{data, millis(), *def, effectiveRules(rules, *def)});
         });
@@ -1182,6 +1298,18 @@ class Client {
             Graphics::unhook();
             return false;
         }
+        bool setup = SetupHand::hook() == 0;
+        bool render = setup && RenderHand::hook() == 0;
+        if (!render || HandPass::hook() != 0) {
+            if (render) RenderHand::unhook();
+            if (setup) SetupHand::unhook();
+            Hotbar::unhook();
+            ObserveFlight::unhook();
+            FocusGained::unhook();
+            FocusLost::unhook();
+            Graphics::unhook();
+            return false;
+        }
         focused = true;
         tick = bus.emplaceListener<ll::event::ClientLevelTickEvent>([this](auto& e) {
             lamps.clear();
@@ -1225,7 +1353,7 @@ class Client {
                 if (!ci || !playable(*ci) || e.isCancelled()) return;
                 e.cancel();
                 if (menuKeyDown.load(std::memory_order_relaxed)) return;
-                if (holding) interrupt();
+                if (holding && !armAt) interrupt();
                 menuKeyDown.store(true, std::memory_order_relaxed);
                 if (auto s = lifecycle.session()) {
                     overlay::open(s);
@@ -1240,7 +1368,7 @@ class Client {
             if (!holding || current.session != lifecycle.session()) return;
             auto ci = ll::service::getClientInstance();
             if (!ci || !playable(*ci) || e.isCancelled()) {
-                interrupt();
+                if (!armAt) interrupt();
                 return;
             }
             if (edge && canCook(heldItem, heldRules) && !armAt && millis() >= press + prepareTicks * 50) {
@@ -1269,6 +1397,9 @@ class Client {
         return false;
     }
     bool disable() {
+        HandPass::unhook();
+        RenderHand::unhook();
+        SetupHand::unhook();
         Hotbar::unhook();
         ObserveFlight::unhook();
         Graphics::unhook();

@@ -67,6 +67,11 @@ for view in ("first", "third"):
     assert lever["rotation"]["0.84"][2] < 0 and lever["position"]["0.84"][1] > 0
 
 player = read(rp / "animations/hold.animation.json")["animations"]
+for clip in ("animation.player.first_person.empty_hand", "animation.player.holding"):
+    assert "v.bt_hand" in player[clip]["anim_time_update"]
+    assert "v.bt_hand" in player[clip]["bones"]["rightItem"]["scale"][0]
+visibility = read(rp / "render_controllers/player_arms.json")["render_controllers"]["controller.render.player.first_person"]
+assert any("v.bt_hand" in part.get("leftArm", "") for part in visibility["part_visibility"])
 idle = player["animation.player.first_person.breathing_bob"]["bones"]
 assert " ? 0 : " in idle["rightItem"]["position"][1]
 assert " : 0" in idle["rightArm"]["position"][1]

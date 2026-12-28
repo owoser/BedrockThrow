@@ -21,6 +21,18 @@ struct ReleaseGuard {
     bool busy(std::uint64_t id, std::uint64_t now) const { return id && id == scope && now < until; }
 };
 
+// Serials are assigned once per broadcast, independent of client action numbers.
+constexpr bool newerPose(uint32_t incoming, uint32_t previous) {
+    return incoming && (!previous || (incoming != previous && uint32_t(incoming - previous) < 0x80000000u));
+}
+constexpr bool liveHand(uint64_t elapsed, unsigned remainingTicks) {
+    return remainingTicks && elapsed < 1500 && elapsed < uint64_t(remainingTicks) * 50;
+}
+
+constexpr bool showArmedHand(uint64_t now, uint64_t arm, uint64_t release, bool confirmed, bool terminal) {
+    return arm && now >= arm && !release && !terminal && (confirmed || now - arm < 450);
+}
+
 constexpr unsigned returnDuration(float from, bool bottle) {
     return bottle ? (from < .365f ? 450 : 700) : (from < .35f ? 450 : 600);
 }

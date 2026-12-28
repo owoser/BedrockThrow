@@ -10,7 +10,6 @@
 #include "pack/Registry.h"
 #include "protocol/BottlePose.h"
 #include "state/Action.h"
-#include "state/Presentation.h"
 #include "visibility/Packets.h"
 #include "state/Bottle.h"
 #include "state/FlightPhysics.h"
@@ -139,6 +138,8 @@ struct ReturnSound {
 };
 std::vector<ReturnSound> returning;
 
+// Per-world game thread. Sequence covers terminal poses too, including a quick re-equip.
+uint32_t poseSerial = 0;
 struct Held {
     Action action;
     effects::Payload item;
@@ -212,9 +213,10 @@ struct Held {
                         soundFor(def, sound), soundScope);
         }
         if (now < nextPose && !cancel && !spawn) return;
-        nextPose = now + 16;
+        nextPose = now + (lastItem ? 5 : 16);
+        if (++poseSerial == 0) ++poseSerial;
         level.forEachPlayer([&](Player& viewer) {
-            if ((&viewer == &p && def.kind != Bottle) || viewer.getDimensionId() != p.getDimensionId() ||
+            if ((&viewer == &p && def.kind != Bottle && !action.deadline) || viewer.getDimensionId() != p.getDimensionId() ||
                 scopeOf(viewer) != soundScope)
                 return true;
             auto d = viewer.getEyePos() - pos;
@@ -227,6 +229,13 @@ struct Held {
                 packet.data.held = held;
                 packet.data.armed = action.armedMs;
                 packet.data.phase = phase;
+                packet.data.action = id;
+                packet.data.serial = poseSerial;
+                packet.data.dimension = dimension;
+                packet.data.slot = static_cast<uint8_t>(slot);
+                packet.data.lastItem = lastItem;
+                if (action.deadline > now)
+                    packet.data.remainingTicks = static_cast<uint16_t>(std::min<Tick>(65535, action.deadline - now));
                 packet.data.setItem(def.id);
                 if (packet.data.valid()) packet.sendTo(viewer);
             }
@@ -458,6 +467,7 @@ void handle(User& user, Player& p, TimedInput const& cmd, Tick tick) {
     if (input.op == Op::Arm && canCook(h.item.def, h.item.rules) &&
         h.action.arm(tick, cmd.received, input.held, h.item.rules.fuseFor(h.item.def.kind))) {
         h.consume(p);
+        h.nextPose = 0;
         log().info("Throw armed id={}", h.item.def.id);
     } else if (input.op == Op::Release && h.action.release(cmd.received, input.held)) {
         h.direction = p.getViewVector(1.f);

@@ -15,9 +15,9 @@ def write(path, data):
 
 clips = read(root / "assets/blockbench/m67_frag/player.animation.json")["animations"]
 prefix = "animation.bedrock_throw."
-match = "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov')"
+match = "((v.bt_hand ?? 0.0) > 0.0 || q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:m67_frag', 'bedrock_throw:m18_smoke', 'bedrock_throw:m84_flash', 'bedrock_throw:molotov'))"
 clock = "(v.bt_clock ?? 0.0)"
-is_bottle = "q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov')"
+is_bottle = "((v.bt_hand ?? 0.0) == 2.0 || q.is_item_name_any('slot.weapon.mainhand', 0, 'bedrock_throw:molotov'))"
 def blend(original, alternate):
     # Include the union of breakpoints so the other three props keep their exact trajectories.
     def sample(track,t):
@@ -89,7 +89,7 @@ for side in ('leftArm','rightArm'):
     track=original[side]['rotation']
     alternate=dict(bottle.third_hand()) if side=='leftArm' else track
     channel=blend(track,alternate)
-    held="v.is_holding_"+("right" if side=="rightArm" else "left")
+    held="(v.is_holding_right || (v.bt_hand ?? 0.0) > 0.0)" if side=="rightArm" else "v.is_holding_left"
     for vec in channel.values():
         vec[0]=f"({held} && !{is_bottle} ? -0.5 * this - 18 : 0) + ({match} ? ({vec[0]}) : 0)"
         for i in (1,2): vec[i]=f"{match} ? ({vec[i]}) : 0"
